@@ -50,7 +50,7 @@ are unchanged, only the tag is pushed to that remote. A `v*` tag pipeline runs:
 | Job | What it does |
 |-----|--------------|
 | `validate_release` | Rejects a tag that is not `vMAJOR.MINOR.PATCH` (optional prerelease) |
-| `frontend`, `npm_audit`, `build_test`, `prometheus_rules` | The same gate as a merge request |
+| `frontend`, `build_test`, `prometheus_rules` | The same gate as a merge request |
 | `build_prod` | Pushes `docker.mofid.dev/trading-system/33pol/prod:<semver>` and `:<major.minor>` (a prerelease gets its exact tag only) |
 | `gitlab_release` | Uploads `33pol-gateway-<semver>-linux-x64.tar.gz` to the project package registry and creates the GitLab release from the matching `CHANGELOG.md` section |
 
