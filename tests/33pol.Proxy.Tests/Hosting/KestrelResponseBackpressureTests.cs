@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -44,6 +45,11 @@ public sealed class KestrelResponseBackpressureTests : IAsyncLifetime
     private const int ChunkBytes = 16 * 1024;
     private const int LargeWriteChunkCap = 2_048;
 
+    // Both ends of the connection get a fixed kernel buffer. Left to the host, Linux sizes them from
+    // net.ipv4.tcp_wmem and tcp_rmem, and a host tuned for throughput lets the socket alone absorb
+    // the whole 32 MB of the control, so backpressure never has to engage.
+    private const int SocketBufferBytes = 64 * 1024;
+
     private readonly TaskCompletionSource _responseStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _errorBodyWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private WebApplication _app = null!;
@@ -54,6 +60,16 @@ public sealed class KestrelResponseBackpressureTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
+        builder.Services.Configure<SocketTransportOptions>(options =>
+        {
+            // Accepted connections inherit the send buffer of the listen socket.
+            options.CreateBoundListenSocket = endpoint =>
+            {
+                var socket = SocketTransportOptions.CreateDefaultBoundListenSocket(endpoint);
+                socket.SendBufferSize = SocketBufferBytes;
+                return socket;
+            };
+        });
         builder.WebHost.ConfigureKestrel(options =>
         {
             // The condition under test: no data-rate guard to end a stalled write for us.
@@ -150,7 +166,7 @@ public sealed class KestrelResponseBackpressureTests : IAsyncLifetime
 
         // Both assertions are one-sided, so neither can fail merely because the machine is slow: a
         // loaded host makes fewer writes land, not more. The cap is 32 MB against a 64 KB output pipe
-        // and a socket send buffer of at most a few megabytes, so reaching it would mean backpressure
+        // and two socket buffers fixed at SocketBufferBytes, so reaching it would mean backpressure
         // never engaged at all.
         await Task.Delay(TimeSpan.FromSeconds(2));
         var landed = Volatile.Read(ref _largeWriteChunks);
@@ -169,7 +185,8 @@ public sealed class KestrelResponseBackpressureTests : IAsyncLifetime
     {
         var host = _origin.Split(':')[0];
         var port = int.Parse(_origin.Split(':')[1]);
-        var client = new TcpClient();
+        // Set before connecting: the receive buffer bounds the window the client advertises.
+        var client = new TcpClient(AddressFamily.InterNetwork) { ReceiveBufferSize = SocketBufferBytes };
         await client.ConnectAsync(host, port);
         var request = Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: {_origin}\r\n\r\n");
         await client.GetStream().WriteAsync(request);
