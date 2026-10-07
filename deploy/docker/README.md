@@ -141,13 +141,13 @@ import (not provided here); a plain redeploy never imports data.
 
 ## Versioned deploy & instant rollback
 
-For managed deployments, use **[`33pol-deploy.sh`](33pol-deploy.sh)** instead of raw `docker compose up --build`. It builds an immutable, version-tagged gateway image (`33pol-gateway:<git-sha>-<utc>`), snapshots the database before every rollout, health-gates the deploy, and **auto-rolls-back** if the gateway does not come up. Rolling back to a prior version is a seconds-long image swap — no rebuild.
+For managed deployments, use **[`33pol-deploy.sh`](33pol-deploy.sh)** instead of raw `docker compose up --build`. It builds an immutable, version-tagged gateway image (`33pol-gateway:<git-sha>-<utc>`), snapshots the database before every rollout, and replaces the gateway container **without closing the port** (next section). A release that does not become ready is discarded while the running one keeps serving. Rolling back to a prior version works the same way — no rebuild.
 
 ```bash
 cd deploy/docker
-./33pol-deploy.sh deploy                 # snapshot DB → build tagged image → roll out → verify
-./33pol-deploy.sh status                 # current/previous version + health
-./33pol-deploy.sh rollback               # instant swap to the previous version
+./33pol-deploy.sh deploy                 # build tagged image → snapshot DB → roll out → verify
+./33pol-deploy.sh status                 # current/previous version, health, edge slots
+./33pol-deploy.sh rollback               # switch to the previous version, same no-downtime swap
 ./33pol-deploy.sh versions               # list built image versions
 ./33pol-deploy.sh history                # deploy/rollback audit log
 ./33pol-deploy.sh backup                 # database snapshot on demand
@@ -155,9 +155,31 @@ cd deploy/docker
 ./33pol-deploy.sh help                   # all commands and flags
 ```
 
-Key flags: `--version <v>` (explicit tag, e.g. a release semver), `--image <ref>` (deploy an image CI built, see below), `--profiles observability|full`, `--to <v>` (rollback target), `--restore-db <file>` (restore DB during rollback), `--no-backup`, `--timeout <sec>`, `--yes`, `--dry-run`.
+Key flags: `--version <v>` (explicit tag, e.g. a release semver), `--image <ref>` (deploy an image CI built, see below), `--profiles observability|full`, `--to <v>` (rollback target), `--restore-db <file>` (restore DB during rollback), `--no-backup`, `--cold-backup`, `--recreate`, `--drain-timeout <sec>`, `--timeout <sec>`, `--yes`, `--dry-run`.
 
-**Rollback and the database:** the app image rolls back instantly, but EF Core migrations auto-apply on startup and are **not** auto-reverted. The pre-deploy snapshot is your schema rollback — for a release that changed the schema, roll back with `./33pol-deploy.sh rollback --to <prev> --restore-db <pre-deploy-snapshot>`. Keeping migrations backward-compatible (add nullable columns; avoid drop/rename in the same release the code needs) lets an image-only rollback always be safe.
+### Zero-downtime deploys
+
+Callers reach the gateway through the **`edge`** service, an HAProxy container that owns the published port (`GATEWAY_BIND`/`GATEWAY_PORT`). The gateway container publishes no port of its own. That lets `deploy` and `rollback` run two gateway containers for a short time:
+
+1. The database snapshot is taken online (`VACUUM INTO`); the gateway is not stopped for it.
+2. The new container starts beside the running one. The edge holds it out of rotation.
+3. The script waits for the new container's `/health/ready` (`--timeout`, default 120 s). If it never comes, the new container is removed and the deploy fails with the old one still serving.
+4. The edge starts sending requests to the new container and stops sending new ones to the old.
+5. The old container finishes the requests it has open (`--drain-timeout`, default 300 s), then it is stopped and removed.
+
+The port stays open throughout and no request is cut. The edge finds gateway containers by the compose service name, so it needs no edit per release and picks the gateway up again after a host reboot. `status` shows what the edge has in its two slots.
+
+What to know:
+
+- **First deploy on a host installed before the edge existed.** The old container holds the port, and the edge cannot bind it until that container stops. The script makes the new container ready first, so the port is closed only for the moment between the two (about a second in testing; up to the 45 s stop grace if the old container has long requests open). Pick a quiet moment for that one deploy. Every later deploy is seamless.
+- **Schema changes.** Both containers use the one SQLite file while they overlap, and the new one applies its migrations on startup. Keep migrations additive (new nullable columns, new tables) so the running release still works against the migrated schema. For a release that drops or renames something the running release reads, deploy with `--recreate`: the old container stops first, and the edge answers `503` with `Retry-After` in the gateway's JSON error shape until the new one is up.
+- **Counters during the overlap.** Rate-limit buckets and the usage tracker are in memory per container, so the new container starts with empty ones, as after any restart. The monthly quota counters and dashboard stats are restored by the new container when it starts; what the old container serves after that moment (about a minute, plus the drain) is missing from them.
+- **A console tab left open** holds a live-feed request on the old container, so the drain waits its full timeout before stopping it. Lower `--drain-timeout` if that is common.
+- **Forwarded headers.** The gateway now sees the edge as its peer. The edge passes an existing `X-Forwarded-For` through unchanged and adds one only when there is none. If `Gateway__ForwardedHeaders__Enabled=true` is set, add the compose network to `Gateway__ForwardedHeaders__KnownNetworks`.
+- **Hosts without a route to Docker Hub** set `EDGE_IMAGE` in `.env` to the same image on a mirror.
+- **Changing `deploy/haproxy/haproxy.cfg`.** The next deploy checks the file and reloads the edge in place (HAProxy keeps the socket and open requests). A change to the edge's compose definition (image, port) recreates it, which closes the port for a second or two; the script warns before it does.
+
+**Rollback and the database:** the app image rolls back without downtime, but EF Core migrations auto-apply on startup and are **not** auto-reverted. The pre-deploy snapshot is your schema rollback — for a release that changed the schema, roll back with `./33pol-deploy.sh rollback --to <prev> --restore-db <pre-deploy-snapshot>`. Keeping migrations backward-compatible (add nullable columns; avoid drop/rename in the same release the code needs) lets an image-only rollback always be safe.
 
 Runtime state (versions, snapshots, the generated image-pin override) lives in the gitignored `deploy/docker/.deploy/` directory.
 

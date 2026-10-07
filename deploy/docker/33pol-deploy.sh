@@ -3,11 +3,16 @@
 # 33pol-deploy.sh — versioned Docker Compose deploy & instant rollback for 33pol
 #
 # Builds an immutable, version-tagged gateway image, snapshots the database
-# before every deploy, health-gates the rollout, and auto-rolls-back on failure.
-# Rollback to any previously deployed version is a seconds-long image swap.
+# before every deploy, and replaces the running gateway container with no
+# downtime: the new container starts beside the old one, takes traffic at the
+# edge once it is ready, and the old one is removed after its open requests
+# finish. A release that does not become ready is discarded and the running
+# one never stops serving. Rollback to a previously deployed version works
+# the same way.
 #
-#   ./33pol-deploy.sh deploy                 # build + snapshot + deploy + verify
+#   ./33pol-deploy.sh deploy                 # build + snapshot + roll out + verify
 #   ./33pol-deploy.sh deploy --image <ref>   # same, with an image CI already built
+#   ./33pol-deploy.sh deploy --recreate      # stop the old container first (downtime)
 #   ./33pol-deploy.sh rollback              # instant swap to previous version
 #   ./33pol-deploy.sh rollback --to <ver>    # swap to a specific version
 #   ./33pol-deploy.sh status                 # current/previous version + health
@@ -35,6 +40,9 @@ BACKUP_DIR="${STATE_DIR}/backups"
 
 IMAGE_REPO="33pol-gateway"        # versioned tags live under this repository
 GATEWAY_SERVICE="gateway"
+EDGE_SERVICE="edge"               # HAProxy; owns the published port (deploy/haproxy/haproxy.cfg)
+EDGE_BACKEND="gateway"            # backend name in haproxy.cfg
+EDGE_CONFIG="${SCRIPT_DIR}/../haproxy/haproxy.cfg"
 # The embedded SQLite database lives on the gateway-data volume, mounted into the gateway
 # container at this path (compose default GatewayDb=Data Source=/data/gateway.db).
 DB_PATH="/data/gateway.db"
@@ -45,6 +53,11 @@ IMAGE_REF=""     # --image: pull this pre-built image instead of building from t
 PROFILES=""
 DO_BACKUP=true
 HOT_BACKUP=false
+COLD_BACKUP=false   # --cold-backup: pre-deploy snapshot by stopping the gateway (downtime)
+RECREATE=false      # --recreate: stop the old container before starting the new one (downtime)
+DRAIN_TIMEOUT=300   # longest wait for the old container's open requests before it is stopped
+STOP_GRACE=45       # seconds docker gives a gateway container to stop; above the host's 30 s
+EDGE_ID=""          # set by edge_attach
 HEALTH_GATE=true
 HEALTH_TIMEOUT=120
 KEEP=5
@@ -259,7 +272,7 @@ backup_db_hot() {
   log "Requesting online backup (VACUUM INTO, no downtime) ..."
   # The admin key is handed to curl through a header file (process substitution), never on the
   # command line, so it does not show up in `ps` / /proc/*/cmdline for the duration of the request.
-  resp="$(curl -fsS --max-time 120 -X POST -H @<(printf 'Authorization: Bearer %s\n' "${key}") \
+  resp="$(curl -fsS --max-time 900 -X POST -H @<(printf 'Authorization: Bearer %s\n' "${key}") \
     "http://127.0.0.1:${port}/admin/api/maintenance/backup" 2>/dev/null)" \
     || die "Hot backup request failed (is the gateway healthy on :${port}?)."
   path="$(printf '%s' "${resp}" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')"
@@ -312,6 +325,290 @@ restore_db() {
     ' >/dev/null 2>&1 || die "Database restore failed."
   dc "${tag}" start "${GATEWAY_SERVICE}" >/dev/null 2>&1 || dc "${tag}" up -d --no-build "${GATEWAY_SERVICE}"
   ok "Database restored; gateway restarting."
+}
+
+# --- Edge + rolling replacement ---------------------------------------------
+# The edge container owns the published port and sends requests to whatever containers the compose
+# service name "gateway" resolves to; it has two slots for them. A rollout starts a second gateway
+# container, waits until it is ready, lets it take traffic, then drains and removes the first.
+# The commands below go to HAProxy's runtime API, on loopback inside the edge container.
+
+gateway_ids() { dc "$(gateway_tag)" ps -q --status running "${GATEWAY_SERVICE}" 2>/dev/null || true; }
+
+edge_attach() {
+  EDGE_ID="$(dc "$(gateway_tag)" ps -q --status running "${EDGE_SERVICE}" 2>/dev/null | head -1 || true)"
+  [[ -n "${EDGE_ID}" ]]
+}
+
+edge_cli() { printf '%s\n' "$1" | docker exec -i "${EDGE_ID}" nc 127.0.0.1 9999 2>/dev/null; }
+
+# Columns of "show servers state": 4 slot name, 5 address ("-" when empty), 6 state (2 = up).
+edge_slot_field() { # $1 column to match, $2 value, $3 column to print
+  edge_cli "show servers state ${EDGE_BACKEND}" \
+    | awk -v b="${EDGE_BACKEND}" -v c="$1" -v v="$2" -v o="$3" '$2 == b && $c == v { print $o; exit }'
+}
+edge_slot_of()   { edge_slot_field 5 "$1" 4; }
+edge_slot_up()   { [[ "$(edge_slot_field 4 "$1" 6)" == "2" ]]; }
+edge_spare_slot() { # the slot that does not hold address $1
+  edge_cli "show servers state ${EDGE_BACKEND}" \
+    | awk -v b="${EDGE_BACKEND}" -v ip="$1" '$2 == b && $5 != ip { print $4; exit }'
+}
+edge_set() { edge_cli "set server ${EDGE_BACKEND}/$1 state $2" >/dev/null; }
+# Requests the edge has open on a slot right now ("show stat" CSV: 1 backend, 2 slot, 5 current).
+edge_slot_open() {
+  edge_cli "show stat" | awk -F, -v b="${EDGE_BACKEND}" -v s="$1" '$1 == b && $2 == s { print $5; exit }'
+}
+
+# Hand a slot back once its container's address has left it (the edge drops the address about ten
+# seconds after the container leaves DNS). Clearing the drain or maintenance flag earlier would let
+# the edge try the dead address until its health check caught up.
+edge_release_slot() {
+  local slot="$1" waited=0
+  while [[ "$(edge_slot_field 4 "${slot}" 5)" != "-" ]] && (( waited < 40 )); do sleep 2; waited=$((waited + 2)); done
+  edge_set "${slot}" ready
+}
+
+# A slot left in drain or maintenance takes no requests even when it is the one a container lands
+# in, so no flag may outlive the rollout that set it. Run on every exit, an interrupted run
+# included: it removes a new container that never took traffic and clears every slot flag.
+ROLLOUT_NEW=""   # the new container, until the edge sends it requests
+rollout_cleanup() {
+  if [[ -n "${ROLLOUT_NEW}" ]]; then docker rm -f "${ROLLOUT_NEW}" >/dev/null 2>&1 || true; ROLLOUT_NEW=""; fi
+  edge_clear_flags
+}
+edge_clear_flags() {
+  local slot
+  [[ -n "${EDGE_ID}" ]] || return 0
+  for slot in $(edge_cli "show servers state ${EDGE_BACKEND}" | awk -v b="${EDGE_BACKEND}" '$2 == b { print $4 }'); do
+    edge_set "${slot}" ready || true
+  done
+}
+
+container_ip() {
+  docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$1" 2>/dev/null | awk '{ print $1 }'
+}
+
+# GET a gateway path from inside its own container (bash /dev/tcp, like the image healthcheck), so
+# it works for a container that has no published port and before the edge knows about it.
+container_http_ok() { # $1 container, $2 path
+  docker exec "$1" bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1
+    printf "GET %s HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" "$1" >&3
+    read -r line <&3
+    [[ "${line}" == *" 200 "* ]]' _ "$2" >/dev/null 2>&1
+}
+
+# Wait for a new container's /health/ready. $2 is the container serving now, if there is one.
+wait_container_ready() {
+  local id="$1" reference="${2:-}" waited=0
+  log "Waiting for the new container to be ready (/health/ready, timeout ${HEALTH_TIMEOUT}s) ..."
+  while (( waited < HEALTH_TIMEOUT )); do
+    if [[ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "${id}" 2>/dev/null)" != "true 0" ]]; then
+      err "The new container exited while starting."
+      return 1
+    fi
+    if container_http_ok "${id}" /health/ready; then ok "New container is ready after ${waited}s."; return 0; fi
+    sleep 3; waited=$((waited + 3))
+  done
+  # Ready also means "at least one model backend answers". When the running release is not ready
+  # either, the backends are the cause, and holding this release back would change nothing.
+  if [[ -n "${reference}" ]] && container_http_ok "${id}" /health/live \
+      && ! container_http_ok "${reference}" /health/ready; then
+    warn "Not ready after ${HEALTH_TIMEOUT}s, and neither is the running release: no model backend is answering. Continuing on liveness."
+    return 0
+  fi
+  return 1
+}
+
+# Start one more gateway container from image tag $1, beside those running. Prints its id.
+start_extra_gateway() {
+  local version="$1" before after id
+  before="$(dc "${version}" ps -aq "${GATEWAY_SERVICE}" 2>/dev/null | sort)"
+  dc "${version}" up -d --no-deps --no-recreate --no-build \
+    --scale "${GATEWAY_SERVICE}=$(( $(printf '%s\n' "${before}" | grep -c . || true) + 1 ))" \
+    "${GATEWAY_SERVICE}" >&2 || return 1
+  after="$(dc "${version}" ps -aq "${GATEWAY_SERVICE}" 2>/dev/null | sort)"
+  id="$(comm -13 <(printf '%s\n' "${before}") <(printf '%s\n' "${after}") | head -1)"
+  [[ -n "${id}" ]] || return 1
+  printf '%s' "${id}"
+}
+
+# Remove a new container that did not make it, and give its slot ($2) back.
+discard_container() {
+  docker logs --tail 40 "$1" >&2 2>&1 || true
+  docker rm -f "$1" >/dev/null 2>&1 || true
+  ROLLOUT_NEW=""
+  if [[ -n "${2:-}" ]]; then edge_release_slot "$2"; fi
+}
+
+# Take a gateway container out of service: no new requests from the edge, wait for the open ones,
+# then stop and remove it.
+retire_gateway_container() {
+  local id="$1" ip slot="" waited=0 open=0 idle=0
+  ip="$(container_ip "${id}")"
+  if [[ -n "${EDGE_ID}" && -n "${ip}" ]]; then slot="$(edge_slot_of "${ip}")"; fi
+  if [[ -n "${slot}" ]]; then
+    edge_set "${slot}" drain
+    log "Old container gets no new requests. Waiting for its open ones (up to ${DRAIN_TIMEOUT}s) ..."
+    # Two idle readings in a row: a request picked for this slot just before the drain may not
+    # have been counted on the first.
+    while (( waited < DRAIN_TIMEOUT )); do
+      open="$(edge_slot_open "${slot}")"; open="${open:-0}"
+      if [[ "${open}" == "0" ]]; then idle=$((idle + 1)); else idle=0; fi
+      if (( idle >= 2 )); then break; fi
+      sleep 2; waited=$((waited + 2))
+    done
+    if (( idle >= 2 )); then
+      ok "Old container is idle after ${waited}s."
+    else
+      warn "${open} request(s) still open after ${DRAIN_TIMEOUT}s (a console tab left open counts); they end with the container."
+    fi
+  fi
+  docker stop -t "${STOP_GRACE}" "${id}" >/dev/null 2>&1 || true
+  docker rm -f "${id}" >/dev/null 2>&1 || true
+  if [[ -n "${slot}" ]]; then edge_release_slot "${slot}"; fi
+}
+
+# More than one gateway container at the start of a rollout is what an interrupted run leaves
+# behind. Keep the one running the recorded version (else the newest) and retire the rest.
+settle_gateway_containers() {
+  local ids keep="" id cur
+  mapfile -t ids < <(gateway_ids)
+  if (( ${#ids[@]} <= 1 )); then return 0; fi
+  cur="$(state_get CURRENT_VERSION)"
+  for id in "${ids[@]}"; do
+    if [[ "$(docker inspect -f '{{.Config.Image}}' "${id}" 2>/dev/null)" == "${IMAGE_REPO}:${cur}" ]]; then keep="${id}"; break; fi
+  done
+  if [[ -z "${keep}" ]]; then
+    keep="$(docker inspect -f '{{.Created}} {{.Id}}' "${ids[@]}" | sort | tail -1 | awk '{ print $2 }')"
+  fi
+  warn "Found ${#ids[@]} gateway containers (an interrupted rollout); keeping ${keep:0:12}."
+  for id in "${ids[@]}"; do
+    if [[ "${id}" != "${keep}" ]]; then retire_gateway_container "${id}"; fi
+  done
+}
+
+# The edge reads haproxy.cfg when it starts. After a release changed the file, check it and load
+# it with HAProxy's own reload, which keeps the listening socket and open requests.
+edge_reload_if_changed() {
+  local sum known
+  if [[ "${DRY_RUN}" == true || -z "${EDGE_ID}" || ! -f "${EDGE_CONFIG}" ]]; then return 0; fi
+  sum="$(cksum <"${EDGE_CONFIG}" | tr ' ' '-')"
+  known="$(state_get EDGE_CONFIG_SUM)"
+  if [[ "${known}" == "${sum}" ]]; then return 0; fi
+  # No recorded sum: the edge was created by this run and has already read this file.
+  if [[ -n "${known}" ]]; then
+    if ! docker exec "${EDGE_ID}" haproxy -c -q -f /usr/local/etc/haproxy/haproxy.cfg >&2; then
+      warn "The new haproxy.cfg does not load; the edge keeps running the previous one."
+      return 0
+    fi
+    docker kill -s HUP "${EDGE_ID}" >/dev/null
+    ok "Edge reloaded its configuration (no connection dropped)."
+  fi
+  state_set EDGE_CONFIG_SUM "${sum}"
+}
+
+# Replace the running gateway container with image tag $1 with the port never closed.
+# Returns 1 with the old container still serving when the new one does not make it.
+rollout_rolling() {
+  local version="$1" old new ip spare slot="" waited=0
+  trap rollout_cleanup EXIT
+  trap 'exit 130' INT TERM   # a cancelled job still runs the cleanup above
+  edge_clear_flags
+  settle_gateway_containers
+  old="$(gateway_ids | head -1)"
+  ip="$(container_ip "${old}")"
+  spare="$(edge_spare_slot "${ip}")"
+  if [[ -z "${spare}" ]]; then err "The edge reports no spare slot for a second container."; return 1; fi
+  # Held out of rotation until the new container is ready, not merely listening.
+  edge_set "${spare}" maint
+
+  log "Starting ${IMAGE_REPO}:${version} beside the running container ..."
+  if ! new="$(start_extra_gateway "${version}")"; then
+    err "Could not start the new container."
+    edge_set "${spare}" ready
+    return 1
+  fi
+  ROLLOUT_NEW="${new}"
+  if ! wait_container_ready "${new}" "${old}"; then
+    err "The new container did not become ready; its last log lines are above. Removing it."
+    discard_container "${new}" "${spare}"
+    return 1
+  fi
+
+  ip="$(container_ip "${new}")"
+  while [[ -z "${slot}" ]] && (( waited < 30 )); do
+    slot="$(edge_slot_of "${ip}")"
+    if [[ -z "${slot}" ]]; then sleep 1; waited=$((waited + 1)); fi
+  done
+  if [[ -z "${slot}" ]]; then
+    err "The edge did not pick up the new container (${ip})."
+    discard_container "${new}" "${spare}"
+    return 1
+  fi
+  edge_set "${slot}" ready
+  waited=0
+  until edge_slot_up "${slot}"; do
+    if (( waited >= 30 )); then
+      err "The edge's health check never passed for the new container."
+      edge_set "${slot}" maint
+      discard_container "${new}" "${slot}"
+      return 1
+    fi
+    sleep 1; waited=$((waited + 1))
+  done
+  ROLLOUT_NEW=""
+  ok "The edge is sending requests to ${version}."
+
+  retire_gateway_container "${old}"
+}
+
+# First deploy onto a host whose gateway container still publishes the port itself: there is no
+# edge to move traffic at yet, and the edge cannot bind the port until that container lets go of
+# it. The new container is made ready first, so what is left is the gap between the old one
+# stopping and the edge starting. Every later deploy goes through rollout_rolling.
+rollout_edge_cutover() {
+  local version="$1" old new
+  old="$(gateway_ids | head -1)"
+  warn "One-time switch to the edge: the port closes for the few seconds between the old container stopping and the edge starting."
+  dc "${version}" pull --quiet "${EDGE_SERVICE}" >&2 \
+    || die "Could not pull the edge image; nothing was changed. Set EDGE_IMAGE in ${ENV_FILE} to a registry this host can reach."
+  dc "${version}" create --no-recreate "${EDGE_SERVICE}" >&2
+  log "Starting ${IMAGE_REPO}:${version} beside the running container ..."
+  if ! new="$(start_extra_gateway "${version}")"; then
+    err "Could not start the new container."
+    return 1
+  fi
+  if ! wait_container_ready "${new}" "${old}"; then
+    err "The new container did not become ready; its last log lines are above. Removing it."
+    discard_container "${new}"
+    return 1
+  fi
+  docker stop -t "${STOP_GRACE}" "${old}" >/dev/null 2>&1 || true
+  docker rm -f "${old}" >/dev/null 2>&1 || true
+  dc "${version}" up -d --no-deps --no-build "${EDGE_SERVICE}" >&2
+  ok "Edge started on the gateway port."
+}
+
+# Decide how the gateway container gets replaced, and do it. 0 = the new version is serving.
+rollout_gateway() {
+  local version="$1" old
+  if [[ "${DRY_RUN}" == true ]]; then
+    log "[dry-run] would start ${IMAGE_REPO}:${version} beside the running container, wait for /health/ready, move traffic at the edge, then drain and remove the old container"
+    return 0
+  fi
+  old="$(gateway_ids | head -1)"
+  if [[ "${RECREATE}" == true || -z "${old}" ]]; then
+    if [[ "${RECREATE}" == true ]]; then warn "--recreate: the gateway is down while its container is replaced."; fi
+    dc "${version}" up -d --no-build --scale "${GATEWAY_SERVICE}=1" "${GATEWAY_SERVICE}"
+    if edge_attach; then edge_clear_flags; fi
+    return 0
+  fi
+  if edge_attach; then
+    rollout_rolling "${version}"
+  else
+    rollout_edge_cutover "${version}"
+  fi
 }
 
 # --- Health gate ------------------------------------------------------------
@@ -387,26 +684,49 @@ cmd_deploy() {
   fi
 
   # 2) Snapshot the database — this is the real rollback insurance because
-  #    EF Core migrations auto-apply on startup and are not auto-reverted.
+  #    EF Core migrations auto-apply on startup and are not auto-reverted. Taken online: the cold
+  #    snapshot stops the gateway, which is the downtime this script exists to avoid.
   if [[ "${DO_BACKUP}" == true ]]; then
     step "2/4 Database snapshot"
-    backup_file="$(backup_db "predeploy-${new_version}")"
+    if [[ "${COLD_BACKUP}" == true ]]; then
+      backup_file="$(backup_db "predeploy-${new_version}")"
+    else
+      backup_file="$(backup_db_hot "predeploy-${new_version}")" \
+        || die "Online snapshot failed; nothing was changed. Fix it, or rerun with --cold-backup (stops the gateway for the copy) or --no-backup."
+    fi
   else
     warn "Skipping database snapshot (--no-backup); rollback will be image-only."
   fi
 
-  # 3) Roll out. The SQLite file persists on the gateway-data volume across the recreate.
+  # 3) Roll out. Both containers use the SQLite file on the gateway-data volume while they overlap.
   step "3/4 Roll out"
-  dc "${new_version}" up -d --remove-orphans
+  if ! rollout_gateway "${new_version}"; then
+    history_add DEPLOY "${new_version}" "FAILED — ${prev_version:-previous version} kept serving"
+    if [[ -n "${backup_file}" ]]; then
+      warn "If the failed release changed the schema before it stopped, restore the pre-deploy database:"
+      printf '     %s restore %s\n' "$0" "${backup_file}"
+    fi
+    die "Deploy failed. ${prev_version:-The previous version} is still serving; nothing was switched."
+  fi
   # Re-running a deploy of the version already live (a retried CI job) must not overwrite the
   # rollback target with that same version.
   if [[ "${prev_version}" != "${new_version}" ]]; then state_set PREVIOUS_VERSION "${prev_version}"; fi
   state_set CURRENT_VERSION "${new_version}"
 
-  # 4) Health-gate; auto-rollback on failure.
+  # The rest of the stack. The gateway container already matches, so compose leaves it alone; the
+  # edge is recreated only when its own definition changed, which closes the port for a moment.
+  if [[ "${DRY_RUN}" != true ]] && edge_attach \
+      && [[ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "${EDGE_ID}" 2>/dev/null)" \
+            != "$(dc "${new_version}" config --hash "${EDGE_SERVICE}" 2>/dev/null | awk '{ print $2 }')" ]]; then
+    warn "This release changes the edge container itself; the port closes for a second or two while it is recreated."
+  fi
+  dc "${new_version}" up -d --no-build --remove-orphans --scale "${GATEWAY_SERVICE}=1"
+  if edge_attach; then edge_reload_if_changed; fi
+
+  # 4) Verify through the published port; roll back on failure.
   step "4/4 Verify"
   if [[ "${HEALTH_GATE}" == true ]] && ! wait_healthy; then
-    err "Gateway did not become healthy — auto-rolling back."
+    err "Gateway is not answering on the published port — rolling back."
     history_add DEPLOY "${new_version}" "FAILED — auto-rollback"
     if [[ -n "${prev_version}" ]] && image_exists "${prev_version}"; then
       rollback_to "${prev_version}" "auto"
@@ -430,7 +750,12 @@ rollback_to() {
   image_exists "${target}" || die "Image ${IMAGE_REPO}:${target} not found. Run '$0 versions' to list options."
   local current; current="$(state_get CURRENT_VERSION)"
   step "Rolling back gateway -> ${target}  (${reason})"
-  dc "${target}" up -d --no-build --force-recreate "${GATEWAY_SERVICE}"
+  # The same no-downtime replacement as a deploy. If the target cannot be brought up beside the
+  # running container, replace the container outright: a rollback has to end on the target.
+  if ! rollout_gateway "${target}"; then
+    warn "Rolling replacement failed; recreating the gateway container."
+    dc "${target}" up -d --no-build --force-recreate --scale "${GATEWAY_SERVICE}=1" "${GATEWAY_SERVICE}"
+  fi
   state_set PREVIOUS_VERSION "${current}"
   state_set CURRENT_VERSION "${target}"
   if [[ "${HEALTH_GATE}" == true ]] && ! wait_healthy; then
@@ -463,6 +788,13 @@ cmd_status() {
   dc "${cur:-latest}" ps || true
   printf '\n'
   if http_ok "http://127.0.0.1:${port}/health/live"; then ok "Health: live"; else warn "Health: not responding on :${port}"; fi
+  if edge_attach; then
+    printf '\n  edge slots:\n'
+    edge_cli "show stat" | awk -F, -v b="${EDGE_BACKEND}" \
+      '$1 == b && $2 != "BACKEND" { printf "    %-4s %-18s %-12s open requests: %s\n", $2, ($74 == "" ? "(empty)" : $74), $18, $5 }'
+  else
+    warn "No edge container: the gateway container still publishes the port itself. The next deploy adds the edge."
+  fi
 }
 
 cmd_versions() {
@@ -545,9 +877,11 @@ ${C_BOLD}33pol-deploy.sh${C_RESET} — versioned Docker Compose deploy & instant
 
 ${C_BOLD}COMMANDS${C_RESET}
   deploy                 Build (or with --image, pull) a version-tagged image,
-                         snapshot DB, roll out, health-gate, and auto-rollback
-                         if it doesn't come up.
-  rollback               Instantly switch to the previous version (image swap).
+                         snapshot DB, then replace the gateway container with
+                         no downtime: the new one starts beside the old, takes
+                         traffic when ready, and the old one drains. A release
+                         that doesn't become ready is discarded.
+  rollback               Switch to the previous version the same way.
   status                 Show current/previous version, container state, health.
   versions               List locally built gateway image versions.
   history                Show the deploy/rollback audit log.
@@ -570,6 +904,13 @@ ${C_BOLD}FLAGS${C_RESET}
   --timeout <sec>        Health-gate timeout (default: ${HEALTH_TIMEOUT}).
   --keep <n>             Versions/backups to keep on prune (default: ${KEEP}).
   --no-backup            Skip the pre-deploy database snapshot.
+  --cold-backup          Take the pre-deploy snapshot by stopping the gateway
+                         (downtime) instead of online.
+  --recreate             Stop the old container before starting the new one
+                         (downtime). For a release whose schema change the
+                         running version cannot work with.
+  --drain-timeout <sec>  Longest wait for the old container's open requests
+                         (default: ${DRAIN_TIMEOUT}).
   --no-health-gate       Don't wait for health / don't auto-rollback.
   --yes, -y              Don't prompt for confirmation.
   --dry-run              Print actions without executing.
@@ -597,6 +938,9 @@ while [[ $# -gt 0 ]]; do
     --timeout)      HEALTH_TIMEOUT="${2:?}"; shift 2 ;;
     --keep)         KEEP="${2:?}"; shift 2 ;;
     --no-backup)    DO_BACKUP=false; shift ;;
+    --cold-backup)  COLD_BACKUP=true; shift ;;
+    --recreate)     RECREATE=true; shift ;;
+    --drain-timeout) DRAIN_TIMEOUT="${2:?}"; shift 2 ;;
     --hot)          HOT_BACKUP=true; shift ;;
     --no-health-gate) HEALTH_GATE=false; shift ;;
     -y|--yes)       ASSUME_YES=true; shift ;;

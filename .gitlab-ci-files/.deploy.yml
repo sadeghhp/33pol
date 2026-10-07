@@ -7,12 +7,14 @@
 # host: nothing reaches into gpu1 from outside. Until that runner exists the job
 # waits and everything before it is unaffected.
 #
-# MANUAL, and only for a release tag. Recreating the gateway empties every rate
-# limit bucket and the in-memory usage history, so somebody picks the moment. An
-# image from main is not deployed from here: there is no staging gateway to take it.
+# MANUAL, and only for a release tag. The deploy does not close the port, but the
+# new container starts with empty rate limit buckets and in-memory usage history,
+# so somebody picks the moment. An image from main is not deployed from here: there
+# is no staging gateway to take it.
 #
-# The job deploys with deploy/docker/33pol-deploy.sh, so a release that does not
-# come up healthy is rolled back to the previous image by the script itself.
+# The job deploys with deploy/docker/33pol-deploy.sh: the new container takes
+# traffic only once it is ready, and one that never gets there is removed with the
+# running release still serving.
 #
 # GPU1_DEPLOY_DIR (project CI variable, default /opt/33pol) is the checkout on
 # gpu1 that holds .env, config/ and the .deploy state.

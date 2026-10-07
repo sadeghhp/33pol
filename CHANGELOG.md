@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Deploy — releases without downtime
+
+- **`33pol-deploy.sh deploy` and `rollback` no longer close the port.** The new gateway container
+  starts beside the running one, takes traffic once `/health/ready` answers, and the old one is
+  removed after its open requests finish. A release that does not become ready is discarded and
+  the running one keeps serving. Before, a deploy cost about a minute: the snapshot stop, the
+  recreate, and the wait for readiness.
+- **A new `edge` service** (HAProxy, `deploy/haproxy/haproxy.cfg`) owns the published gateway
+  port; the gateway container publishes none. The pre-deploy snapshot is now taken online.
+- **Operators:** the first deploy onto an existing host closes the port for a moment while the
+  edge takes it over; pick a quiet time for that one. The first deploy pulls `haproxy:3.0-alpine`
+  (`EDGE_IMAGE` names a mirror). Keep migrations additive, or deploy a breaking one with
+  `--recreate`. New flags: `--recreate`, `--cold-backup`, `--drain-timeout`. See
+  [Zero-downtime deploys](deploy/docker/README.md#zero-downtime-deploys).
+
 ### Observability — searchable logs, and 60 days of logs and metrics
 
 - **Logs in Grafana.** The observability profile now runs Loki and Alloy. Alloy reads the output of
