@@ -23,7 +23,7 @@ test('creates a key and shows the one-time secret', async ({ page }) => {
 });
 
 test('offers archived and revoked status filters', async ({ page }) => {
-  const statusSelect = page.locator('#panel-keys .filter-row select').first();
+  const statusSelect = page.locator('#panel-keys .toolbar select').first();
   await expect(statusSelect.locator('option[value="archived"]')).toHaveText('Archived');
   await expect(statusSelect.locator('option[value="revoked"]')).toHaveText('Revoked');
 });

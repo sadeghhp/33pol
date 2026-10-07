@@ -1,15 +1,29 @@
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
-import { Button, Dialog, DisclosureRow, Field, Select } from '../../components/primitives';
-import { IconRefresh } from '../../components/icons';
-import { formatTime } from '../../domain/format';
-import { activateLogsPage, clearLogs, disposeLogsPage, useLogsStore } from '../../stores/logs';
+import { Button, Dialog } from '../../components/primitives';
+import { IconCopy, IconFileText, IconLightbulb, IconRefresh, IconSearch, IconTrash } from '../../components/icons';
+import { formatNum, formatTime } from '../../domain/format';
+import { pushToast } from '../../stores/auth';
+import { activateLogsPage, clearLogs, disposeLogsPage, useLogsStore, type LogRow } from '../../stores/logs';
 
-const LEVELS = [
-  { value: '', label: 'All levels' },
-  { value: 'Information', label: 'Information' },
-  { value: 'Warning', label: 'Warning' },
-  { value: 'Error', label: 'Error' },
-];
+function rowClass(entry: LogRow | undefined): string {
+  const level = String(entry?.level ?? '').toLowerCase();
+  if (level === 'error' || level === 'critical') return 'row-error';
+  return level === 'warning' ? 'row-warn' : '';
+}
+
+/** Plain-text form of an entry, so an operator can paste one into a bug report or chat. */
+function formatForCopy(entry: LogRow): string {
+  const lines = [
+    `[${entry.level}] ${formatTime(entry.timestampUtc)} ${entry.category ?? ''}` + (entry.eventCode ? ` (${entry.eventCode})` : ''),
+    String(entry.message ?? ''),
+  ];
+  if (Number(entry.repeats) > 1) lines.push(`Occurrences: ${entry.repeats}, last ${formatTime(entry.lastTimestampUtc)}`);
+  if (entry.modelId) lines.push(`Model: ${entry.modelId}`);
+  if (entry.requestId) lines.push(`Request: ${entry.requestId}`);
+  if (entry.hint) lines.push(`Hint: ${entry.hint}`);
+  if (entry.detail) lines.push('', entry.detail);
+  return lines.join('\n');
+}
 
 export default function LogsPage() {
   const store = useLogsStore();
@@ -32,94 +46,185 @@ export default function LogsPage() {
     }
   };
 
-  const pageStart = () => store.offset() + 1;
-  const pageEnd = () => Math.min(store.offset() + store.pageSize(), store.total());
+  const copyEntry = async (entry: LogRow) => {
+    try {
+      await navigator.clipboard.writeText(formatForCopy(entry));
+      pushToast('Log entry copied.');
+    } catch {
+      pushToast('Could not access clipboard.', 'error');
+    }
+  };
+
+  const loading = () => store.phase() === 'loading';
+  const hasLogs = () => store.order().length > 0;
+  const truncated = () => store.total() > store.order().length;
+  const filtered = () => store.search().trim() !== '' || store.level() !== 'all';
 
   return (
     <section class="page" id="panel-logs" data-solid-root="logs">
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">Operations</p>
-          <h1>Logs</h1>
+      <div class="page-header">
+        <div class="titles">
+          <span class="eyebrow">Diagnostics</span>
+          <h2>Logs</h2>
+          <p class="page-sub">
+            Warnings and errors raised by the gateway, newest first — upstream failures, rejected requests, model
+            tests. Held in memory only; restarting the gateway clears them. For grouped, durable failures that
+            survive a restart, see the Errors tab.
+          </p>
+          <p class="page-sub">
+            The gateway mirrors warnings and above into this buffer; info-level logs go only to the configured log providers.
+          </p>
         </div>
-        <div class="page-actions">
-          <Button variant="ghost" size="sm" onClick={() => setConfirmClear(true)} disabled={store.order().length === 0}>
-            Clear buffer
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => store.load({ force: true })}>
-            <span class="icon"><IconRefresh /></span> Refresh
-          </Button>
-        </div>
-      </header>
-
-      <div class="filter-row">
-        <Field label="Search">
-          <input
-            type="search"
-            placeholder="Search logs"
-            value={store.search()}
-            onInput={(e) => store.setSearch(e.currentTarget.value)}
-          />
-        </Field>
-        <Field label="Level">
-          <Select options={LEVELS} value={store.level()} onChange={(v) => { store.setLevel(v); void store.load({ force: true }); }} />
-        </Field>
-        <label class="checkbox-label">
-          <input type="checkbox" checked={store.autoRefresh()} onChange={(e) => store.setAutoRefresh(e.currentTarget.checked)} />
-          Auto-refresh (10s)
-        </label>
       </div>
 
-      <Show when={store.phase() === 'loading'}>
-        <p class="loading-hint">Loading logs…</p>
+      <div class="toolbar">
+        <label class="filter-field">
+          <span class="icon"><IconSearch /></span>
+          <input
+            value={store.search()}
+            onInput={(e) => {
+              store.setSearch(e.currentTarget.value);
+              void store.load({ force: true });
+            }}
+            placeholder="model id, request id, message, code…"
+            aria-label="Search logs"
+          />
+        </label>
+        <select
+          class="inline-select"
+          aria-label="Minimum severity"
+          value={store.level()}
+          onChange={(e) => {
+            store.setLevel(e.currentTarget.value);
+            void store.load({ force: true });
+          }}
+        >
+          <option value="all">All captured (warning+)</option>
+          <option value="warning">Warning and above</option>
+          <option value="error">Errors only</option>
+        </select>
+        <label class="checkbox field-inline">
+          <input type="checkbox" checked={store.autoRefresh()} onChange={(e) => store.setAutoRefresh(e.currentTarget.checked)} /> Auto-refresh
+        </label>
+        <span class="spacer" />
+        <Button variant="secondary" onClick={() => store.load({ force: true })} disabled={loading()}>
+          <span class="icon"><IconRefresh /></span> Refresh
+        </Button>
+        <Button variant="danger" onClick={() => setConfirmClear(true)} disabled={loading() || !hasLogs()}>
+          <span class="icon"><IconTrash /></span> Clear
+        </Button>
+      </div>
+
+      <Show when={truncated()}>
+        <p class="hint">
+          Showing {formatNum(store.order().length)} of {formatNum(store.total())} matching entries.
+          <Show when={store.capacity() > 0}>
+            {' '}The gateway keeps at most {formatNum(store.capacity())} in memory — narrow the search to see older ones.
+          </Show>
+        </p>
       </Show>
 
-      <div class="pager-row">
-        <Button variant="ghost" size="sm" disabled={store.offset() === 0} onClick={() => store.setOffset(store.offset() - store.pageSize())}>
-          Previous
-        </Button>
-        <span class="pager-meta">
-          {store.total() > 0 ? `${pageStart()}–${pageEnd()} of ${store.total()}` : 'No entries'}
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={store.offset() + store.pageSize() >= store.total()}
-          onClick={() => store.setOffset(store.offset() + store.pageSize())}
-        >
-          Next
-        </Button>
+      <div class="table-wrap">
+        <Show when={hasLogs()}>
+          <table class="t-logs">
+            <colgroup>
+              <col style={{ width: '13%' }} /><col style={{ width: '12%' }} /><col style={{ width: '20%' }} />
+              <col style={{ width: '43%' }} /><col style={{ width: '12%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Time</th><th>Severity</th><th>Source</th><th>Message</th><th>Model</th>
+              </tr>
+            </thead>
+            <For each={store.order()}>
+              {(id) => {
+                const row = () => store.byId[id] ?? {};
+                const expanded = () => store.expandedId() === id;
+                const toggle = () => store.setExpandedId(expanded() ? null : id);
+                return (
+                  <tbody>
+                    <tr
+                      class={`request-row ${rowClass(row())}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={expanded()}
+                      aria-label={`${row().level} from ${row().category}: ${row().message}`}
+                      onClick={toggle}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggle();
+                        }
+                      }}
+                    >
+                      <td>{formatTime(row().lastTimestampUtc || row().timestampUtc)}</td>
+                      <td>
+                        <span class={`tag level-${String(row().level ?? '').toLowerCase()}`}>{String(row().level ?? '')}</span>
+                        <Show when={Number(row().repeats) > 1}>
+                          <span class="tag" title="Identical events collapsed into this row">×{row().repeats}</span>
+                        </Show>
+                      </td>
+                      <td class="col-truncate" title={String(row().category ?? '')}>{String(row().category ?? '')}</td>
+                      <td class="col-truncate" title={String(row().message ?? '')}>{String(row().message ?? '')}</td>
+                      <td class="col-truncate" title={row().modelId ?? ''}>{row().modelId ?? '—'}</td>
+                    </tr>
+                    <Show when={expanded()}>
+                      <tr class="request-detail-row">
+                        <td colspan="5">
+                          <Show when={row().hint}>
+                            <p class="log-hint">
+                              <span class="icon"><IconLightbulb /></span>
+                              <span>{row().hint}</span>
+                            </p>
+                          </Show>
+                          <dl class="request-detail-list">
+                            <div><dt>First seen</dt><dd>{formatTime(row().timestampUtc)}</dd></div>
+                            <div><dt>Occurrences</dt><dd>{row().repeats ?? 1}</dd></div>
+                            <div><dt>Event code</dt><dd><code>{row().eventCode ?? '—'}</code></dd></div>
+                            <div><dt>Request ID</dt><dd><code>{row().requestId ?? '—'}</code></dd></div>
+                          </dl>
+                          <Show when={row().detail}>
+                            <p style={{ 'margin-bottom': 0 }}><strong>Detail</strong></p>
+                            <pre class="model-test-content">{row().detail}</pre>
+                          </Show>
+                          <div class="row-actions" onClick={(e) => e.stopPropagation()}>
+                            <Button variant="secondary" onClick={() => void copyEntry(row())}>
+                              <span class="icon"><IconCopy /></span> Copy entry
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    </Show>
+                  </tbody>
+                );
+              }}
+            </For>
+          </table>
+        </Show>
+        <Show when={loading() && !hasLogs()}>
+          <table>
+            <tbody>
+              <tr class="skeleton-row"><td colspan="5" /></tr>
+              <tr class="skeleton-row"><td colspan="5" /></tr>
+              <tr class="skeleton-row"><td colspan="5" /></tr>
+            </tbody>
+          </table>
+        </Show>
       </div>
-
-      <div class="log-list">
-        <For each={store.order()}>
-          {(id) => {
-            const row = () => store.byId[id];
-            const expanded = () => store.expandedId() === id;
-            return (
-              <DisclosureRow
-                expanded={expanded()}
-                onToggle={() => store.setExpandedId(expanded() ? null : id)}
-                summary={
-                  <span class="log-summary">
-                    <span class="log-level">{String(row()?.level ?? '')}</span>
-                    <span class="log-time">{formatTime(row()?.timestampUtc as string | undefined)}</span>
-                    <span>{String(row()?.message ?? '')}</span>
-                  </span>
-                }
-                detail={
-                  <pre class="log-detail">{JSON.stringify(row(), null, 2)}</pre>
-                }
-              />
-            );
-          }}
-        </For>
-      </div>
+      <Show when={!loading() && !hasLogs()}>
+        <div class="empty-state">
+          <span class="empty-state-icon icon"><IconFileText /></span>
+          <p>{filtered() ? 'No log entries match this filter.' : 'No warnings or errors recorded since the gateway started.'}</p>
+        </div>
+      </Show>
 
       <Dialog open={confirmClear()} title="Clear the log buffer?" onClose={() => setConfirmClear(false)}>
-        <p>Discards every entry currently held in memory. This cannot be undone.</p>
+        <p>
+          Discards every entry currently held in memory. This cannot be undone — durable logs written by the
+          gateway's configured log providers are unaffected.
+        </p>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => setConfirmClear(false)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setConfirmClear(false)}>Cancel</Button>
           <Button variant="danger" onClick={runClear} disabled={busy()}>Clear</Button>
         </div>
       </Dialog>

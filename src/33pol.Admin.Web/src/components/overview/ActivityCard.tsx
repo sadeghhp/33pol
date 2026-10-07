@@ -20,7 +20,7 @@ export function ActivityCard(props: { data: ActivityCardView | null; error?: str
                   <li>
                     <strong>{entry.action}</strong>
                     <span>{formatTime(entry.timestamp)}</span>
-                    <Show when={entry.detail}><small>{entry.detail}</small></Show>
+                    <Show when={entry.detail}><small title={entry.detail}>{entry.detail}</small></Show>
                   </li>
                 )}
               </For>

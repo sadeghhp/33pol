@@ -6,7 +6,7 @@ import { FinOpsCard } from '../../components/overview/FinOpsCard';
 import { PolicyCard } from '../../components/overview/PolicyCard';
 import { RateLimitsGlanceCard } from '../../components/overview/RateLimitsGlanceCard';
 import { TenantsCard } from '../../components/overview/TenantsCard';
-import { Button, Field, Select } from '../../components/primitives';
+import { Button } from '../../components/primitives';
 import {
   parseActivity,
   parseControlPlane,
@@ -25,6 +25,7 @@ import {
   IconPin,
   IconPlay,
   IconRefresh,
+  IconSearch,
   IconZap,
 } from '../../components/icons';
 import { DurationCell } from '../../components/DurationCell';
@@ -294,25 +295,39 @@ export default function OverviewPage() {
       </Show>
 
       <header class="page-header">
-        <div>
-          <p class="eyebrow">Telemetry</p>
-          <h1>Overview</h1>
+        <div class="titles">
+          <span class="eyebrow">Telemetry</span>
+          <h2>Overview</h2>
           <p class="page-sub wb-hide">Gateway-wide across all tenants — for per-tenant spend see <strong>Usage &amp; cost</strong>.</p>
         </div>
         <div class="page-actions wb-hide">
-          <Select options={WINDOWS} value={window()} onChange={setOverviewWindow} disabled={!hasTrailingWindows(s())} />
+          <div class="window-picker" role="group" aria-label="Time window">
+            <For each={WINDOWS}>
+              {(w) => (
+                <button
+                  type="button"
+                  class={window() === w.value ? 'preset active' : 'preset'}
+                  aria-pressed={window() === w.value}
+                  disabled={!hasTrailingWindows(s())}
+                  onClick={() => setOverviewWindow(w.value)}
+                >
+                  {w.label}
+                </button>
+              )}
+            </For>
+          </div>
           <span class={live().className} title={live().title} role="status">
             <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
             <span>{live().text}</span>
           </span>
-          <Button variant="ghost" size="sm" onClick={() => { syncConnection(); void loadOverviewSections(); }}>
+          <Button variant="secondary" onClick={() => { syncConnection(); void loadOverviewSections(); }}>
             <span class="icon"><IconRefresh /></span> Refresh
           </Button>
-          <Button variant="ghost" size="sm" onClick={togglePause}>
+          <Button variant="secondary" onClick={togglePause}>
             <span class="icon">{req.paused() ? <IconPlay /> : <IconPause />}</span>
             {req.paused() ? 'Resume' : 'Pause'}
           </Button>
-          <Button variant="ghost" size="sm" onClick={toggleWallboard}>
+          <Button variant="secondary" onClick={toggleWallboard}>
             <span class="icon">{wallboard() ? <IconMinimize /> : <IconMaximize />}</span>
             {wallboard() ? 'Exit wallboard' : 'Wallboard'}
           </Button>
@@ -327,8 +342,8 @@ export default function OverviewPage() {
           <pre class="onboarding-snippet mono">{onboardingCurl(onboardingModelId(s()))}</pre>
           <div class="onboarding-actions">
             <Button onClick={copyOnboardingCurl}>Copy curl</Button>
-            <Button variant="ghost" onClick={() => navigate('/routing?sub=models')}>Add a model</Button>
-            <Button variant="ghost" onClick={() => navigate('/keys')}>Create an inference key</Button>
+            <Button variant="secondary" onClick={() => navigate('/routing?sub=models')}>Add a model</Button>
+            <Button variant="secondary" onClick={() => navigate('/keys')}>Create an inference key</Button>
           </div>
         </div>
       </Show>
@@ -361,7 +376,7 @@ export default function OverviewPage() {
                     </div>
                     <div class="attention-actions">
                       <Show when={row.hasLink && row.linkPath && !wallboard()}>
-                        <Button variant="ghost" size="sm" onClick={() => navigate(row.linkPath!)}>Open</Button>
+                        <Button variant="secondary" size="sm" onClick={() => navigate(row.linkPath!)}>Open</Button>
                       </Show>
                       <Show when={!wallboard()}>
                         <button type="button" class="link-btn" onClick={() => dismissAttention(row.key)}>Dismiss</button>
@@ -486,40 +501,27 @@ export default function OverviewPage() {
           />
         </div>
 
-        <div class="card">
-          <header class="card-header">
-            <h2>Live requests</h2>
-            <div class="filter-row wb-hide">
-              <Field label="Model">
-                <input
-                  type="search"
-                  placeholder="Filter model"
-                  value={req.modelFilter()}
-                  onInput={(e) => req.setModelFilter(e.currentTarget.value)}
-                />
-              </Field>
-              <Field label="Tenant">
-                <input
-                  type="search"
-                  placeholder="Filter tenant"
-                  value={req.tenantFilter()}
-                  onInput={(e) => req.setTenantFilter(e.currentTarget.value)}
-                />
-              </Field>
-              <Field label="Status">
-                <input
-                  type="search"
-                  placeholder="Status code"
-                  value={req.statusFilter()}
-                  onInput={(e) => req.setStatusFilter(e.currentTarget.value)}
-                />
-              </Field>
-              <label class="checkbox-label">
-                <input type="checkbox" checked={req.slowOnly()} onChange={(e) => req.setSlowOnly(e.currentTarget.checked)} />
-                Slow only (&gt;5s)
-              </label>
-            </div>
-          </header>
+        <div class="section-header">
+          <div><span class="eyebrow">Live tail</span><h3>Recent requests</h3></div>
+          <div class="tail-filters wb-hide">
+            <label class="filter-field narrow">
+              <span class="icon"><IconSearch /></span>
+              <input placeholder="model" aria-label="Filter by model" value={req.modelFilter()} onInput={(e) => req.setModelFilter(e.currentTarget.value)} />
+            </label>
+            <label class="filter-field narrow">
+              <span class="icon"><IconSearch /></span>
+              <input placeholder="tenant" aria-label="Filter by tenant" value={req.tenantFilter()} onInput={(e) => req.setTenantFilter(e.currentTarget.value)} />
+            </label>
+            <label class="filter-field narrow">
+              <span class="icon"><IconSearch /></span>
+              <input placeholder="status code" aria-label="Filter by status code" value={req.statusFilter()} onInput={(e) => req.setStatusFilter(e.currentTarget.value)} />
+            </label>
+            <label class="checkbox field-inline" title="Slower than 5 s">
+              <input type="checkbox" checked={req.slowOnly()} onChange={(e) => req.setSlowOnly(e.currentTarget.checked)} /> Slow
+            </label>
+          </div>
+        </div>
+        <div>
           <div class="table-wrap">
             <table class="data-table t-requests">
               {/* Column shares drive the fixed table layout: the wide free-text columns (route,

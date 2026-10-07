@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
 import { Button, Field, Select } from '../../components/primitives';
+import { IconActivity, IconBarChart, IconClock, IconDollarSign, IconDownload, IconHash, IconKey } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
 import { apiClient } from '../../stores/auth';
 import { normalizeKeysListResponse } from '../../stores/keys';
@@ -74,14 +75,23 @@ export default function UsagePage() {
     setModelOptions([...models].map((m) => ({ value: m, label: m })));
   });
 
+  const loading = () => store.phase() === 'loading';
+  const totals = () => (store.summary()?.summary ?? null) as Record<string, number | undefined> | null;
+  const currency = () => String(store.summary()?.currency ?? 'USD');
+  const loadedRange = () => {
+    const snap = store.loadedSnapshot();
+    return snap?.from && snap?.to ? `${snap.from} → ${snap.to} UTC` : 'selected range';
+  };
+
   return (
     <section class="page" id="panel-usage">
       <header class="page-header">
-        <div>
-          <p class="eyebrow">FinOps</p>
-          <h1>Usage &amp; cost</h1>
+        <div class="titles">
+          <span class="eyebrow">Billing</span>
+          <h2>Usage &amp; cost</h2>
           <p class="page-sub">
-            Scoped to your tenant — gateway-wide counts on <strong>Overview</strong> may differ.
+            Scoped to your tenant (plus anonymous public-model traffic when included), billed from persisted usage
+            events — so these totals will not match the gateway-wide request counts on <strong>Overview</strong>.
           </p>
         </div>
       </header>
@@ -132,26 +142,54 @@ export default function UsagePage() {
             checked={store.includeAnonymous()}
             onChange={(e) => store.setIncludeAnonymous(e.currentTarget.checked)}
           />
-          Include anonymous usage (public models, no key)
+          Include anonymous usage (requests to public models sent without an API key)
         </label>
         <div class="toolbar" style={{ 'margin-top': 'var(--space-3)' }}>
           <Button onClick={() => store.loadReport()} disabled={!!store.rangeError()}>Apply</Button>
           <span class="spacer" />
           <span class="export-group" role="group" aria-label="Export daily rollups">
             <span class="export-label">Rollups</span>
-            <Button variant="ghost" size="sm" onClick={() => void store.exportDataset('rollups', 'json')}>JSON</Button>
-            <Button variant="ghost" size="sm" onClick={() => void store.exportDataset('rollups', 'csv')}>CSV</Button>
+            <Button variant="secondary" onClick={() => void store.exportDataset('rollups', 'json')}><span class="icon"><IconDownload /></span> JSON</Button>
+            <Button variant="secondary" onClick={() => void store.exportDataset('rollups', 'csv')}><span class="icon"><IconDownload /></span> CSV</Button>
           </span>
           <span class="export-group" role="group" aria-label="Export billing events">
             <span class="export-label">Events</span>
-            <Button variant="ghost" size="sm" onClick={() => void store.exportDataset('events', 'json')}>JSON</Button>
-            <Button variant="ghost" size="sm" onClick={() => void store.exportDataset('events', 'csv')}>CSV</Button>
+            <Button variant="secondary" onClick={() => void store.exportDataset('events', 'json')}><span class="icon"><IconDownload /></span> JSON</Button>
+            <Button variant="secondary" onClick={() => void store.exportDataset('events', 'csv')}><span class="icon"><IconDownload /></span> CSV</Button>
           </span>
         </div>
       </div>
 
-      <Show when={store.phase() === 'loading'}>
-        <p class="loading-hint">Loading usage…</p>
+      <Show when={totals()}>
+        {(t) => (
+          <div class="vitals-grid" style={{ 'margin-top': 'var(--space-4)' }}>
+            <article class="vital">
+              <div class="vital-head"><span class="vital-label">Prompt tokens</span><span class="icon"><IconHash /></span></div>
+              <strong class="vital-value">{formatNum(t().totalPromptTokens ?? 0)}</strong>
+              <div class="vital-foot"><span>{formatNum(t().totalPromptTokens ?? 0)} total</span></div>
+            </article>
+            <article class="vital">
+              <div class="vital-head"><span class="vital-label">Completion tokens</span><span class="icon"><IconHash /></span></div>
+              <strong class="vital-value">{formatNum(t().totalCompletionTokens ?? 0)}</strong>
+              <div class="vital-foot"><span>{formatNum(t().totalCompletionTokens ?? 0)} total</span></div>
+            </article>
+            <article class="vital accent-live">
+              <div class="vital-head"><span class="vital-label">Cost</span><span class="icon"><IconDollarSign /></span></div>
+              <strong class="vital-value">{formatCost(t().totalCost ?? 0, currency())}</strong>
+              <div class="vital-foot"><span>{loadedRange()}</span></div>
+            </article>
+            <article class="vital">
+              <div class="vital-head"><span class="vital-label">Requests</span><span class="icon"><IconActivity /></span></div>
+              <strong class="vital-value">{formatNum(t().totalRequests ?? 0)}</strong>
+              <div class="vital-foot">
+                <span>
+                  recorded inference calls
+                  <Show when={Number(t().anonymousRequests ?? 0) > 0}> · {formatNum(t().anonymousRequests)} anonymous</Show>
+                </span>
+              </div>
+            </article>
+          </div>
+        )}
       </Show>
 
       <div class="section-header">
@@ -195,17 +233,29 @@ export default function UsagePage() {
           </table>
         </div>
       </Show>
-      <Show when={store.keyShares() && keyShareRows().length === 0 && store.phase() !== 'loading'}>
-        <p class="hint">No keyed usage matches these filters.</p>
+      <Show when={keyShareRows().length === 0 && !loading()}>
+        <div class="empty-state">
+          <span class="empty-state-icon icon"><IconKey /></span>
+          <p>No keyed usage matches these filters.</p>
+        </div>
       </Show>
 
-      <div class="card">
-        <h2>Daily rollups (max {100})</h2>
+      <div class="section-header">
+        <div><span class="eyebrow">Detail</span><h3>Daily rollups</h3></div>
+        <Show when={store.rollup().length > 0}>
+          <span class="hint" style={{ margin: 0 }}>{formatNum(store.rollup().length)} {store.rollup().length === 1 ? 'row' : 'rows'}</span>
+        </Show>
+      </div>
+      <Show when={store.rollup().length > 0}>
         <div class="table-wrap">
           <table class="data-table t-usage-rollups">
+            <colgroup>
+              <col style={{ width: '12%' }} /><col style={{ width: '24%' }} /><col style={{ width: '20%' }} />
+              <col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} />
+            </colgroup>
             <thead>
               <tr>
-                <th>Date</th>
+                <th>Date (UTC)</th>
                 <th>Model</th>
                 <th>Cost center</th>
                 <th class="num">Prompt</th>
@@ -231,30 +281,68 @@ export default function UsagePage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </Show>
+      <Show when={store.rollup().length === 0 && !loading()}>
+        <div class="empty-state">
+          <span class="empty-state-icon icon"><IconBarChart /></span>
+          <p>No usage in this date range. Try widening the range or clearing filters.</p>
+        </div>
+      </Show>
 
-      <div class="card">
-        <h2>Events</h2>
+      <div class="section-header">
+        <div><span class="eyebrow">Ledger</span><h3>Recent billing events</h3></div>
+      </div>
+      <Show when={store.events().length > 0}>
         <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Time</th><th>Model</th><th>Cost</th></tr></thead>
+          <table class="data-table t-usage-events">
+            <colgroup>
+              <col style={{ width: '17%' }} /><col style={{ width: '12%' }} /><col style={{ width: '16%' }} /><col style={{ width: '19%' }} />
+              <col style={{ width: '12%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} />
+            </colgroup>
+            <thead>
+              <tr><th>Time</th><th>Key</th><th>Assignee</th><th>Model</th><th class="num">Prompt</th><th class="num">Completion</th><th class="num">Cost</th></tr>
+            </thead>
             <tbody>
               <For each={store.events()}>
-                {(row) => (
-                  <tr>
-                    <td>{formatTime(row.timestampUtc ?? row.time)}</td>
-                    <td>{String(row.modelId ?? '—')}</td>
-                    <td>{formatCost(row.cost ?? row.totalCost, row.currency as string | undefined)}</td>
-                  </tr>
-                )}
+                {(row) => {
+                  const anonymous = row.apiKeyId == null;
+                  return (
+                    <tr>
+                      <td class="nowrap">{formatTime(row.recordedAt ?? row.timestampUtc ?? row.time)}</td>
+                      <td>
+                        <span classList={{ tag: true, muted: anonymous }} title={anonymous ? 'No API key — public-model request' : String(row.apiKeyId)}>
+                          {anonymous ? 'anonymous' : String(row.keyPrefix ?? `${String(row.apiKeyId).slice(0, 8)}…`)}
+                        </span>
+                      </td>
+                      <td>{String(row.assignee ?? '—')}</td>
+                      <td>{String(row.modelId ?? '—')}</td>
+                      <td class="num">{formatNum(row.promptTokens ?? '—')}</td>
+                      <td class="num">{formatNum(row.completionTokens ?? '—')}</td>
+                      <td
+                        classList={{ num: true, muted: row.totalCost == null && row.cost == null }}
+                        title={row.totalCost == null && row.cost == null ? 'Unpriced — no rate card for this model when the request was recorded' : ''}
+                      >
+                        {formatCost(row.totalCost ?? row.cost, row.currency as string | undefined)}
+                      </td>
+                    </tr>
+                  );
+                }}
               </For>
             </tbody>
           </table>
         </div>
         <Show when={store.eventsHasMore()}>
-          <Button variant="ghost" onClick={() => store.loadMoreEvents()}>Load more events</Button>
+          <div class="toolbar" style={{ 'margin-top': 'var(--space-2)' }}>
+            <Button variant="secondary" onClick={() => store.loadMoreEvents()}>Load more events</Button>
+          </div>
         </Show>
-      </div>
+      </Show>
+      <Show when={store.events().length === 0 && !loading()}>
+        <div class="empty-state">
+          <span class="empty-state-icon icon"><IconClock /></span>
+          <p>No billing events in this range.</p>
+        </div>
+      </Show>
     </section>
   );
 }

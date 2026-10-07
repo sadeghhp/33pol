@@ -48,7 +48,7 @@ function sectionErrorMessage(e: unknown): string {
 
 async function loadSection(key: OverviewSectionKey, path: string): Promise<void> {
   try {
-    const body = await apiClient.apiJson<Record<string, unknown>>(`${path}?refresh=true`);
+    const body = await apiClient.apiJson<Record<string, unknown>>(`${path}${path.includes('?') ? '&' : '?'}refresh=true`);
     assigners[key](body);
     setSectionErrors(key, '');
   } catch (e) {

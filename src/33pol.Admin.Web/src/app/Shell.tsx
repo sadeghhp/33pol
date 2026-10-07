@@ -11,6 +11,7 @@ import {
   IconGitBranch,
   IconKey,
   IconLogOut,
+  IconMonitor,
   IconMoon,
   IconSettings,
   IconSun,
@@ -38,9 +39,9 @@ import { formatNum } from '../domain/format';
 
 const NAV = [
   { key: 'dashboard', label: 'Overview', path: '/dashboard', Icon: IconGauge },
-  { key: 'usage', label: 'Usage', path: '/usage', Icon: IconBarChart },
+  { key: 'usage', label: 'Usage & cost', path: '/usage', Icon: IconBarChart },
   { key: 'routing', label: 'Routing', path: '/routing', Icon: IconGitBranch },
-  { key: 'keys', label: 'Keys', path: '/keys', Icon: IconKey },
+  { key: 'keys', label: 'API keys', path: '/keys', Icon: IconKey },
   { key: 'logs', label: 'Logs', path: '/logs', Icon: IconFileText },
   { key: 'errors', label: 'Errors', path: '/errors', Icon: IconBug },
   { key: 'settings', label: 'Settings', path: '/settings', Icon: IconSettings },
@@ -182,6 +183,9 @@ export function Shell(props: { children: unknown }) {
                 </button>
                 <button type="button" class={theme() === 'dark' ? 'active' : ''} aria-pressed={theme() === 'dark'} onClick={() => setThemeMode('dark')} title="Dark">
                   <span class="icon"><IconMoon /></span>
+                </button>
+                <button type="button" class={theme() === 'system' ? 'active' : ''} aria-pressed={theme() === 'system'} onClick={() => setThemeMode('system')} title="Match system">
+                  <span class="icon"><IconMonitor /></span>
                 </button>
               </div>
             </div>

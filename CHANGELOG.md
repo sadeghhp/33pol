@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — layout and data restored after the Solid rewrite
+
+- **Logs, Errors, API keys, Routing, Usage & cost and Settings → Runtime are back on the original
+  layout:** one-line toolbars with a search box, bordered buttons, icon row actions, severity-coloured
+  rows, empty states and the structured detail panels.
+- **Logs lists entries again.** The page read `items` from a response that carries `entries`, so it
+  was always empty.
+- **Usage & cost shows daily rollups and the summary tiles again.** The page read `rollup` from a
+  response that carries `rollups`.
+- **Overview no longer raises "Invalid JSON in request body".** The activity card requested
+  `?limit=20?refresh=true`.
+- Sidebar labels are "Usage & cost" and "API keys" again and the theme switch has "match system" back.
+
 ### Circuit breaker — one caller's failures no longer close a model for everyone
 
 - **A proxied 500 is no longer counted against the breaker.** Only 502, 503 and 504 are, with

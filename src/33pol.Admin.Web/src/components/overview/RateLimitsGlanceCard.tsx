@@ -35,7 +35,7 @@ export function RateLimitsGlanceCard(props: {
                   )}
                 </For>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => props.onOpen()}>Open settings</Button>
+              <Button variant="secondary" size="sm" onClick={() => props.onOpen()}>Open settings</Button>
             </>
           )}
         </Show>

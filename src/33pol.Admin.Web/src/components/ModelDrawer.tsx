@@ -112,7 +112,7 @@ export function ModelDrawer(props: ModelDrawerProps) {
         />
       </Field>
       <div class="drawer-actions">
-        <Button variant="ghost" onClick={() => closeModelDrawer()}>Cancel</Button>
+        <Button variant="secondary" onClick={() => closeModelDrawer()}>Cancel</Button>
         <Button
           variant="primary"
           disabled={store.saving()}

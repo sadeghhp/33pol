@@ -160,7 +160,9 @@ export async function loadReport(): Promise<void> {
       ),
     ]);
     if (usageData) {
-      const roll = Array.isArray(usageData.rollup) ? usageData.rollup.slice(0, ROLLUP_CAP) : [];
+      // The gateway sends `rollups`; `rollup` is kept for older builds.
+      const rows = usageData.rollups ?? usageData.rollup;
+      const roll = Array.isArray(rows) ? rows.slice(0, ROLLUP_CAP) : [];
       setRollup(roll);
       setSummary(usageData);
     }

@@ -2,6 +2,7 @@ import { For, Show, createEffect, createSignal, lazy, onCleanup, onMount } from 
 import { useSearchParams } from '@solidjs/router';
 import { Button, Dialog, Tabs } from '../../components/primitives';
 import { IconActivity, IconCheckCircle, IconRefresh } from '../../components/icons';
+import { formatTime } from '../../domain/format';
 import { activateCorsPanel, disposeCorsPanel, loadCors, saveCors, useCorsStore } from '../../stores/cors';
 import {
   activateSettingsPage,
@@ -61,10 +62,13 @@ export default function SettingsPage() {
   return (
     <section class="page" id="panel-settings">
       <header class="page-header">
-        <div>
-          <p class="eyebrow">Configuration</p>
-          <h1>Settings</h1>
+        <div class="titles">
+          <span class="eyebrow">Configuration</span>
+          <h2>Settings</h2>
         </div>
+        <Button variant="secondary" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
+          <span class="icon"><IconRefresh /></span> Reload all
+        </Button>
       </header>
 
       <Tabs
@@ -76,29 +80,27 @@ export default function SettingsPage() {
             label: 'Runtime',
             content: () => (
               <div class="card">
-                <Show when={store.phase() === 'loading'}>
-                  <p class="loading-hint">Loading config status…</p>
-                </Show>
+                <span class="eyebrow">Config file</span>
+                <h3>Runtime configuration</h3>
                 <Show when={status()}>
                   {(s) => (
-                    <div class="config-summary">
-                      <p><strong>Models:</strong> {String(s().modelCount ?? (s().models as unknown[])?.length ?? '—')}</p>
-                      <p><strong>Hot reload:</strong> {s().hotReloadEnabled ? 'enabled' : 'disabled'}</p>
-                      <p><strong>Watch:</strong> {s().watchEnabled ? 'enabled' : 'disabled'}</p>
-                      <p><strong>Last reload:</strong> {String(s().lastReload ?? '—')}</p>
-                    </div>
+                    <p class="hint">
+                      Hot reload <strong>{s().hotReloadEnabled ? 'on' : 'off'}</strong> ·
+                      File watch <strong>{s().watchEnabled ? 'on' : 'off'}</strong> ·{' '}
+                      <strong>{String(s().modelCount ?? (s().models as unknown[])?.length ?? '—')}</strong> models in file
+                      <Show when={s().lastReload}> · last reload {formatTime(s().lastReload)}</Show>
+                    </p>
                   )}
                 </Show>
-                <div class="toolbar">
-                  <Button variant="ghost" size="sm" onClick={() => void store.load({ force: true })}>
-                    <span class="icon"><IconRefresh /></span> Refresh
+                <p class="hint">Reloading applies <code>models.json</code> edits from disk. Live registry changes made via the API are preserved.</p>
+                <div class="toolbar" style={{ 'margin-bottom': 0 }}>
+                  <Button onClick={() => setReloadConfirm(true)} disabled={store.phase() === 'loading'}>
+                    <span class="icon"><IconRefresh /></span> Reload config from disk
                   </Button>
-                  <Button size="sm" onClick={() => setReloadConfirm(true)}>Reload config from disk</Button>
+                  <Button variant="secondary" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
+                    Refresh status
+                  </Button>
                 </div>
-                <details>
-                  <summary>Raw config status</summary>
-                  <pre class="config-dump">{JSON.stringify(store.configStatus(), null, 2)}</pre>
-                </details>
               </div>
             ),
           },
@@ -170,14 +172,14 @@ export default function SettingsPage() {
                             onInput={(e) => cors.updateRow(index(), e.currentTarget.value)}
                           />
                         </label>
-                        <Button variant="ghost" size="sm" onClick={() => cors.removeRow(index())}>Remove</Button>
+                        <Button variant="secondary" size="sm" onClick={() => cors.removeRow(index())}>Remove</Button>
                       </div>
                     )}
                   </For>
                   <div class="toolbar">
-                    <Button variant="ghost" size="sm" onClick={() => cors.addRow()}>Add origin</Button>
+                    <Button variant="secondary" size="sm" onClick={() => cors.addRow()}>Add origin</Button>
                     <span class="spacer" />
-                    <Button variant="ghost" size="sm" onClick={() => void loadCors()} disabled={cors.loading()}>
+                    <Button variant="secondary" onClick={() => void loadCors()} disabled={cors.loading()}>
                       <span class="icon"><IconRefresh /></span> Reload
                     </Button>
                     <Button size="sm" onClick={() => void saveCors()} disabled={cors.loading()}>Save CORS</Button>
@@ -220,7 +222,7 @@ export default function SettingsPage() {
       <Dialog open={reloadConfirm()} title="Reload config from disk?" onClose={() => setReloadConfirm(false)}>
         <p>Reload models and configuration from disk? Running traffic may briefly see registry changes.</p>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => setReloadConfirm(false)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setReloadConfirm(false)}>Cancel</Button>
           <Button onClick={runReload} disabled={reloadBusy()}>{reloadBusy() ? 'Reloading…' : 'Reload'}</Button>
         </div>
       </Dialog>

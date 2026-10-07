@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 test('renders overview shell and toggles pause', async ({ page }) => {
   await expect(page.locator('#panel-dashboard')).toBeVisible();
   const onboarding = page.getByText('No traffic yet');
-  const vitals = page.getByText('Requests');
+  const vitals = page.getByText('Requests', { exact: true });
   await expect(onboarding.or(vitals)).toBeVisible();
 
   const pauseBtn = page.getByRole('button', { name: 'Pause' });

@@ -25,13 +25,14 @@ test('creates edits and revokes a key', async ({ page }) => {
   await expect(editDrawer.getByRole('heading', { name: 'Edit API key' })).toBeVisible();
   await editDrawer.getByRole('textbox').first().fill(`${label}-edited`);
   await editDrawer.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.toast.success')).toContainText(/updated/i);
+  // The 'created' toast can still be on screen, so match the one this step raised.
+  await expect(page.locator('.toast.success', { hasText: /updated/i })).toBeVisible();
 
   const editedRow = page.locator('#panel-keys tbody tr', { hasText: `${label}-edited` });
   await editedRow.getByRole('button', { name: 'Revoke' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.locator('#panel-keys .filter-row select').first().selectOption('revoked');
+  await page.locator('#panel-keys .toolbar select').first().selectOption('revoked');
   const revokedRow = page.locator('#panel-keys tbody tr', { hasText: `${label}-edited` });
   await expect(revokedRow.getByText('revoked')).toBeVisible();
 });

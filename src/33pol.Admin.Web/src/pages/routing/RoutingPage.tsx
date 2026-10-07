@@ -1,8 +1,23 @@
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
 import { ModelDrawer } from '../../components/ModelDrawer';
-import { Button, Dialog, Field, Tabs } from '../../components/primitives';
-import { IconBug, IconPause, IconPlay, IconPlus, IconRefresh, IconX } from '../../components/icons';
+import { Button, Dialog, Tabs } from '../../components/primitives';
+import {
+  IconCopy,
+  IconCpu,
+  IconEdit,
+  IconExternalLink,
+  IconPause,
+  IconPlay,
+  IconPlayCircle,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconServer,
+  IconTrash,
+} from '../../components/icons';
+import { formatNum } from '../../domain/format';
+import { pushToast } from '../../stores/auth';
 import { formatModelPrice, normalizeModelItem } from '../../domain/routingModels';
 import {
   activateRoutingPage,
@@ -70,19 +85,22 @@ export default function RoutingPage() {
     }
   };
 
+  const copyText = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      pushToast(done);
+    } catch {
+      pushToast('Could not access clipboard.', 'error');
+    }
+  };
+
   return (
     <section class="page" id="panel-routing">
       <header class="page-header">
-        <div>
-          <p class="eyebrow">Traffic</p>
+        <div class="titles">
+          <p class="eyebrow">Registry</p>
           <h1>Routing</h1>
         </div>
-        <Show when={store.subTab() === 'models'}>
-          <Button variant="primary" onClick={() => openNewModelDrawer()}>
-            <span class="icon"><IconPlus /></span>
-            Add model
-          </Button>
-        </Show>
       </header>
 
       <Tabs
@@ -98,123 +116,183 @@ export default function RoutingPage() {
             label: 'Models',
             content: () => (
               <>
-                <div class="filter-row">
-                  <Field label="Filter">
-                    <input type="search" value={store.modelsFilter()} onInput={(e) => store.setModelsFilter(e.currentTarget.value)} placeholder="Model id, url, alias" />
-                  </Field>
-                  <Button variant="ghost" size="sm" onClick={refreshModels}>
-                    <span class="icon"><IconRefresh /></span>
+                <div class="toolbar">
+                  <label class="filter-field narrow">
+                    <span class="icon"><IconSearch /></span>
+                    <input value={store.modelsFilter()} onInput={(e) => store.setModelsFilter(e.currentTarget.value)} placeholder="id, url, alias…" aria-label="Search models" />
+                  </label>
+                  <span class="spacer" />
+                  <a class="action secondary" href="/v1/models" target="_blank" rel="noopener">
+                    <span class="icon"><IconExternalLink /></span> /v1/models
+                  </a>
+                  <Button variant="secondary" onClick={refreshModels}>
+                    <span class="icon"><IconRefresh /></span> Refresh
+                  </Button>
+                  <Button variant="primary" onClick={() => openNewModelDrawer()}>
+                    <span class="icon"><IconPlus /></span> Add model
                   </Button>
                 </div>
-                <Show when={store.modelsPhase() === 'loading'}><p class="loading-hint">Loading models…</p></Show>
-                <div class="table-wrap">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>Model</th>
-                        <th>Type</th>
-                        <th>URL</th>
-                        <th>Price</th>
-                        <th>Access</th>
-                        <th>State</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For each={store.filteredModels()}>
-                        {(m) => {
-                          const row = normalizeModelItem(m);
-                          const id = row.id;
-                          const stopped = isModelStopped(m);
-                          return (
-                            <tr>
-                              <td>
-                                <code>{id}</code>
-                                <Show when={row.aliases.length}>
-                                  <small class="hint">{row.aliases.join(', ')}</small>
-                                </Show>
-                              </td>
-                              <td>{row.modelType ?? '—'}</td>
-                              <td class="col-truncate">{row.url || '—'}</td>
-                              <td>{formatModelPrice(row.pricing)}</td>
-                              <td>{row.publicAccess ? 'Public' : 'Private'}{row.hasUpstreamCredential ? ' · cred' : ''}</td>
-                              <td><span class="status-chip" classList={{ fail: stopped, ok: !stopped }}>{stopped ? 'Stopped' : 'Serving'}</span></td>
-                              <td class="row-actions">
-                                <Button variant="ghost" size="sm" title="Edit" onClick={() => openEditModelDrawer(m)}>Edit</Button>
-                                <Button variant="ghost" size="sm" title="Test" onClick={() => void testModel(id)}>
-                                  <span class="icon"><IconBug /></span>
-                                </Button>
-                                <Show when={!stopped}>
-                                  <Button variant="ghost" size="sm" onClick={() => setConfirmAction({ id, action: 'stop' })} title="Stop model">
-                                    <span class="icon"><IconPause /></span>
-                                  </Button>
-                                </Show>
-                                <Show when={stopped}>
-                                  <Button variant="ghost" size="sm" onClick={() => setConfirmAction({ id, action: 'start' })} title="Start model">
-                                    <span class="icon"><IconPlay /></span>
-                                  </Button>
-                                </Show>
-                                <Button variant="ghost" size="sm" title="Remove" onClick={() => setRemoveTarget(id)}>
-                                  <span class="icon"><IconX /></span>
-                                </Button>
-                              </td>
-                            </tr>
-                          );
-                        }}
-                      </For>
-                    </tbody>
-                  </table>
-                </div>
+                <Show when={store.filteredModels().length > 0}>
+                  <div class="table-wrap">
+                    <table class="data-table t-models">
+                      <colgroup>
+                        <col style={{ width: '14%' }} /><col style={{ width: '17%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} />
+                        <col style={{ width: '6%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} /><col style={{ width: '7%' }} />
+                        <col style={{ width: '8%' }} /><col style={{ width: '12%' }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>ID</th><th>Upstream URL</th><th>Type</th><th>Aliases</th><th class="num">Context</th>
+                          <th class="num">Price in/out (1M)</th><th>Access</th><th>Credential</th><th>State</th>
+                          <th class="cell-actions"><span class="sr-only">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <For each={store.filteredModels()}>
+                          {(m) => {
+                            const row = normalizeModelItem(m);
+                            const id = row.id;
+                            const stopped = isModelStopped(m);
+                            return (
+                              <tr>
+                                <td class="cell-code">
+                                  <span class="cell-code-inner">
+                                    <code title={id}>{id}</code>
+                                    <button type="button" class="icon-btn" title="Copy ID" aria-label="Copy ID" onClick={() => void copyText(id, 'Model ID copied.')}>
+                                      <span class="icon"><IconCopy /></span>
+                                    </button>
+                                  </span>
+                                </td>
+                                <td class="cell-code">
+                                  <span class="cell-code-inner">
+                                    <code title={row.url}>{row.url || '—'}</code>
+                                    <button type="button" class="icon-btn" title="Copy URL" aria-label="Copy URL" onClick={() => void copyText(row.url, 'URL copied.')}>
+                                      <span class="icon"><IconCopy /></span>
+                                    </button>
+                                  </span>
+                                </td>
+                                <td><span class="tag">{row.modelType ?? 'Text generation'}</span></td>
+                                <td class="col-truncate" title={row.aliases.join(', ')}>{row.aliases.join(', ') || '—'}</td>
+                                <td class="num">{row.maxContextLength ? formatNum(row.maxContextLength) : '—'}</td>
+                                <td class="num">{formatModelPrice(row.pricing)}</td>
+                                <td>
+                                  <span class="status-chip" classList={{ warn: row.publicAccess, ok: !row.publicAccess }}>
+                                    {row.publicAccess ? 'Public' : 'Key required'}
+                                  </span>
+                                </td>
+                                <td>{row.hasUpstreamCredential ? <span class="tag">stored</span> : <span class="muted">—</span>}</td>
+                                <td><span class="status-chip" classList={{ fail: stopped, ok: !stopped }}>{stopped ? 'Stopped' : 'Serving'}</span></td>
+                                <td class="cell-actions">
+                                  <span class="row-actions">
+                                    <button type="button" class="icon-btn" title="Test model" aria-label="Test model" onClick={() => void testModel(id)}>
+                                      <span class="icon"><IconPlay /></span>
+                                    </button>
+                                    <Show when={!stopped}>
+                                      <button type="button" class="icon-btn" title="Stop model" aria-label="Stop model" onClick={() => setConfirmAction({ id, action: 'stop' })}>
+                                        <span class="icon"><IconPause /></span>
+                                      </button>
+                                    </Show>
+                                    <Show when={stopped}>
+                                      <button type="button" class="icon-btn" title="Start model" aria-label="Start model" onClick={() => setConfirmAction({ id, action: 'start' })}>
+                                        <span class="icon"><IconPlayCircle /></span>
+                                      </button>
+                                    </Show>
+                                    <button type="button" class="icon-btn" title="Edit model" aria-label="Edit model" onClick={() => openEditModelDrawer(m)}>
+                                      <span class="icon"><IconEdit /></span>
+                                    </button>
+                                    <button type="button" class="icon-btn danger" title="Remove model" aria-label="Remove model" onClick={() => setRemoveTarget(id)}>
+                                      <span class="icon"><IconTrash /></span>
+                                    </button>
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          }}
+                        </For>
+                      </tbody>
+                    </table>
+                  </div>
+                </Show>
+                <Show when={store.filteredModels().length === 0 && store.modelsPhase() !== 'loading'}>
+                  <div class="empty-state">
+                    <span class="empty-state-icon icon"><IconCpu /></span>
+                    <p>{store.modelsFilter() ? 'No models match this filter.' : 'No models registered. Add one to start routing inference traffic.'}</p>
+                    <Show when={!store.modelsFilter()}>
+                      <Button onClick={() => openNewModelDrawer()}><span class="icon"><IconPlus /></span> Add your first model</Button>
+                    </Show>
+                  </div>
+                </Show>
               </>
             ),
           },
           {
             id: 'backends',
-            label: 'Backends',
+            label: 'Backends & health',
             content: () => (
               <>
-                <div class="filter-row">
-                  <Field label="Filter">
-                    <input type="search" value={store.backendsFilter()} onInput={(e) => store.setBackendsFilter(e.currentTarget.value)} placeholder="Model, url, alias" />
-                  </Field>
-                  <Button variant="ghost" size="sm" onClick={() => store.loadBackends({ force: true })}>
-                    <span class="icon"><IconRefresh /></span>
+                <div class="toolbar">
+                  <label class="filter-field">
+                    <span class="icon"><IconSearch /></span>
+                    <input value={store.backendsFilter()} onInput={(e) => store.setBackendsFilter(e.currentTarget.value)} placeholder="model, url, alias…" aria-label="Filter backends" />
+                  </label>
+                  <span class="spacer" />
+                  <Button variant="secondary" onClick={() => store.loadBackends({ force: true })}>
+                    <span class="icon"><IconRefresh /></span> Refresh
                   </Button>
                 </div>
-                <Show when={store.backendsPhase() === 'loading'}><p class="loading-hint">Loading backends…</p></Show>
-                <div class="table-wrap">
-                  <table class="data-table">
-                    <thead><tr><th>Model</th><th>URL</th><th>Health</th><th>Probe</th><th /></tr></thead>
-                    <tbody>
-                      <For each={store.filteredBackends()}>
-                        {(b) => {
-                          const stopped = String(b.state ?? 'serving').toLowerCase() === 'stopped';
-                          const modelId = String(b.modelId ?? '');
-                          const healthy = !!b.isHealthy;
-                          return (
-                            <tr>
-                              <td><code>{modelId}</code></td>
-                              <td class="col-truncate">{String(b.url ?? '—')}</td>
-                              <td>
-                                <span class="status-chip" classList={{ ok: healthy && !stopped, fail: !healthy && !stopped, warn: stopped }}>
-                                  {stopped ? 'Stopped' : healthy ? 'Healthy' : 'Unhealthy'}
-                                </span>
-                              </td>
-                              <td>{b.lastProbeAt ? String(b.lastProbeAt) : '—'}</td>
-                              <td class="row-actions">
-                                <Button variant="ghost" size="sm" onClick={() => {
-                                  store.setSubTab('models');
-                                  const match = store.filteredModels().find((m) => String(m.id ?? (m.model as { id?: string })?.id) === modelId);
-                                  if (match) openEditModelDrawer(match);
-                                }}>Edit model</Button>
-                              </td>
-                            </tr>
-                          );
-                        }}
-                      </For>
-                    </tbody>
-                  </table>
-                </div>
+                <Show when={store.filteredBackends().length > 0}>
+                  <div class="table-wrap">
+                    <table class="data-table t-backends">
+                      <colgroup>
+                        <col style={{ width: '25%' }} /><col style={{ width: '33%' }} /><col style={{ width: '16%' }} />
+                        <col style={{ width: '12%' }} /><col style={{ width: '14%' }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>Model</th><th>URL</th><th>Alias</th><th>Health</th>
+                          <th class="cell-actions"><span class="sr-only">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <For each={store.filteredBackends()}>
+                          {(b) => {
+                            const stopped = String(b.state ?? 'serving').toLowerCase() === 'stopped';
+                            const modelId = String(b.modelId ?? '');
+                            const healthy = !!b.isHealthy;
+                            return (
+                              <tr>
+                                <td class="cell-code"><span class="cell-code-inner"><code title={modelId}>{modelId}</code></span></td>
+                                <td class="cell-code"><span class="cell-code-inner"><code title={String(b.url ?? '')}>{String(b.url ?? '—')}</code></span></td>
+                                <td class="col-truncate" title={String(b.alias ?? '')}>{String(b.alias ?? '—')}</td>
+                                <td>
+                                  <span class="cell-health-inner">
+                                    <span class="health-dot" classList={{ 'dot-ok': healthy && !stopped, 'dot-fail': !healthy && !stopped, 'dot-idle': stopped }} />
+                                    <span title={String(b.error ?? '')}>{stopped ? 'Stopped' : healthy ? 'Healthy' : 'Unhealthy'}</span>
+                                  </span>
+                                </td>
+                                <td class="cell-actions">
+                                  <Button variant="ghost" size="sm" onClick={() => {
+                                    store.setSubTab('models');
+                                    const match = store.filteredModels().find((m) => String(m.id ?? (m.model as { id?: string })?.id) === modelId);
+                                    if (match) openEditModelDrawer(match);
+                                  }}>
+                                    <span class="icon"><IconEdit /></span> Edit
+                                  </Button>
+                                </td>
+                              </tr>
+                            );
+                          }}
+                        </For>
+                      </tbody>
+                    </table>
+                  </div>
+                </Show>
+                <Show when={store.filteredBackends().length === 0 && store.backendsPhase() !== 'loading'}>
+                  <div class="empty-state">
+                    <span class="empty-state-icon icon"><IconServer /></span>
+                    <p>No backends — register models first.</p>
+                  </div>
+                </Show>
               </>
             ),
           },
@@ -238,7 +316,7 @@ export default function RoutingPage() {
           <p>Start “{confirmAction()?.id}” and resume serving inference traffic.</p>
         </Show>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => setConfirmAction(null)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setConfirmAction(null)}>Cancel</Button>
           <Button variant={confirmAction()?.action === 'stop' ? 'danger' : 'primary'} onClick={runStateChange} disabled={busy()}>
             {confirmAction()?.action === 'stop' ? 'Stop' : 'Start'}
           </Button>
@@ -248,7 +326,7 @@ export default function RoutingPage() {
       <Dialog open={!!removeTarget()} title="Remove model?" onClose={() => setRemoveTarget(null)}>
         <p>Remove “{removeTarget()}” from the registry? This cannot be undone.</p>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => setRemoveTarget(null)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setRemoveTarget(null)}>Cancel</Button>
           <Button variant="danger" onClick={runRemove} disabled={busy()}>Remove</Button>
         </div>
       </Dialog>
@@ -283,7 +361,7 @@ export default function RoutingPage() {
           )}
         </Show>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => closeTestDialog()}>Close</Button>
+          <Button variant="secondary" onClick={() => closeTestDialog()}>Close</Button>
           <Button variant="primary" onClick={() => rerunModelTest()} disabled={models.testDialog()?.loading}>
             Rerun
           </Button>

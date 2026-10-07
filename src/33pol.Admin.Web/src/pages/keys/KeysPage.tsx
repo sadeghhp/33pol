@@ -12,6 +12,7 @@ import {
   IconGauge,
   IconPlus,
   IconRefresh,
+  IconSearch,
   IconShieldOff,
   IconTrash,
 } from '../../components/icons';
@@ -178,33 +179,43 @@ export default function KeysPage() {
 
   return (
     <section class="page" id="panel-keys" data-solid-root="keys">
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">Access</p>
-          <h1>API keys</h1>
+      <div class="page-header">
+        <div class="titles">
+          <span class="eyebrow">Access</span>
+          <h2>API keys</h2>
         </div>
         <div class="page-actions">
-          <Show when={store.selectedIds().size > 0}>
-            <Button variant="danger" size="sm" onClick={() => setBulkRevokeOpen(true)}>
-              Revoke selected ({store.selectedIds().size})
-            </Button>
-          </Show>
-          <Button variant="ghost" size="sm" onClick={() => store.load({ force: true })}>
-            <span class="icon"><IconRefresh /></span> Refresh
-          </Button>
-          <Button size="sm" onClick={openCreate}>
+          <Button onClick={openCreate}>
             <span class="icon"><IconPlus /></span> Create key
           </Button>
         </div>
-      </header>
+      </div>
 
-      <div class="filter-row">
-        <Field label="Status">
-          <Select options={FILTERS} value={store.statusFilter()} onChange={(v) => store.setStatusFilter(v as KeyStatusFilter)} />
-        </Field>
-        <Field label="Filter">
-          <input type="search" placeholder="Prefix, label, assignee…" value={store.textFilter()} onInput={(e) => store.setTextFilter(e.currentTarget.value)} />
-        </Field>
+      <div class="toolbar">
+        <label class="field-inline" for="keys-status-filter">Show</label>
+        <Select
+          id="keys-status-filter"
+          class="inline-select"
+          options={FILTERS}
+          value={store.statusFilter()}
+          onChange={(v) => store.setStatusFilter(v as KeyStatusFilter)}
+        />
+        <label class="filter-field">
+          <span class="icon"><IconSearch /></span>
+          <input
+            placeholder="prefix, label, assignee, cost center…"
+            aria-label="Filter keys"
+            value={store.textFilter()}
+            onInput={(e) => store.setTextFilter(e.currentTarget.value)}
+          />
+        </label>
+        <span class="spacer" />
+        <Button variant="danger" onClick={() => setBulkRevokeOpen(true)} disabled={store.selectedIds().size === 0}>
+          <span class="icon"><IconShieldOff /></span> Revoke selected ({store.selectedIds().size})
+        </Button>
+        <Button variant="secondary" onClick={() => store.load({ force: true })}>
+          <span class="icon"><IconRefresh /></span> Refresh
+        </Button>
       </div>
 
       <Show when={store.totalMatches() > store.capped().length}>
@@ -215,7 +226,7 @@ export default function KeysPage() {
         <table class="data-table t-keys">
           <colgroup>
             <col style={{ width: '3.5%' }} /><col style={{ width: '12%' }} /><col style={{ width: '7%' }} />
-            <col style={{ width: '12%' }} /><col style={{ width: '8%' }} /><col style={{ width: '11%' }} />
+            <col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
             <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} />
             <col style={{ width: '11%' }} /><col style={{ width: '11.5%' }} />
           </colgroup>
@@ -368,7 +379,7 @@ export default function KeysPage() {
       <Dialog open={!!revokeId()} title="Revoke API key?" onClose={() => setRevokeId(null)}>
         <p>This will revoke the key immediately. This cannot be undone.</p>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => setRevokeId(null)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setRevokeId(null)}>Cancel</Button>
           <Button variant="danger" onClick={confirmRevoke} disabled={busy()}>Revoke</Button>
         </div>
       </Dialog>
@@ -376,7 +387,7 @@ export default function KeysPage() {
       <Dialog open={bulkRevokeOpen()} title="Revoke selected keys?" onClose={() => setBulkRevokeOpen(false)}>
         <p>Revoke {store.selectedIds().size} selected key(s)? This cannot be undone.</p>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => setBulkRevokeOpen(false)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setBulkRevokeOpen(false)}>Cancel</Button>
           <Button variant="danger" onClick={confirmBulkRevoke} disabled={busy()}>Revoke all</Button>
         </div>
       </Dialog>
@@ -387,7 +398,7 @@ export default function KeysPage() {
           <input value={deleteConfirmText()} onInput={(e) => setDeleteConfirmText(e.currentTarget.value)} />
         </Field>
         <div class="modal-actions">
-          <Button variant="ghost" onClick={() => { setDeleteKeyRow(null); setDeleteConfirmText(''); }}>Cancel</Button>
+          <Button variant="secondary" onClick={() => { setDeleteKeyRow(null); setDeleteConfirmText(''); }}>Cancel</Button>
           <Button variant="danger" onClick={confirmDelete} disabled={!deleteMatches() || busy()}>Delete permanently</Button>
         </div>
       </Dialog>

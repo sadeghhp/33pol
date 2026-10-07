@@ -1563,6 +1563,9 @@ tr.request-detail-row td { background: var(--bg-inset); padding-top: 0.75rem; }
 /* Cards laid out by a grid track their row height; the sibling-margin rule
    (.card + .card) is for stacked cards and skews vertical alignment here. */
 .glance-grid > .card, .chart-row > .card { margin-top: 0; }
+/* A long card (the activity list) must not stretch its neighbours to its own height. */
+.glance-grid { align-items: start; }
+.tail-filters .filter-field.narrow { flex: 0 1 9rem; max-width: 10rem; }
 .glance-card { display: flex; flex-direction: column; padding: var(--space-4); }
 .glance-card .card-title-row { margin-bottom: var(--space-2); }
 .glance-card h3 { font-size: var(--text-sm); }
@@ -2591,7 +2594,7 @@ td.row-actions > .action + .action { margin-left: 2px; }
 .activity-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-xs); }
 .activity-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem var(--space-2); }
 .activity-list li > span { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); white-space: nowrap; }
-.activity-list li > small { flex-basis: 100%; color: var(--text-secondary); overflow-wrap: anywhere; }
+.activity-list li > small { flex-basis: 100%; min-width: 0; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Pager above a list: previous / position / next. */
 .pager-row { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
