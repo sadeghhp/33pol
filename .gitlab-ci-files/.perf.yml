@@ -1,5 +1,9 @@
-# k6. Two of these jobs load a gateway started inside the toolbox container against
-# the bundled mock upstream; the third loads a real staging gateway on request.
+# k6. The smoke loads a gateway started inside the toolbox container against the
+# bundled mock upstream.
+#
+# Two GitHub workflows were NOT ported. The nightly smoke re-ran this same job on a
+# schedule against the same commit main had already smoked. The staging GA suite
+# needs a staging gateway, and 33pol has none: it runs on gpu1 only.
 
 
 # 30 seconds against the mock upstream, after build_test: a smoke over a build
@@ -13,32 +17,3 @@ k6_smoke:
     SMOKE_DURATION: 30s
   rules:
     - !reference [.rules_quality_no_tag, rules]
-
-
-# The same smoke for two minutes. Runs only from a pipeline schedule on main that
-# sets K6_NIGHTLY=true.
-k6_nightly:
-  extends: .toolbox
-  stage: test
-  variables:
-    TOOLBOX_SCRIPT: k6-smoke.sh
-    SMOKE_DURATION: 2m
-  rules:
-    - if: $K6_NIGHTLY == "true"
-
-
-# inference-rps, streaming-concurrent and rate-limit-storm against a staging
-# gateway. Start it from "Run pipeline" on main with K6_GA_STAGING=true and
-# K6_BASE_URL set; K6_MODEL defaults to gpt-local.
-#
-# The inference key is NOT a form input: a variable typed into "Run pipeline" is
-# stored with the pipeline and readable by anyone who can open it. Keep it as the
-# masked project variable STAGING_INFERENCE_API_KEY. It is optional; the
-# rate-limit storm may want a dedicated key.
-k6_ga_staging:
-  extends: .toolbox
-  stage: test
-  variables:
-    TOOLBOX_SCRIPT: k6-ga-staging.sh
-  rules:
-    - if: $K6_GA_STAGING == "true"

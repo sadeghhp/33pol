@@ -465,8 +465,8 @@ The internal GitLab remote runs the same gates from [.gitlab-ci.yml](./.gitlab-c
 | File under [.gitlab-ci-files/](./.gitlab-ci-files/) | Jobs |
 |----------|---------|
 | `.quality.yml` | MR / `main` / tag — frontend, build and test with coverage, Prometheus rules, installer lint |
-| `.perf.yml` | k6 smoke on MR / `main`; nightly smoke (schedule); GA suite against staging (manual) |
-| `.build-release.yml` | `main` — `…/33pol/stage:v<pipeline>`; tag `v*` — `…/33pol/prod:<semver>`, GitLab release + tarball |
+| `.perf.yml` | k6 smoke on MR / `main` |
+| `.build-release.yml` | `main` — `…/33pol/stage:v<pipeline>`; tag `v*` — `…/33pol/prod:<semver>` |
 | `.devsecops.yml` | Scheduled security scans (shared SRE template) |
 
 Release process: [docs/release.md](./docs/release.md) · [CHANGELOG.md](./CHANGELOG.md)

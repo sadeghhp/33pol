@@ -54,10 +54,7 @@ trap cleanup EXIT
 # Forwarded by NAME: `-e NAME` passes the variable through only when it is set, and
 # a value never appears on a command line.
 forward=()
-for var in CI CI_API_V4_URL CI_COMMIT_SHA CI_COMMIT_TAG CI_JOB_TOKEN CI_PIPELINE_IID \
-           CI_PROJECT_ID CI_PROJECT_NAMESPACE CI_PROJECT_URL \
-           COVERAGE_THRESHOLDS K6_BASE_URL K6_MODEL PROJECT_DIR RELEASE_ASSEMBLY_VERSION \
-           RELEASE_SEMVER REPO_DIR REPO_URL SMOKE_DURATION STAGING_INFERENCE_API_KEY; do
+for var in CI CI_COMMIT_SHA CI_COMMIT_TAG CI_PIPELINE_IID COVERAGE_THRESHOLDS SMOKE_DURATION; do
   forward+=(-e "${var}")
 done
 

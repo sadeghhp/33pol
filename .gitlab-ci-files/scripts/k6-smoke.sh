@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Jobs: k6_smoke and k6_nightly. Runs inside the toolbox.
+# Job: k6_smoke. Runs inside the toolbox.
 #
 # perf/ci/run-smoke.sh starts the mock upstream and the gateway on the container's
 # own loopback, so two of these on one runner host do not compete for a port.

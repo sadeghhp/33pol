@@ -1,8 +1,11 @@
-# Image build, and the tag-gated release.
+# Image build, for main and for a release tag.
 #
 #   main          -> ${REPO_URL}/trading-system/33pol/stage:v<pipeline iid> and :latest
-#   tag vX.Y.Z    -> ${REPO_URL}/trading-system/33pol/prod:X.Y.Z and :X.Y, then a GitLab
-#                    release carrying the framework-dependent tarball
+#   tag vX.Y.Z    -> ${REPO_URL}/trading-system/33pol/prod:X.Y.Z and :X.Y
+#
+# The pipeline stops at the image. The GitHub release with its tarball was NOT
+# ported: releases are still cut upstream on GitHub, and nothing here installs
+# from a tarball.
 #
 # REPO_URL, REPO_USER and REPO_PASSWORD are inherited from the group. If they are
 # PROTECTED variables they reach main but not a tag, until `v*` is added under
@@ -52,10 +55,10 @@ build_stage:
   script:
     - *build_image_define
   rules:
-    - if: $CI_COMMIT_BRANCH == 'main' && $DEVSECOPS_PIPELINE != "true" && $K6_NIGHTLY != "true" && $K6_GA_STAGING != "true"
+    - if: $CI_COMMIT_BRANCH == 'main' && $DEVSECOPS_PIPELINE != "true"
 
 
-# Parses the tag once and hands the result to the jobs that `needs:` it as dotenv
+# Parses the tag once and hands the result to build_prod as dotenv
 # variables: RELEASE_SEMVER, RELEASE_ASSEMBLY_VERSION and RELEASE_IMAGE_TAGS. Runs
 # on the host; it needs nothing but bash.
 validate_release:
@@ -87,20 +90,3 @@ build_prod:
   rules:
     - if: $CI_COMMIT_TAG
 
-
-# Publishes the gateway bundle, uploads it to the project's generic package
-# registry (a job artifact expires; a release asset must not) and creates the
-# GitLab release from the matching CHANGELOG.md section. Waits for build_prod so a
-# release never names an image that failed to push.
-gitlab_release:
-  extends: .toolbox
-  stage: release
-  needs: ["validate_release", "build_prod"]
-  variables:
-    TOOLBOX_SCRIPT: gitlab-release.sh
-    REPO_DIR: "prod"
-    PROJECT_DIR: "33pol"
-  artifacts:
-    expire_in: 90 days
-  rules:
-    - if: $CI_COMMIT_TAG
