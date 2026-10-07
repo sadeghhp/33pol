@@ -51,18 +51,29 @@ public static class GatewayPanelsEndpoints
     private static async Task<IResult> ListAsync(
         GatewayPanelCatalog catalog,
         PanelUpstreamClient upstream,
+        IOptions<GatewayPanelsOptions> options,
         CancellationToken cancellationToken)
     {
-        var panels = await Task.WhenAll(catalog.Panels.Select(async panel => new
+        var answers = await Task.WhenAll(catalog.Panels.Select(async panel => new PanelLink(
+            panel.Id,
+            panel.Label,
+            panel.PathPrefix + "/",
+            await upstream.IsReachableAsync(panel, cancellationToken).ConfigureAwait(false)))).ConfigureAwait(false);
+        var panels = answers.ToList();
+
+        // Logs is a page inside Grafana, not a panel of its own: it shares Grafana's route, session
+        // cookie and health.
+        var logsDashboard = options.Value.LogsDashboard?.Trim().Trim('/');
+        var grafana = panels.Find(p => p.Id == GatewayPanelCatalog.GrafanaId);
+        if (grafana is not null && !string.IsNullOrEmpty(logsDashboard))
         {
-            id = panel.Id,
-            label = panel.Label,
-            path = panel.PathPrefix + "/",
-            reachable = await upstream.IsReachableAsync(panel, cancellationToken).ConfigureAwait(false),
-        })).ConfigureAwait(false);
+            panels.Add(new PanelLink("logs", "Logs", grafana.Path + logsDashboard, grafana.Reachable));
+        }
 
         return Results.Json(new { panels });
     }
+
+    private sealed record PanelLink(string Id, string Label, string Path, bool Reachable);
 
     private static IResult OpenSession(
         HttpContext httpContext,

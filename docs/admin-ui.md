@@ -62,6 +62,11 @@ opens in a new tab on the gateway's own address:
 |-------|------|-------------------------------------|
 | Grafana | `/admin/grafana/` | `Gateway:Panels:GrafanaUrl` (`GATEWAY_PANELS_GRAFANA_URL`, default `http://grafana:3000`) |
 | Prometheus | `/admin/prometheus/` | `Gateway:Panels:PrometheusUrl` (`GATEWAY_PANELS_PROMETHEUS_URL`, default `http://prometheus:9090`) |
+| Logs | `/admin/grafana/d/33pol-logs/33pol-logs` | `Gateway:Panels:LogsDashboard` (`GATEWAY_PANELS_LOGS_DASHBOARD`, default `d/33pol-logs/33pol-logs` in compose, unset elsewhere) |
+
+**Logs** is not a third tool. It opens the log search dashboard inside Grafana
+([observability.md](observability.md#logs)), so it is listed only when Grafana is, and it is offline
+when Grafana is.
 
 Both tools stay published on loopback only. The gateway forwards to them over the compose network,
 so the one port that is already reachable is the only one that has to be.

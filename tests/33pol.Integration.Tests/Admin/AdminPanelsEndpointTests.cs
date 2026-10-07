@@ -178,6 +178,43 @@ public sealed class AdminPanelsEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_AddsALogsLinkInsideGrafana_WhenALogsDashboardIsConfigured()
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase(configureSettings: settings =>
+        {
+            settings["Gateway:Panels:GrafanaUrl"] = _upstream.Address;
+            settings["Gateway:Panels:LogsDashboard"] = "/d/33pol-logs/33pol-logs";
+        });
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        using var client = factory.CreateAdminClient();
+
+        using var body = JsonDocument.Parse(await client.GetStringAsync("/admin/api/panels"));
+
+        var panels = body.RootElement.GetProperty("panels").EnumerateArray().ToArray();
+        panels.Select(p => p.GetProperty("id").GetString()).Should().Equal("grafana", "logs");
+        panels[1].GetProperty("label").GetString().Should().Be("Logs");
+        panels[1].GetProperty("path").GetString().Should().Be("/admin/grafana/d/33pol-logs/33pol-logs");
+        panels[1].GetProperty("reachable").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task List_HasNoLogsLink_WhenGrafanaIsNotServed()
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase(configureSettings: settings =>
+        {
+            settings["Gateway:Panels:PrometheusUrl"] = _upstream.Address;
+            settings["Gateway:Panels:LogsDashboard"] = "d/33pol-logs/33pol-logs";
+        });
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        using var client = factory.CreateAdminClient();
+
+        using var body = JsonDocument.Parse(await client.GetStringAsync("/admin/api/panels"));
+
+        body.RootElement.GetProperty("panels").EnumerateArray()
+            .Select(p => p.GetProperty("id").GetString()).Should().Equal("prometheus");
+    }
+
+    [Fact]
     public async Task Panel_ThatIsNotConfigured_IsNotFound()
     {
         await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase();

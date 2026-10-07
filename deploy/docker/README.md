@@ -7,7 +7,7 @@ Runs the **gateway** by default, with an embedded SQLite database persisted on t
 | Profile | `COMPOSE_PROFILES` | Services |
 |---------|----------------------|----------|
 | **gpu-gateway** (default) | empty / unset | `gateway` (embedded SQLite) |
-| **gpu-observability** | `observability` | above + `prometheus`, `alertmanager`, `grafana` |
+| **gpu-observability** | `observability` | above + `prometheus`, `alertmanager`, `grafana`, `loki`, `alloy` |
 | **full-stack** (local demo) | `full` | above + `mock-upstream` |
 
 Set in `.env` (see `.env.example`). Use `observability` on GPU servers that need metrics dashboards without WireMock. Use `full` only for local demo stacks with a mock upstream.
@@ -71,6 +71,25 @@ docker compose exec alertmanager amtool alert add DeliveryTest severity=warning 
 It should arrive at the webhook within about 30 seconds (`group_wait`).
 
 For a route per team, or a receiver that is not a webhook (email, Slack, Telegram), copy `config/alertmanager.teams.yml.example` to `config/alertmanager.local.yml`, edit it, set `ALERTMANAGER_CONFIG=./config/alertmanager.local.yml` in `.env` and recreate the `alertmanager` service.
+
+### Logs, retention and housekeeping
+
+With the observability profile, `alloy` reads the output of every container in this project from Docker and sends it to `loki`. Search it in Grafana on the **33pol Logs** dashboard (`/admin/grafana/d/33pol-logs` through the gateway): pick a service and level, and type text or a request id in **Search**. See [observability.md](../../docs/observability.md#logs).
+
+Nothing here needs a cleanup job. Each store deletes its own old data:
+
+| Data | Kept | Set by |
+|------|------|--------|
+| Metrics (`prometheus-data`) | 60 days | `MONITORING_RETENTION`; optional size limit `PROMETHEUS_RETENTION_SIZE` |
+| Logs (`loki-data`) | 60 days | `MONITORING_RETENTION` (whole days) |
+| Container output on the host (`docker logs`) | 5 files of 50 MB per container | `CONTAINER_LOG_MAX_SIZE` |
+| Failures in the admin **Errors** tab (`gateway.db`) | 14 days, 100,000 rows | `Gateway:ErrorTracking` |
+
+After changing a value in `.env`, recreate the services (`docker compose up -d`). Prometheus removes data in two-hour blocks, and Loki removes it about two hours after it passes the limit, so the disk shrinks a few hours after a change, not at once.
+
+`alloy` mounts the Docker socket to find and read the containers. That is the Docker API, so treat the container as having the same access as a user in the `docker` group. It publishes no port. Loki publishes none either and is reached only through Grafana.
+
+Dashboards and Grafana users are in `grafana-data`, which stays small and is not pruned. The dashboards in the **33pol** folder are files in `../grafana/dashboards/`, so they survive losing that volume.
 
 ### Model-server metrics
 
@@ -204,6 +223,8 @@ docker compose up -d --build
 | `config/alertmanager-receivers/` | One `<receiver>.url` file per webhook receiver (gitignored) |
 | `wiremock/` | Mock upstream mappings |
 | `../grafana/` | Provisioning + dashboard JSON (Phase 4+) |
+| `../loki/config.yml` | Log store: single process on the `loki-data` volume, retention |
+| `../alloy/config.alloy` | Log shipper: which containers are read and how lines are labelled |
 | `../prometheus/alerts/` | Alert rules for `promtool` / Prometheus |
 | `../../docker-compose.yml` | Root entry point (`include` of this file) |
 

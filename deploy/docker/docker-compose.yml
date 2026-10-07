@@ -12,11 +12,21 @@
 
 name: 33pol
 
+# Docker keeps each container's output in a file that grows until the container is removed. Capped
+# here for every service: 5 files of CONTAINER_LOG_MAX_SIZE each, oldest dropped first. With the
+# observability profile the lines are also in Loki, which is where they are kept and searched.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${CONTAINER_LOG_MAX_SIZE:-50m}
+    max-file: "5"
+
 services:
   mock-upstream:
     profiles: ["mock", "full"]
     image: wiremock/wiremock:3.9.1
     restart: unless-stopped
+    logging: *default-logging
     command: ["--global-response-templating", "--verbose"]
     volumes:
       - ./wiremock:/home/wiremock
@@ -45,6 +55,7 @@ services:
       - path: ./.env
         required: false
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       mock-upstream:
         condition: service_healthy
@@ -76,6 +87,8 @@ services:
       # addresses and the console shows the links as offline.
       Gateway__Panels__GrafanaUrl: ${GATEWAY_PANELS_GRAFANA_URL-http://grafana:3000}
       Gateway__Panels__PrometheusUrl: ${GATEWAY_PANELS_PROMETHEUS_URL-http://prometheus:9090}
+      # The console's Logs link: the log search dashboard inside Grafana (../grafana/dashboards).
+      Gateway__Panels__LogsDashboard: ${GATEWAY_PANELS_LOGS_DASHBOARD-d/33pol-logs/33pol-logs}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
@@ -105,11 +118,17 @@ services:
     profiles: ["observability", "full"]
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
+    logging: *default-logging
     # No --web.enable-lifecycle: it exposes unauthenticated /-/reload and /-/quit; nothing here uses it
     # (restart the container to reload config).
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
+      # How far back the dashboards can look. Prometheus deletes whole blocks older than this by
+      # itself (its own default is 15d). The size cap is a second limit for a small disk: when the
+      # data outgrows it the oldest blocks go first, whatever their age. 0 means no size cap.
+      - --storage.tsdb.retention.time=${MONITORING_RETENTION:-60d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-0}
       # The gateway serves Prometheus at /admin/prometheus/ and strips that prefix, so Prometheus
       # keeps answering at / (scrape, health and the Grafana datasource are unchanged) and only
       # uses the external URL for the links it writes, alert links included. Set
@@ -142,6 +161,7 @@ services:
     profiles: ["observability", "full"]
     image: prom/alertmanager:v0.27.0
     restart: unless-stopped
+    logging: *default-logging
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -159,6 +179,7 @@ services:
     profiles: ["observability", "full"]
     image: grafana/grafana:11.3.0
     restart: unless-stopped
+    logging: *default-logging
     environment:
       # GRAFANA_ADMIN_PASSWORD defaults to "admin" for local-dev convenience only. Change it in
       # .env before enabling the observability profile beyond your own machine.
@@ -188,11 +209,54 @@ services:
     depends_on:
       - prometheus
 
+  # The log store behind Grafana's "33pol Logs" dashboard. No published port: Grafana reaches it on
+  # the compose network, and it has no auth of its own.
+  loki:
+    profiles: ["observability", "full"]
+    # LOKI_IMAGE / ALLOY_IMAGE name the same images on a registry mirror, for a host without a
+    # route to Docker Hub.
+    image: ${LOKI_IMAGE:-grafana/loki:3.4.2}
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - -config.file=/etc/loki/config.yml
+      - -config.expand-env=true
+    environment:
+      # Same variable as Prometheus, so logs and metrics cover the same window. Whole days only.
+      MONITORING_RETENTION: ${MONITORING_RETENTION:-60d}
+    volumes:
+      - ../loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+
+  # Reads the output of this project's containers from Docker and sends it to Loki.
+  alloy:
+    profiles: ["observability", "full"]
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.7.5}
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    # Root, to open the Docker socket. The socket is the Docker API, and read-only on the mount
+    # does not narrow that: this container can do what `docker` on the host can. It publishes no
+    # port and its config (../alloy/config.alloy) only lists containers and reads their output.
+    user: "0"
+    volumes:
+      - ../alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+
 volumes:
   gateway-data:
   prometheus-data:
   alertmanager-data:
   grafana-data:
+  loki-data:
+  alloy-data:
 
 secrets:
   # Populated from the environment / .env (Compose >= 2.23); must equal Gateway__Metrics__ScrapeToken.

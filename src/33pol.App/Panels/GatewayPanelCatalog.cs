@@ -34,6 +34,7 @@ internal sealed record GatewayPanel(
 
 internal sealed class GatewayPanelCatalog
 {
+    public const string GrafanaId = "grafana";
     public const string GrafanaPrefix = "/admin/grafana";
     public const string PrometheusPrefix = "/admin/prometheus";
 
@@ -44,7 +45,7 @@ internal sealed class GatewayPanelCatalog
     {
         var settings = options.Value;
         var panels = new List<GatewayPanel>(2);
-        Add(panels, "grafana", "Grafana", GrafanaPrefix, stripPrefix: false, "api/health", settings.GrafanaUrl);
+        Add(panels, GrafanaId, "Grafana", GrafanaPrefix, stripPrefix: false, "api/health", settings.GrafanaUrl);
         Add(panels, "prometheus", "Prometheus", PrometheusPrefix, stripPrefix: true, "-/healthy", settings.PrometheusUrl);
         Panels = panels;
     }

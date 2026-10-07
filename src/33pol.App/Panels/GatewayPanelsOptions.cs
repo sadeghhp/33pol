@@ -23,6 +23,13 @@ public sealed class GatewayPanelsOptions
     public string? PrometheusUrl { get; set; }
 
     /// <summary>
+    /// The Grafana dashboard the console's <b>Logs</b> link opens, relative to Grafana's root, e.g.
+    /// <c>d/33pol-logs/33pol-logs</c>. Empty for no link: the gateway cannot tell whether the
+    /// Grafana it forwards to has that dashboard, so the deployment that ships it says so.
+    /// </summary>
+    public string? LogsDashboard { get; set; }
+
+    /// <summary>
     /// How long a panel session opened from the console lasts. A revoked key keeps the panels it
     /// already opened for at most this long, so it is a working day rather than a week.
     /// </summary>

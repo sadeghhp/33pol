@@ -209,6 +209,7 @@ On Grafana's published port the pages are under the same prefix
 | **33pol Models** | http://localhost:3000/d/33pol-models/33pol-models | [33pol-models.json](../deploy/grafana/dashboards/33pol-models.json) |
 | **33pol Platform** | http://localhost:3000/d/33pol-platform/33pol-platform | [33pol-platform.json](../deploy/grafana/dashboards/33pol-platform.json) |
 | **33pol Cost, tenants & keys** | http://localhost:3000/d/33pol-finops/33pol-finops | [33pol-finops.json](../deploy/grafana/dashboards/33pol-finops.json) |
+| **33pol Logs** (search, see [Logs](#logs)) | http://localhost:3000/d/33pol-logs/33pol-logs | [33pol-logs.json](../deploy/grafana/dashboards/33pol-logs.json) |
 
 **Ops dashboard:** overview stats (RPS, error rate, duration p99, TTFT p95, in-flight requests, active streams, share of backends healthy, billing discrepancies), RED including time-to-first-token percentiles, streaming/policy with the timeout split, FinOps/usage writer/reconciliation, backend health and circuit state.
 
@@ -275,6 +276,48 @@ The admin Overview evaluates the same conditions in-process and lists them under
 | — | `rate_limit_not_enforced` | info | rules configured (and switched on) but the rate-limit master switch is off, for 60 s; not judged while a config reload is in progress |
 
 The rate-limit items are read from the Overview's rate-limit section (`GET /admin/api/overview/rate-limits`), which is rebuilt every `Gateway:Overview:SlowSectionTtlSeconds` (15 s) even with no console open, so they can lag by up to that. The section's counters come from the in-memory usage tracker. It is process-local, keeps about 3 hours of per-minute counts, restarts with the gateway and is not shared between replicas, so these items describe this instance only. Prometheus remains the durable record. `rate_limit_partitions_near_ceiling` uses the same expression as `GatewayRateLimitPartitionsNearCeiling` (fuller table over the ceiling floored at 1), the same strict `> 0.8`, and the same 10-minute hold. The scope differs: the Prometheus rule takes the `max` across every scraped replica, while the in-app rule sees only the instance serving the console. On a single instance the two agree. On several, Prometheus fires if any replica is near its ceiling, and each console reports its own instance. Its defaults (`RateLimitPartitionsNearCeilingRatio`, `RateLimitPartitionsNearCeilingForSeconds`) are held to the YAML rule by a test, so a change to one without the other fails the build. `GatewayRateLimitRefusing` judges the same share, minimum and hold as `rate_limit_refusing` (a test holds the numbers together) and raises one alert per refusing limit kind, labelled with the `reason` that refused. It is computed from the exported counters, so on several replicas it describes the gateway as a whole. The other rate-limit alerts (`GatewayRateLimitsNotEnforced` on forced evictions, `GatewayCredentialGuessing`, `GatewayControlPlaneThrottled`) have no in-app counterpart yet. Despite the similar names, `rate_limit_not_enforced` and `GatewayRateLimitsNotEnforced` are different conditions and neither implies the other. `rate_limit_not_enforced` (info) means an operator switched the master switch off while rules are configured. `GatewayRateLimitsNotEnforced` (critical) means forced partition evictions are happening while the switch is on, so evicted callers go unlimited. The forced-eviction condition has no in-app counterpart; `rate_limit_partitions_near_ceiling` is its early warning.
+
+## Logs
+
+The compose observability profile keeps container output in Loki and shows it in Grafana on the
+**33pol Logs** dashboard ([33pol-logs.json](../deploy/grafana/dashboards/33pol-logs.json)), at
+`/admin/grafana/d/33pol-logs` through the gateway. The admin console links to it as **Logs** in the
+rail's **Monitoring** group.
+
+| Control | What it does |
+|---------|--------------|
+| **Service** | The compose service that wrote the line. Starts on `gateway`. |
+| **Level** | `info`, `warn`, `error` and so on. **All** includes lines with no level. |
+| **Search** | Text to find, matched as typed and ignoring case. Paste an `X-Request-Id` to follow one request. Empty shows everything. |
+
+The list shows the newest 1000 lines in the selected time range, so narrow the range or the filters
+to reach older ones. Dragging across the bar chart zooms to that time. For anything the dashboard
+does not cover, Grafana's **Explore** with the **Loki** datasource takes LogQL directly, for example
+`{service="gateway", level="error"} |= "upstream_timeout"`.
+
+How it is wired:
+
+- **Alloy** ([config.alloy](../deploy/alloy/config.alloy)) reads the containers of the `33pol`
+  compose project through the Docker API. The gateway itself is unchanged: it still writes Serilog's
+  console format to stdout, and `docker logs` still works.
+- A stack trace is stored with the line that reported it, as one entry.
+- Lines carry three labels: `service`, `container` and `level`. Request ids, tenants and models are
+  not labels. They are in the text and found with **Search**. Keep it that way: every distinct label
+  value is a separate stream in Loki, and a label per request would make the store unusable.
+- **Loki** ([config.yml](../deploy/loki/config.yml)) is one process storing on the `loki-data`
+  volume, with no published port.
+
+Logs and metrics are both kept for `MONITORING_RETENTION` (60 days by default) and deleted by Loki
+and Prometheus themselves. See
+[deploy/docker/README.md](../deploy/docker/README.md#logs-retention-and-housekeeping) for every
+store and its limit.
+
+If the shipper or Loki is down, lines are not lost as long as Docker still holds them (5 files of
+50 MB per container by default): Alloy remembers how far it read and resumes from there. Loki
+refuses lines older than a week.
+
+The admin console's **Logs** tab is a different thing: an in-memory tail of warnings and errors
+from the running process, emptied by a restart.
 
 ## Traces
 

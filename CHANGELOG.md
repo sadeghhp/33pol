@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Observability — searchable logs, and 60 days of logs and metrics
+
+- **Logs in Grafana.** The observability profile now runs Loki and Alloy. Alloy reads the output of
+  the project's containers from Docker and Loki stores it; the new **33pol Logs** dashboard
+  searches it by service, level and text. The gateway's logging is unchanged.
+- **A Logs link in the admin console**, in the rail's Monitoring group, opens that dashboard. It is
+  set by `Gateway:Panels:LogsDashboard` (`GATEWAY_PANELS_LOGS_DASHBOARD`; compose sets it).
+- **Retention.** `MONITORING_RETENTION` (default `60d`) sets how long Prometheus and Loki keep
+  data, and both delete older data themselves. Prometheus was on its own default of 15 days.
+  `PROMETHEUS_RETENTION_SIZE` adds an optional size limit.
+- **Container output is capped** for every compose service at 5 files of `CONTAINER_LOG_MAX_SIZE`
+  (default `50m`). It grew without limit before.
+- **Operators:** Alloy mounts the Docker socket (`DOCKER_SOCKET`). Two new volumes, `loki-data`
+  and `alloy-data`. The first deploy pulls `grafana/loki:3.4.2` and `grafana/alloy:v1.7.5`.
+
 ### Admin console — Grafana and Prometheus on the gateway's address
 
 - **`/admin/grafana/` and `/admin/prometheus/`.** The gateway forwards both tools from its own port,
