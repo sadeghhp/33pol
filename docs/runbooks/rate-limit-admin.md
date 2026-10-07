@@ -358,6 +358,38 @@ What to change:
 `PUT /admin/api/rate-limits` replaces the whole configuration. Fetch it, change the one rule, and
 send it back with the version it was read at.
 
+<a id="own-tenant"></a>
+## Giving a team its own tenant
+
+All keys in one tenant share one bucket, so one team's burst refuses every other team in it. To
+separate a team, create a tenant for it and move its keys there. Both calls need an Operator key.
+
+```bash
+# 1. Create the tenant. The slug is permanent; it becomes the `tenant` metric label.
+curl -sS -X POST "$GATEWAY/admin/api/tenants" -H "Authorization: Bearer $OPERATOR_KEY"   -H "Content-Type: application/json" -d '{"slug":"fanus","name":"Fanus"}'
+
+# 2. Move the team's keys into it, using the tenant id from step 1 and key ids from GET /admin/api/keys.
+curl -sS -X POST "$GATEWAY/admin/api/tenants/$TENANT_ID/keys/move" -H "Authorization: Bearer $OPERATOR_KEY"   -H "Content-Type: application/json" -d '{"keyIds":["<key id>","<key id>"]}'
+```
+
+Read `skipped` in the second response: a key listed there did not move, and its `code` says why.
+
+Before moving keys, check three things:
+
+- **The new tenant's limit.** It gets the default tier unless it has a `planSlug` or a `tenant`
+  rule. If the team's normal peak is above the default tier, add the rule first, or the move
+  starts refusing a team that was not refused before.
+- **The model ceiling.** A new tenant has no tenant model grants, which means no ceiling: each key
+  is held only to its own grants, which move with it. A tenant that already has grants limits
+  every key moved into it.
+- **Dashboards and alerts by tenant.** The key's series change their `tenant` label at the move,
+  and `GatewayTenantThrottled` routes on that label.
+
+The move takes effect on the key's next request. There is no restart, and the key's holder changes
+nothing. The new tenant's bucket is separate from the old one; a rule on the key itself keeps its
+own bucket.
+To undo it, move the key back the same way.
+
 <a id="tenant-throttled"></a>
 ## Tenant throttled
 

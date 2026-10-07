@@ -105,6 +105,7 @@ public static class SecurityServiceCollectionExtensions
             services.AddSingleton<IModelGrantService, NullModelGrantService>();
             services.AddSingleton<IModelGrantAdminService, NullModelGrantAdminService>();
             services.AddSingleton<IAdminKeyService, NullAdminKeyService>();
+            services.AddSingleton<ITenantAdminService, NullTenantAdminService>();
             // Still registered without a database: it is what sets IsAuthenticationRequired
             // explicitly rather than leaving it at a default, and what logs the warning saying the
             // gateway is running open. Its own copy of the guard above is kept as defence in depth.
@@ -120,6 +121,7 @@ public static class SecurityServiceCollectionExtensions
         services.AddSingleton<IModelGrantService, ModelGrantService>();
         services.AddScoped<IModelGrantAdminService, ModelGrantAdminService>();
         services.AddScoped<IAdminKeyService, AdminKeyService>();
+        services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IApiKeyLastUsedTracker, DebouncedApiKeyLastUsedTracker>();
         services.AddHostedService<GatewayAuthenticationInitializer>();
 
@@ -302,6 +304,33 @@ internal sealed class NullModelGrantAdminService : IModelGrantAdminService
         Guid tenantId,
         Guid apiKeyId,
         ReplaceModelGrantsRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+}
+
+internal sealed class NullTenantAdminService : ITenantAdminService
+{
+    private static InvalidOperationException NotConfigured() =>
+        new("Tenant administration requires ConnectionStrings:GatewayDb.");
+
+    public Task<IReadOnlyList<AdminTenantListItem>> ListAsync(CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<AdminTenantListItem> CreateAsync(
+        CreateAdminTenantRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<AdminTenantListItem> UpdateAsync(
+        Guid tenantId,
+        UpdateAdminTenantRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<MoveAdminApiKeysResponse> MoveKeysAsync(
+        Guid targetTenantId,
+        IReadOnlyCollection<Guid> keyIds,
+        Guid? actorKeyId = null,
         CancellationToken cancellationToken = default) =>
         throw NotConfigured();
 }

@@ -276,6 +276,36 @@ public sealed class ApiKeyRepositoryTests
         };
 
     [Fact]
+    public async Task MoveToTenantAsync_ReassignsTheKey_AndLeavesTheRestOfItAlone()
+    {
+        await using var db = PersistenceTestDbContextFactory.CreateInMemory(nameof(MoveToTenantAsync_ReassignsTheKey_AndLeavesTheRestOfItAlone));
+        var (sut, sourceTenantId, keyId) = await SeedKeyAsync(db, "source");
+        var now = DateTimeOffset.UtcNow;
+        var targetTenantId = Guid.NewGuid();
+        await new TenantRepository(db).CreateAsync(
+            new TenantRecord(targetTenantId, "target", "Target", null, null, true, now, now));
+        var before = await sut.GetByIdAsync(keyId);
+
+        await sut.MoveToTenantAsync(keyId, targetTenantId);
+
+        var after = await sut.GetByIdAsync(keyId);
+        after.Should().BeEquivalentTo(before! with { TenantId = targetTenantId });
+        (await sut.ListByTenantAsync(sourceTenantId)).Should().BeEmpty();
+        (await sut.ListByTenantAsync(targetTenantId)).Should().ContainSingle(k => k.Id == keyId);
+    }
+
+    [Fact]
+    public async Task MoveToTenantAsync_UnknownId_Throws()
+    {
+        await using var db = PersistenceTestDbContextFactory.CreateInMemory(nameof(MoveToTenantAsync_UnknownId_Throws));
+        var sut = new ApiKeyRepository(db);
+
+        var act = () => sut.MoveToTenantAsync(Guid.NewGuid(), Guid.NewGuid());
+
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
     public async Task DeleteAsync_UnknownId_ReturnsFalse()
     {
         await using var db = PersistenceTestDbContextFactory.CreateInMemory(nameof(DeleteAsync_UnknownId_ReturnsFalse));

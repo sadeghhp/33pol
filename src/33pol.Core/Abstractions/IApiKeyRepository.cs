@@ -87,6 +87,15 @@ public interface IApiKeyRepository
         throw new NotSupportedException(
             $"{GetType().Name} does not implement {nameof(CountActiveAdminKeysAsync)}.");
 
+    /// <summary>
+    /// Reassigns the key to another tenant. Nothing else about the key changes, and its per-key
+    /// model grants stay attached to it.
+    /// </summary>
+    /// <remarks>Throws when unimplemented, for the reason given on <see cref="ArchiveAsync"/>.</remarks>
+    Task MoveToTenantAsync(Guid id, Guid tenantId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException(
+            $"{GetType().Name} does not implement {nameof(MoveToTenantAsync)}.");
+
     Task<ApiKeyRecord> UpdateMetadataAsync(
         Guid id,
         ApiKeyMetadataUpdate update,
