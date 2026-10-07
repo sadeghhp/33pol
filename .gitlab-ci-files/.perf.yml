@@ -16,4 +16,4 @@ k6_smoke:
     TOOLBOX_SCRIPT: k6-smoke.sh
     SMOKE_DURATION: 30s
   rules:
-    - !reference [.rules_quality_no_tag, rules]
+    - !reference [.rules_quality, rules]

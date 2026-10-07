@@ -1,15 +1,17 @@
-# Image build, for main and for a release tag.
+# Image build. Every main pipeline builds two images of the same commit:
 #
-#   main          -> ${REPO_URL}/trading-system/33pol/stage:v<pipeline iid> and :latest
-#   tag vX.Y.Z    -> ${REPO_URL}/trading-system/33pol/prod:X.Y.Z and :X.Y
+#   ${REPO_URL}/trading-system/33pol/stage:v<pipeline iid> and :latest
+#       the rolling image; the scheduled security pipeline scans :latest
+#   ${REPO_URL}/trading-system/33pol/prod:X.Y.Z
+#       the release image, stamped with its version; deploy_gpu1 rolls it out
 #
-# The pipeline stops at the image. The GitHub release with its tarball was NOT
-# ported: releases are still cut upstream on GitHub, and nothing here installs
-# from a tarball.
+# X.Y is RELEASE_LINE in .gitlab-ci.yml and Z is the pipeline IID, so every main
+# pipeline has a version of its own without anybody pushing a tag. The tag and the
+# GitLab release are created AFTER the deploy, by the release job in .deploy.yml.
+# The GitHub release with its tarball was NOT ported: nothing here installs from a
+# tarball.
 #
-# REPO_URL, REPO_USER and REPO_PASSWORD are inherited from the group. If they are
-# PROTECTED variables they reach main but not a tag, until `v*` is added under
-# Settings > Repository > Protected tags.
+# REPO_URL, REPO_USER and REPO_PASSWORD are inherited from the group.
 #
 # ANCHORS ARE PER-FILE. A YAML anchor does not cross an `include:` boundary, so
 # &build_image_define lives in the same file as the two jobs that dereference it.
@@ -23,11 +25,11 @@
       for t in ${IMAGE_TAGS}; do
         tag_args+=(--tag "${IMAGE}:${t}")
       done
-      # Only a release stamps a version; an image from main keeps the Dockerfile default.
+      # Only the release image stamps a version; the rolling one keeps the Dockerfile default.
       version_args=()
-      if [[ -n "${RELEASE_SEMVER:-}" ]]; then
-        version_args=(--build-arg "APP_VERSION=${RELEASE_SEMVER}"
-                      --build-arg "APP_ASSEMBLY_VERSION=${RELEASE_ASSEMBLY_VERSION}")
+      if [[ -n "${IMAGE_VERSION:-}" ]]; then
+        version_args=(--build-arg "APP_VERSION=${IMAGE_VERSION}"
+                      --build-arg "APP_ASSEMBLY_VERSION=${IMAGE_VERSION}")
       fi
     # The Dockerfile defaults to the public images and feeds so that gpu1 can keep
     # building it unchanged; these arguments point it at the internal mirrors.
@@ -55,27 +57,26 @@ build_stage:
   script:
     - *build_image_define
   rules:
-    - if: $CI_COMMIT_BRANCH == 'main' && $DEVSECOPS_PIPELINE != "true"
+    - !reference [.rules_main, rules]
 
 
-# Parses the tag once and hands the result to build_prod as dotenv
-# variables: RELEASE_SEMVER, RELEASE_ASSEMBLY_VERSION and RELEASE_IMAGE_TAGS. Runs
-# on the host; it needs nothing but bash.
-validate_release:
+# Works the version out once and hands it to build_prod, deploy_gpu1 and release
+# as the dotenv variable RELEASE_SEMVER. Runs on the host; it needs nothing but bash.
+release_version:
   stage: test
   tags:
     - afranet-shell-tradingsystemgroup
   script:
-    - bash .gitlab-ci-files/scripts/validate-release.sh
+    - bash .gitlab-ci-files/scripts/release-version.sh
   artifacts:
     reports:
       dotenv: release.env
   rules:
-    - if: $CI_COMMIT_TAG
+    - !reference [.rules_main, rules]
 
 build_prod:
   stage: build
-  needs: ["validate_release", "frontend", "build_test", "prometheus_rules"]
+  needs: ["release_version", "frontend", "build_test", "prometheus_rules", "install_scripts"]
   retry: 2
   variables:
     REPO_DIR: "prod"
@@ -84,9 +85,9 @@ build_prod:
     - afranet-shell-tradingsystemgroup
   script:
     # A dotenv variable is not reliably expanded inside a `variables:` value, so
-    # the tag list is taken over here, in the shell.
-    - IMAGE_TAGS="${RELEASE_IMAGE_TAGS}"
+    # the version is taken over here, in the shell.
+    - IMAGE_TAGS="${RELEASE_SEMVER}"
+    - IMAGE_VERSION="${RELEASE_SEMVER}"
     - *build_image_define
   rules:
-    - if: $CI_COMMIT_TAG
-
+    - !reference [.rules_main, rules]

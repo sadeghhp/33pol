@@ -44,23 +44,33 @@ Tag format must match `vMAJOR.MINOR.PATCH` (optional prerelease suffix, e.g. `v2
 
 ## Releasing from GitLab (git.mofid.dev)
 
-The internal remote builds the release image from [.gitlab-ci.yml](../.gitlab-ci.yml); it does not
-create a release or a tarball, which stay on GitHub. A `v*` tag pushed to that remote runs:
+On the internal remote nobody pushes a tag. Every pipeline on `main` builds a release from
+[.gitlab-ci.yml](../.gitlab-ci.yml) and offers to deploy it; the tag is created after the deploy. No
+tarball is built, which stays on GitHub.
+
+The version is `RELEASE_LINE` (a variable in `.gitlab-ci.yml`, currently `2.2`) with the pipeline IID
+as the patch number, for example `2.2.41`. Raise `RELEASE_LINE` in a commit to start a new line.
 
 | Job | What it does |
 |-----|--------------|
-| `validate_release` | Rejects a tag that is not `vMAJOR.MINOR.PATCH` (optional prerelease) |
-| `frontend`, `build_test`, `prometheus_rules` | The same gate as a merge request |
-| `build_prod` | Pushes `docker.mofid.dev/trading-system/33pol/prod:<semver>` and `:<major.minor>` (a prerelease gets its exact tag only) |
+| `frontend`, `build_test`, `prometheus_rules`, `install_scripts` | The same gate as a merge request |
+| `release_version` | Works out the version and hands it to the jobs below |
+| `build_prod` | Pushes `docker.mofid.dev/trading-system/33pol/prod:<version>`, stamped with that version |
 | `deploy_gpu1` | Manual. On the gpu1 runner, pulls that image and rolls it out with `33pol-deploy.sh deploy --image` (see [deploy/docker/README.md](../deploy/docker/README.md#deploying-an-image-ci-built)) |
+| `release` | Runs by itself after a successful deploy: creates the tag `v<version>` and a GitLab release listing the commits since the previous tag |
 
-Rolling images from `main` go to `docker.mofid.dev/trading-system/33pol/stage` as `v<pipeline iid>` and
-`latest`.
+A pipeline nobody deploys leaves an image and no tag, so the tags on this remote are the versions
+that reached gpu1. Playing `deploy_gpu1` on an older pipeline rolls gpu1 back to that version.
+
+Rolling images from `main` also go to `docker.mofid.dev/trading-system/33pol/stage` as
+`v<pipeline iid>` and `latest`; the security scan reads `latest`.
+
+A `v*` tag pushed by hand starts no pipeline on this remote.
 
 One-time project settings the pipeline depends on:
 
-- **Protected tags:** if the group's registry credentials (`REPO_USER`, `REPO_PASSWORD`, `REPO_URL`) are
-  protected variables, add `v*` under *Settings → Repository → Protected tags*, or `build_prod` cannot log in.
+- **Protected tags:** `v*` is protected for Maintainers, and `release` creates the tag with the rights
+  of whoever played `deploy_gpu1`. A Developer can deploy, but their `release` job fails.
 - **Pipeline schedule** on `main` with `DEVSECOPS_PIPELINE=true`: the security scans, which are also
   the only dependency audit on this remote.
 

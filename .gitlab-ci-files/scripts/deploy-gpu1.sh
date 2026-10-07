@@ -4,14 +4,12 @@
 # The runner's own clone is only where the commit comes from. The deployment lives
 # in a fixed checkout (GPU1_DEPLOY_DIR) that also holds what git does not: .env,
 # config/models.json, the encrypted upstream keys, and the .deploy state that
-# rollback reads. So this moves that checkout to the released commit and runs the
+# rollback reads. So this moves that checkout to the pipeline's commit and runs the
 # deploy script there, with the image build_prod pushed.
 set -euo pipefail
 
 deploy_dir="${GPU1_DEPLOY_DIR:-/opt/33pol}"
-semver="${RELEASE_SEMVER:?deploy-gpu1: RELEASE_SEMVER is not set; this job needs validate_release}"
-# The same spelling validate-release.sh gives the image tag: a docker tag cannot hold "+".
-version="${semver//+/-}"
+version="${RELEASE_SEMVER:?deploy-gpu1: RELEASE_SEMVER is not set; this job needs release_version}"
 image="${REPO_URL:?deploy-gpu1: REPO_URL is not set}/${CI_PROJECT_NAMESPACE}/33pol/prod:${version}"
 
 if [[ ! -f "${deploy_dir}/deploy/docker/.env" ]]; then

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### CI — every `main` pipeline on the internal GitLab remote is a release
+
+- **A release no longer starts with a pushed tag.** Each `main` pipeline builds
+  `…/33pol/prod:<major.minor>.<pipeline iid>` and offers the manual `deploy_gpu1` job; after a
+  successful deploy the new `release` job creates the tag and the GitLab release. See
+  [Releasing from GitLab](docs/release.md#releasing-from-gitlab-gitmofiddev).
+- **Operators:** a `v*` tag pushed by hand to that remote no longer starts a pipeline.
+
 ### Fixed — "upstream credential cannot be decrypted" for a credential no model uses
 
 - **`/health/live` and the Overview no longer report a stored upstream credential that no model

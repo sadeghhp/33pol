@@ -48,6 +48,6 @@ Container images are built from the repo [Dockerfile](../Dockerfile).
 | [docker-image.yml](../.github/workflows/docker-image.yml) | Push to `main` | `latest`, branch, commit SHA |
 | [release.yml](../.github/workflows/release.yml) | Push tag `v*` | Semver (e.g. `2.0.0`, `2.0`) |
 | GitLab `build_stage` ([.build-release.yml](../.gitlab-ci-files/.build-release.yml)) | Push to `main` | `docker.mofid.dev/trading-system/33pol/stage`: `v<pipeline iid>`, `latest` |
-| GitLab `build_prod` ([.build-release.yml](../.gitlab-ci-files/.build-release.yml)) | Push tag `v*` | `docker.mofid.dev/trading-system/33pol/prod`: semver (e.g. `2.1.0`, `2.1`) |
+| GitLab `build_prod` ([.build-release.yml](../.gitlab-ci-files/.build-release.yml)) | Push to `main` | `docker.mofid.dev/trading-system/33pol/prod`: `<major.minor>.<pipeline iid>` (e.g. `2.2.41`) |
 
 **Production:** pin `image.repository` and `image.tag` to a semver release (see [docs/release.md](../docs/release.md)), not `latest`.

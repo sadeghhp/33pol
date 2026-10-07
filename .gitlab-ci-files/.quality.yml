@@ -1,7 +1,7 @@
 # The gate in front of the image build.
 #
-# build_stage and build_prod `needs:` frontend, build_test and prometheus_rules
-# (build_stage also install_scripts), so a failure in any of them blocks the image.
+# build_stage and build_prod `needs:` all four jobs here, so a failure in any of
+# them blocks both images.
 
 
 # Admin console: typecheck, unit tests, production build, bundle and help gates,
@@ -49,7 +49,7 @@ install_scripts:
   variables:
     TOOLBOX_SCRIPT: install-scripts.sh
   rules:
-    - !reference [.rules_quality_no_tag, rules]
+    - !reference [.rules_quality, rules]
 
 
 # There is NO dependency audit job, on purpose. Pipelines 593717 and 593731 tried

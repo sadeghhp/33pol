@@ -12,11 +12,11 @@ stages:
 #   .quality.yml        frontend, build_test, prometheus_rules, install_scripts
 #                       -- the gate in front of the image build
 #   .perf.yml           the k6 smoke
-#   .build-release.yml  image build for main, and for a release tag
-#   .deploy.yml         manual deploy of a release tag to gpu1
+#   .build-release.yml  the version and the two images of a main pipeline
+#   .deploy.yml         manual deploy of that version to gpu1, then its release
 #
-# Every job runs on the Afranet runners except the deploy, which runs on gpu1
-# itself. 33pol has no Argo application in the SRE manifest repo: gpu1 runs it from
+# Every job runs on the Afranet runners except the deploy and the release, which
+# run on gpu1 itself. 33pol has no Argo application in the SRE manifest repo: gpu1 runs it from
 # docker compose, so the deploy job is deploy/docker/33pol-deploy.sh with the image
 # build_prod pushed, not a manifest bump.
 #
@@ -44,14 +44,19 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     # Branch pipelines exist ONLY for main. Other branches get a pipeline through
     # their MR, so nothing runs twice.
+    #
+    # There is NO tag pipeline. A v* tag is what the release job leaves behind
+    # after a deploy, not a trigger: a pipeline for it would build and offer the
+    # same commit a second time.
     - if: $CI_COMMIT_BRANCH == "main"
-    # vMAJOR.MINOR.PATCH tags cut a release; validate_release rejects anything
-    # that merely starts like one.
-    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
 
 
 variables:
   TAG: v${CI_PIPELINE_IID}
+  # MAJOR.MINOR of the releases main is producing. A main pipeline's version is
+  # this plus its pipeline IID as the patch number (2.2.41); see release-version.sh.
+  # Raise it by hand to start a new line.
+  RELEASE_LINE: "2.2"
   # Runners have no route to Docker Hub, mcr.microsoft.com, npmjs.org or nuget.org.
   # Every image and package comes through these three internal mirrors; all three
   # are anonymous, so no job needs a credential to restore or pull.
@@ -71,12 +76,8 @@ variables:
       when: never
     - when: on_success
 
-# Same, minus tag pipelines: a release re-runs the build and test gate, not the
-# installer lint or the k6 smoke that already passed on main.
-.rules_quality_no_tag:
+# The version, the images and the release exist for main only: a merge request
+# pipeline stops at the quality gate.
+.rules_main:
   rules:
-    - if: $DEVSECOPS_PIPELINE == "true"
-      when: never
-    - if: $CI_COMMIT_TAG
-      when: never
-    - when: on_success
+    - if: $CI_COMMIT_BRANCH == 'main' && $DEVSECOPS_PIPELINE != "true"
