@@ -522,6 +522,10 @@ export interface RateLimitUsageRowDto {
   EffectiveRpm?: number;
   utilization?: number | null;
   Utilization?: number | null;
+  peakRequestsInOneMinute?: number;
+  PeakRequestsInOneMinute?: number;
+  peakMinuteUtc?: string | null;
+  PeakMinuteUtc?: string | null;
 }
 
 export interface RateLimitViolationRowDto {
@@ -655,6 +659,10 @@ function usageRowFromRaw(r: RateLimitUsageRowDto) {
     configuredRpm: Number(r.configuredRpm ?? r.ConfiguredRpm ?? 0),
     effectiveRpm: Number(r.effectiveRpm ?? r.EffectiveRpm ?? 0),
     utilization: r.utilization ?? r.Utilization ?? null,
+    // The busiest single minute of the window, attempts included. A cap has to clear this number;
+    // the average beside it sits far below it for a bursty caller.
+    peakRequestsInOneMinute: Number(r.peakRequestsInOneMinute ?? r.PeakRequestsInOneMinute ?? 0),
+    peakMinuteUtc: r.peakMinuteUtc ?? r.PeakMinuteUtc ?? null,
   };
 }
 

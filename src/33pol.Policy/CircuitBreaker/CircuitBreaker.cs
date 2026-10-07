@@ -10,6 +10,13 @@ namespace Pol33.Policy.CircuitBreaker;
 /// are at least <see cref="CircuitBreakerPolicyOptions.FailureRatioThreshold"/> of all outcomes.
 /// Requiring both means a low-traffic backend still trips on a handful of failures, while a busy
 /// healthy one is not opened by an absolute count it reaches while mostly succeeding.
+///
+/// <para>A third condition applies when outcomes name their caller: the failures must come from at
+/// least <see cref="CircuitBreakerPolicyOptions.MinFailingCallers"/> distinct callers. An open
+/// breaker refuses every caller of the model, so one caller whose own requests fail is not enough
+/// while another caller is being answered. The condition is waived when fewer callers than that
+/// used the backend in the window, because then nobody else is there to confirm or contradict the
+/// failures, and when a failure in the window names no caller.</para>
 /// </remarks>
 public sealed class CircuitBreaker
 {
@@ -20,7 +27,7 @@ public sealed class CircuitBreaker
     // Bounded ring of recent outcomes. Sized generously relative to the threshold: only the window
     // matters for the decision, and capping the ring keeps a high-throughput backend from growing
     // this without limit between evictions.
-    private readonly (DateTimeOffset At, bool Failed)[] _outcomes;
+    private readonly (DateTimeOffset At, bool Failed, string? Caller)[] _outcomes;
     private int _outcomeStart;
     private int _outcomeCount;
 
@@ -33,7 +40,7 @@ public sealed class CircuitBreaker
     {
         _options = options;
         _clock = clock ?? (static () => DateTimeOffset.UtcNow);
-        _outcomes = new (DateTimeOffset, bool)[Math.Max(16, Math.Max(1, options.FailureThreshold) * 8)];
+        _outcomes = new (DateTimeOffset, bool, string?)[Math.Max(16, Math.Max(1, options.FailureThreshold) * 8)];
     }
 
     public CircuitState State
@@ -113,7 +120,8 @@ public sealed class CircuitBreaker
         }
     }
 
-    public void RecordSuccess()
+    /// <param name="caller">Who the backend answered; null when the caller is not known.</param>
+    public void RecordSuccess(string? caller = null)
     {
         lock (_sync)
         {
@@ -131,7 +139,7 @@ public sealed class CircuitBreaker
             // Deliberately does NOT force the state to Closed. A slow request that started before
             // the breaker re-opened used to slam it shut on completion, discarding a decision made
             // on newer evidence.
-            Append(failed: false);
+            Append(failed: false, caller);
         }
     }
 
@@ -153,7 +161,11 @@ public sealed class CircuitBreaker
         }
     }
 
-    public void RecordFailure()
+    /// <param name="caller">
+    /// Whose request failed. Null when the caller is not known; such a failure is counted as if
+    /// enough callers had seen it.
+    /// </param>
+    public void RecordFailure(string? caller = null)
     {
         lock (_sync)
         {
@@ -163,19 +175,59 @@ public sealed class CircuitBreaker
                 return;
             }
 
-            Append(failed: true);
+            Append(failed: true, caller);
 
             var (failures, total) = CountWindow();
             if (failures >= _options.FailureThreshold &&
                 total > 0 &&
-                (double)failures / total >= _options.FailureRatioThreshold)
+                (double)failures / total >= _options.FailureRatioThreshold &&
+                FailuresAreCorroborated())
             {
                 TripOpen();
             }
         }
     }
 
-    private void Append(bool failed)
+    /// <summary>
+    /// Whether the failures in the window come from enough distinct callers to open the breaker for
+    /// all of them. Called after <see cref="CountWindow"/>, so the window holds no expired outcome.
+    /// </summary>
+    private bool FailuresAreCorroborated()
+    {
+        var required = _options.MinFailingCallers;
+        if (required <= 1)
+        {
+            return true;
+        }
+
+        // Allocated only on a failure that already met the count and the ratio, and the ring is
+        // small.
+        var failing = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < _outcomeCount; i++)
+        {
+            var (_, failed, caller) = _outcomes[(_outcomeStart + i) % _outcomes.Length];
+            if (caller is null)
+            {
+                if (failed)
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            seen.Add(caller);
+            if (failed)
+            {
+                failing.Add(caller);
+            }
+        }
+
+        return failing.Count >= required || seen.Count < required;
+    }
+
+    private void Append(bool failed, string? caller)
     {
         var now = _clock();
         EvictExpired(now);
@@ -183,12 +235,12 @@ public sealed class CircuitBreaker
         if (_outcomeCount == _outcomes.Length)
         {
             // Ring full: drop the oldest.
-            _outcomes[_outcomeStart] = (now, failed);
+            _outcomes[_outcomeStart] = (now, failed, caller);
             _outcomeStart = (_outcomeStart + 1) % _outcomes.Length;
             return;
         }
 
-        _outcomes[(_outcomeStart + _outcomeCount) % _outcomes.Length] = (now, failed);
+        _outcomes[(_outcomeStart + _outcomeCount) % _outcomes.Length] = (now, failed, caller);
         _outcomeCount++;
     }
 

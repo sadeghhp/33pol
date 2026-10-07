@@ -138,6 +138,14 @@ public sealed record RateLimitProtectiveUsageRow(
     long RefusedByStreams,
     DateTimeOffset? LastDecisionUtc);
 
+/// <summary>How much of one limit's sustained rate was used over the last few complete minutes.</summary>
+/// <param name="LimitId">The limit, as <see cref="RateLimitLimitUsageRow.LimitId"/> spells it.</param>
+/// <param name="Ratio">
+/// Tokens kept per minute over the rate enforced. Can pass 1 for a short while: a bucket also holds
+/// burst.
+/// </param>
+public readonly record struct RateLimitLimitUtilization(string LimitId, double Ratio);
+
 /// <summary>Completeness of the in-memory counters. Process-local; resets with the process.</summary>
 /// <param name="TrackingSinceUtc">When counting started: process start or the last reset.</param>
 /// <param name="MaxKeysPerDimension">The ceiling each dimension is held to.</param>

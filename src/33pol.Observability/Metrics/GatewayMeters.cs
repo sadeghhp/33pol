@@ -38,6 +38,17 @@ public static class GatewayMeters
     public static readonly Histogram<double> TimeToFirstToken =
         Meter.CreateHistogram<double>("gateway_time_to_first_token_seconds");
 
+    /// <summary>
+    /// Time the upstream held a forwarded request. Subtract it from
+    /// <see cref="InferenceDuration"/> for what the gateway added.
+    /// </summary>
+    public static readonly Histogram<double> UpstreamDuration =
+        Meter.CreateHistogram<double>("gateway_upstream_duration_seconds");
+
+    /// <summary>Wait in the per-model bulkhead queue, for the requests that had to queue.</summary>
+    public static readonly Histogram<double> BulkheadQueueWait =
+        Meter.CreateHistogram<double>("gateway_bulkhead_queue_wait_seconds");
+
     public static readonly UpDownCounter<long> ActiveStreams =
         Meter.CreateUpDownCounter<long>("gateway_active_streams");
 

@@ -1182,12 +1182,39 @@ public sealed class ModelRouterMiddlewareTests
     }
 
     /// <summary>
-    /// A proxied 5xx is a backend failure even though forwarding itself succeeded. Counting it as a
-    /// breaker success meant a backend that degraded into fast 500s closed a half-open breaker on
-    /// its first probe and could never re-open it.
+    /// A proxied 502, 503 or 504 is a backend failure even though forwarding itself succeeded.
+    /// Counting it as a breaker success meant a backend that degraded into fast errors closed a
+    /// half-open breaker on its first probe and could never re-open it.
+    /// </summary>
+    [Theory]
+    [InlineData(StatusCodes.Status502BadGateway)]
+    [InlineData(StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(StatusCodes.Status504GatewayTimeout)]
+    public async Task InvokeAsync_UpstreamUnavailableStatus_CountsAsCircuitBreakerFailure(int status)
+    {
+        await WithSingleModelRegistryAsync(async registry =>
+        {
+            var breakers = CreateBreakerRegistry(failureThreshold: 2);
+            var middleware = CreateMiddleware(
+                registry: registry,
+                forwarder: CreateForwarderProxyingStatus(status),
+                circuitBreakers: breakers);
+
+            await middleware.InvokeAsync(CreateContext(
+                HttpMethods.Post, "/v1/chat/completions", """{"model":"m1","stream":false}"""));
+            await middleware.InvokeAsync(CreateContext(
+                HttpMethods.Post, "/v1/chat/completions", """{"model":"m1","stream":false}"""));
+
+            breakers.GetBreaker("m1").State.Should().Be(CircuitState.Open);
+        });
+    }
+
+    /// <summary>
+    /// A 500 is an answer. Model servers give it for one caller's request shape while serving
+    /// everyone else, so it is recorded as an error and left out of the breaker's count.
     /// </summary>
     [Fact]
-    public async Task InvokeAsync_Upstream5xx_CountsAsCircuitBreakerFailure()
+    public async Task InvokeAsync_Upstream500_IsAnErrorButNotACircuitBreakerFailure()
     {
         await WithSingleModelRegistryAsync(async registry =>
         {
@@ -1209,8 +1236,9 @@ public sealed class ModelRouterMiddlewareTests
             await middleware.InvokeAsync(CreateContext(
                 HttpMethods.Post, "/v1/chat/completions", """{"model":"m1","stream":false}"""));
 
-            breakers.GetBreaker("m1").State.Should().Be(CircuitState.Open);
+            breakers.GetBreaker("m1").State.Should().Be(CircuitState.Closed);
             recorded.Should().NotBeNull();
+            recorded!.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
         });
     }
 
@@ -1312,10 +1340,10 @@ public sealed class ModelRouterMiddlewareTests
         var registry = CreateSingleModelRegistry();
         var breakers = CreateBreakerRegistry(failureThreshold: 1);
 
-        // Trip it: one 5xx forward is enough at a threshold of one.
+        // Trip it: one 503 forward is enough at a threshold of one.
         var tripped = CreateMiddleware(
             registry: registry,
-            forwarder: CreateForwarderProxyingStatus(StatusCodes.Status500InternalServerError),
+            forwarder: CreateForwarderProxyingStatus(StatusCodes.Status503ServiceUnavailable),
             circuitBreakers: breakers);
         await tripped.InvokeAsync(CreateContext(
             HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));

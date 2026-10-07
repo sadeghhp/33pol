@@ -206,6 +206,8 @@ These live in `appsettings.json` under `RateLimiting` and are read at startup on
 | `MaintenanceIntervalSeconds` | 10 | How often the background sweeper runs. Sweeping no longer happens on a request thread at all. |
 | `InMemoryMaxPartitions` | 50000 | Ceiling on live partitions per dimension. The sweeper evicts least-recently-seen partitions down to the ceiling. |
 | `UsageReportMaxKeys` | 500 | Distinct keys the usage report tracks per section. Past it, new keys are ignored rather than evicting existing ones. |
+| `BucketSnapshotIntervalSeconds` | 10 | How often the spent buckets are written to the database, so a restart carries on from them. 0 turns it off. Needs a database. |
+| `BucketSnapshotMaxBuckets` | 5000 | Most buckets written per snapshot. Full buckets are never written. |
 
 Raise `InMemoryMaxPartitions` if you legitimately serve more than 50 000 distinct partitions (tenants plus anonymous client addresses) within the retention window; evicting a partition resets its bucket. Two things keep that from being a way around a limit: partitions currently being rejected are touched on every rejection, so they sort last, and the ceiling drops partitions sitting at full capacity — which have nothing to win from a reset — before it touches one with budget already spent. If it ever has to evict a spent partition, it says so with a warning naming the ceiling; that is the signal to raise it.
 
@@ -423,6 +425,93 @@ with a high refused share and few decisions is one it is starving.
   alert for several tenants at once; it is the gateway owner's to act on, not the team's.
 - `control="concurrency"`: a stream cap. Compare the cap with
   `gateway_key_open_streams_peak` for that tenant's keys before raising it.
+
+<a id="retry-storm"></a>
+## Retry storm
+
+`GatewayRetryStorm` fires for one key when more than 80% of its rate-limit decisions over 5 minutes
+were refusals (20 decisions minimum) and it is sending no slower than it was 5 minutes earlier, held
+5 minutes. A client that honours `Retry-After` slows down when it is refused; this one has not. The
+alert carries the tenant slug as `team`, so it goes to that tenant's team when a route claims it.
+
+```promql
+sum by (scope, control) (rate(gateway_rate_limit_decisions_total{tenant="<slug>",key="<label>",outcome="refused"}[5m]))
+sum by (key) (rate(gateway_rate_limit_decisions_total{tenant="<slug>",key="<label>"}[1m]))
+```
+
+The first says which limit the key is hitting. The second is its attempt rate; compare it with the
+rate the limit allows.
+
+- Ask the team to fix the client: wait for `Retry-After`, back off exponentially, and cap retries.
+- Until they do, turn on load-aware enforcement ([above](#load-aware-enforcement)). It lengthens
+  `Retry-After` for a caller that keeps coming back, up to `MaxRetryAfterSeconds`.
+- If the key shares a tenant bucket with others, give it an `api_key` rule so its retries spend
+  its own bucket and not theirs.
+
+Refused attempts are cheap for the gateway, so a storm is rarely an outage by itself. It matters
+because it hides the key's real demand and, on a shared bucket, refuses everybody else.
+
+<a id="noisy-neighbour"></a>
+## Noisy neighbour
+
+`GatewayNoisyNeighbour` fires when one key sends more than half of a model's requests over 5
+minutes (50 requests minimum) while a tenant other than that key's own is being rate limited, held
+5 minutes. It stays with the gateway owner: the team being refused did nothing, and the busy team
+may be inside its own limits.
+
+The two halves are joined loosely. Tenant, key and global limits are decided before the request
+body is parsed, so a refusal seldom names the model it was for, and the alert cannot prove the
+refused tenant wanted the same model. Check before acting:
+
+```promql
+sum by (tenant, key) (rate(gateway_inference_requests_total{model="<model>"}[5m]))
+sum by (tenant, scope) (rate(gateway_rate_limit_decisions_total{outcome="refused"}[5m]))
+```
+
+- Refusals with `scope="model"` or `"global"`: the busy key is filling a ceiling the others share.
+  Give the busy key's tenant a `tenant_model` rule for that model, below the model's ceiling.
+- Refusals with `scope="tenant"` on the other tenant: that tenant spent its own allowance, and the
+  two facts are unrelated. This is [Tenant throttled](#tenant-throttled) for that tenant.
+- Both tenants are one tenant in practice (keys not yet split by team): see
+  [Giving a team its own tenant](#own-tenant).
+
+<a id="model-near-ceiling"></a>
+## Model near ceiling
+
+`GatewayModelNearCeiling` fires when the requests admitted under a `model` rule have averaged more
+than 85% of its rate for 15 minutes. It carries `team: capacity`. Nobody is refused yet; past 100%
+every caller of the model is, whatever their own tier.
+
+```promql
+gateway_rate_limit_utilization_ratio{limit_id="model:<id>"}
+sum by (tenant) (rate(gateway_inference_requests_total{model="<id>"}[5m]))
+```
+
+A ceiling is a statement about the backend, so the backend decides what to do. If the model server
+has room (its queue is empty and time to first token is at its baseline), the ceiling is too low:
+raise the `model` rule. If it does not, the ceiling is right and demand has to change: move load
+to another model, add a backend, or give the largest tenant a `tenant_model` rule so the others
+keep their share. The **33pol Capacity** dashboard has the utilization beside the queue and the
+upstream duration.
+
+The alert cannot fire until a `model` rule exists. Set one per backend from its measured capacity.
+
+<a id="after-a-restart"></a>
+## After a restart
+
+`GatewayRestarted` (info) fires for 15 minutes after the gateway process starts again. What a
+restart changes for rate limiting:
+
+| State | After a restart |
+|-------|-----------------|
+| Token buckets | Restored from the last snapshot when a database is configured, then refilled for the time the gateway was down. At most `BucketSnapshotIntervalSeconds` (10 s) of spending is forgiven after a kill; a graceful stop writes a final snapshot. With the snapshot off, or no database, every bucket starts full. |
+| Open streams and their slots | Gone. Streaming clients were disconnected and reconnect into empty stream caps. |
+| Escalated `Retry-After`, adaptive factors | Start again from the configured values. |
+| Usage report, per-limit activity, `gateway_rate_limit_utilization_ratio` | Start empty. Wait for a normal busy period before planning caps from them. |
+| `gateway_key_open_streams_peak` | Starts from zero. |
+
+A release replaces the container without closing the port, and it is still a restart for all of the
+above. If refusals jump right after one, this table is why.
 
 <a id="partition-ceiling"></a>
 ## Partition ceiling

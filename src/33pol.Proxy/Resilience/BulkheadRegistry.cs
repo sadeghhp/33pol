@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Configuration;
@@ -100,6 +101,7 @@ public sealed class BulkheadRegistry : IBulkheadStateSource
         }
 
         _metrics.RecordBulkheadQueuedChange(modelId, 1);
+        var queuedAt = Stopwatch.GetTimestamp();
         try
         {
             if (!await bulkhead.Semaphore.WaitAsync(_queueTimeout, cancellationToken).ConfigureAwait(false))
@@ -112,6 +114,7 @@ public sealed class BulkheadRegistry : IBulkheadStateSource
         {
             bulkhead.LeaveQueue();
             _metrics.RecordBulkheadQueuedChange(modelId, -1);
+            _metrics.RecordBulkheadQueueWait(modelId, Stopwatch.GetElapsedTime(queuedAt).TotalSeconds);
         }
 
         return Admit(bulkhead, modelId);

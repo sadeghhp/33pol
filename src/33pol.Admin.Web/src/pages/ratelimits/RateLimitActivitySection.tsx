@@ -19,6 +19,13 @@ const TAB_OPTIONS = [
   { id: 'key' as const, label: 'API key' },
 ];
 
+/** When the busiest minute was, for the peak cell's tooltip. */
+function peakMinuteTitle(peakMinuteUtc: string | null): string | undefined {
+  if (!peakMinuteUtc) return undefined;
+  const at = new Date(peakMinuteUtc);
+  return Number.isNaN(at.getTime()) ? undefined : `Busiest minute: ${at.toLocaleString()}`;
+}
+
 export function RateLimitActivitySection() {
   const activity = useRateLimitActivityStore();
 
@@ -171,6 +178,7 @@ export function RateLimitActivitySection() {
                         <th class="num">Decisions</th>
                         <th class="num">Refused</th>
                         <th class="num">Avg req/min</th>
+                        <th class="num" title="The most decisions in any one minute of the window, refused attempts included. A rate cap below this refuses traffic that is admitted today.">Peak req/min</th>
                         <th class="num">Last limit seen</th>
                       </tr>
                     </thead>
@@ -182,6 +190,9 @@ export function RateLimitActivitySection() {
                             <td class="num">{formatNum(row.requests)}</td>
                             <td class="num">{formatNum(row.rejected)}</td>
                             <td class="num">{row.requestsPerMinute.toFixed(2)}</td>
+                            <td class="num" title={peakMinuteTitle(row.peakMinuteUtc)}>
+                              {row.peakRequestsInOneMinute > 0 ? formatNum(row.peakRequestsInOneMinute) : '—'}
+                            </td>
                             <td class="num">{row.effectiveRpm > 0 ? formatNum(row.effectiveRpm) : '—'}</td>
                           </tr>
                         )}

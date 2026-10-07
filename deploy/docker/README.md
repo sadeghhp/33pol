@@ -9,6 +9,8 @@ Runs the **gateway** by default, with an embedded SQLite database persisted on t
 | **gpu-gateway** (default) | empty / unset | `gateway` (embedded SQLite) |
 | **gpu-observability** | `observability` | above + `prometheus`, `alertmanager`, `grafana`, `loki`, `alloy` |
 | **full-stack** (local demo) | `full` | above + `mock-upstream` |
+| **tracing** (add-on) | `observability,tracing` | `tempo`, for [request traces](#request-traces) |
+| **probe** (add-on) | `observability,probe` | `probe`, the [synthetic probe](#synthetic-probe) |
 
 Set in `.env` (see `.env.example`). Use `observability` on GPU servers that need metrics dashboards without WireMock. Use `full` only for local demo stacks with a mock upstream.
 
@@ -90,6 +92,52 @@ After changing a value in `.env`, recreate the services (`docker compose up -d`)
 `alloy` mounts the Docker socket to find and read the containers. That is the Docker API, so treat the container as having the same access as a user in the `docker` group. It publishes no port. Loki publishes none either and is reached only through Grafana.
 
 Dashboards and Grafana users are in `grafana-data`, which stays small and is not pruned. The dashboards in the **33pol** folder are files in `../grafana/dashboards/`, so they survive losing that volume.
+
+### Request traces
+
+Traces are off by default. To keep them on this host, add the `tracing` profile and point the gateway at Tempo in `.env`:
+
+```bash
+COMPOSE_PROFILES=observability,tracing
+GATEWAY_TRACING_OTLP_ENDPOINT=http://tempo:4318
+```
+
+Recreate the gateway and start Tempo (`docker compose up -d`). In Grafana open **Explore**, pick the **Tempo** datasource and search for service `33pol-gateway`. Traces are kept for `TRACE_RETENTION` (7 days) on the `tempo-data` volume. `GATEWAY_TRACING_SAMPLE_RATIO` (default 1) lowers the share of requests traced. On a host without a route to Docker Hub set `TEMPO_IMAGE` to the image on your mirror. What a trace contains is in [observability.md](../../docs/observability.md#traces).
+
+### Synthetic probe
+
+The probe sends each model one real request a minute through the edge, a chat request with a `strict: true` tool included, and Prometheus alerts when a model stops answering it. It needs a key of its own:
+
+1. In the admin console issue an inference key labelled `probe`, granted every model.
+2. In `.env`: `COMPOSE_PROFILES=observability,probe` and `PROBE_API_KEY=<the key>`. On a host without a route to Docker Hub also set `PROBE_IMAGE` to a Python 3 image on your mirror.
+3. `cp config/prometheus-targets/probe.yml.example config/prometheus-targets/probe.yml`, then `docker compose up -d`.
+
+`docker compose logs probe` prints a line for every failed request. The probe guesses whether a model is chat, embeddings or rerank from its id; correct a wrong guess with `PROBE_MODEL_KINDS=model-a=rerank,model-b=embeddings`. Each chat request asks for at most 32 tokens, so the cost is small, but it is one request per model per minute against the probe key's tenant.
+
+A probe on the gateway's own host cannot tell you the host is unreachable. For that, run a second copy on another machine against the public address. It needs only Python 3:
+
+```bash
+PROBE_API_KEY=<the key> python3 gateway-probe.py --gateway https://gateway.example.com \
+  --origin offhost --failure-webhook https://hooks.example.com/services/...
+```
+
+It posts to the webhook when every probe has failed for 3 rounds in a row, and again when one works. If this Prometheus can reach that machine, add its `host:9115` to `probe.yml` as well. Alerts and their meaning: [observability.md](../../docs/observability.md#synthetic-probe).
+
+<a id="request-lines-to-splunk"></a>
+### Request lines to Splunk
+
+The gateway writes one `inference_request` line per request ([observability.md](../../docs/observability.md#one-line-per-request)). Loki keeps them with everything else. To also send them to Splunk over the HTTP Event Collector:
+
+```bash
+cp ../alloy/splunk.alloy.example ../alloy/splunk.alloy     # not committed
+# in .env:
+SPLUNK_HEC_URL=https://splunk.example.com:8088/services/collector
+SPLUNK_HEC_TOKEN=<token>
+SPLUNK_INDEX=<index>
+docker compose up -d --force-recreate alloy
+```
+
+Only the `inference_request` lines are sent, with sourcetype `33pol:inference_request`. The fields are `name=value` pairs, which Splunk extracts at search time.
 
 ### Model-server metrics
 

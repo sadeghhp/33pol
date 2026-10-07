@@ -10,6 +10,7 @@ using Pol33.Core.Models;
 using Pol33.Core.Observability;
 using Pol33.Core.RateLimiting;
 using Pol33.Core.Security;
+using Pol33.Proxy.Diagnostics;
 using Pol33.Proxy.Errors;
 using Pol33.Proxy.Parsing;
 using Pol33.Proxy.Routing;
@@ -519,6 +520,11 @@ public sealed class RateLimitMiddleware
 
         _metrics.RecordRateLimitRejection(reason, subject.PartitionKey, modelId);
         _metrics.RecordRateLimitDecision(CallerOf(context), modelId, scope, acquire.Control, admitted: false);
+        InferenceAccessLog.SetLimitDecision(context, admitted: false, scope);
+        if (modelId is not null)
+        {
+            InferenceAccessLog.SetModel(context, modelId);
+        }
 
         // Only a limit this caller alone can exhaust says anything about how fast it is retrying. A
         // refusal from the global or model scope is the gateway being busy, and escalating this
@@ -582,6 +588,7 @@ public sealed class RateLimitMiddleware
         RateLimitAcquireResult acquire)
     {
         _metrics.RecordRateLimitDecision(CallerOf(context), modelId, scope: null, RateLimitControl.Rate, admitted: true);
+        InferenceAccessLog.SetLimitDecision(context, admitted: true, scope: null);
 
         _usage?.Record(new RateLimitUsageEvent(
             subject.PartitionKey,

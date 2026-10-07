@@ -427,6 +427,37 @@ public sealed class RateLimitUsageTracker : IRateLimitUsageTracker
         return seated;
     }
 
+    public IReadOnlyList<RateLimitLimitUtilization> ReadLimitUtilization(int minutes, DateTimeOffset now)
+    {
+        var window = Math.Clamp(minutes, 1, WindowMinutes - 1);
+
+        // Complete minutes only. The minute in progress holds part of a minute's traffic, and
+        // averaging it in would read a limit running at its rate as running below it.
+        var newest = (now.ToUnixTimeSeconds() / 60) - 1;
+        var oldest = newest - window + 1;
+
+        var list = new List<RateLimitLimitUtilization>();
+        foreach (var (key, ring) in _limits)
+        {
+            var effective = ring.EffectiveRpm;
+            if (key.AnonymousBucket || effective <= 0)
+            {
+                continue;
+            }
+
+            var (scope, _) = RateLimitLimitIds.Split(key.LimitId);
+            if (!RateLimitLimitIds.HasSingleBucket(scope))
+            {
+                continue;
+            }
+
+            var sum = ring.Sum(oldest, newest);
+            list.Add(new RateLimitLimitUtilization(key.LimitId, (double)sum.Charged / window / effective));
+        }
+
+        return list;
+    }
+
     private IReadOnlyList<RateLimitLimitUsageRow> BuildLimitRows(long oldest, long newest, int window)
     {
         var rows = new List<RateLimitLimitUsageRow>(_limits.Count);

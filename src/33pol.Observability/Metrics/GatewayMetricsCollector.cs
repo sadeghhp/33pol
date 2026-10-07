@@ -20,6 +20,15 @@ public sealed class GatewayMetricsCollector(
     /// <summary>The <c>scope</c> value on an admission: no scope refused.</summary>
     public const string NoScope = "none";
 
+    /// <summary>The <c>upstream_status</c> value for a forward the upstream never answered.</summary>
+    public const string NoUpstreamStatus = "none";
+
+    // One string per status, built once, so the label costs no allocation per request.
+    private static readonly string[] UpstreamStatusLabels =
+        Enumerable.Range(100, 500)
+            .Select(static status => status.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+
     private readonly MetricCallerBudget _callers = callers ?? new MetricCallerBudget();
 
     private long _parseFailures;
@@ -138,10 +147,27 @@ public sealed class GatewayMetricsCollector(
             new KeyValuePair<string, object?>("stream", isStreaming ? "true" : "false"));
 
     public void RecordForwardAttempt(string modelId, string outcome) =>
+        RecordForwardAttempt(modelId, outcome, NoUpstreamStatus);
+
+    public void RecordForwardAttempt(string modelId, string outcome, int upstreamStatus) =>
+        RecordForwardAttempt(modelId, outcome, UpstreamStatusLabel(upstreamStatus));
+
+    private static void RecordForwardAttempt(string modelId, string outcome, string upstreamStatus) =>
         GatewayMeters.ForwardAttempts.Add(
             1,
             new KeyValuePair<string, object?>("model", modelId),
-            new KeyValuePair<string, object?>("outcome", outcome));
+            new KeyValuePair<string, object?>("outcome", outcome),
+            new KeyValuePair<string, object?>("upstream_status", upstreamStatus));
+
+    /// <summary>The label for a status the upstream answered with; anything outside 100 to 599 is <c>other</c>.</summary>
+    internal static string UpstreamStatusLabel(int status) =>
+        status is >= 100 and <= 599 ? UpstreamStatusLabels[status - 100] : "other";
+
+    public void RecordUpstreamDuration(string modelId, double seconds) =>
+        GatewayMeters.UpstreamDuration.Record(seconds, new KeyValuePair<string, object?>("model", modelId));
+
+    public void RecordBulkheadQueueWait(string modelId, double seconds) =>
+        GatewayMeters.BulkheadQueueWait.Record(seconds, new KeyValuePair<string, object?>("model", modelId));
 
     public void RecordModelResolve(string result) =>
         GatewayMeters.ModelResolve.Add(1, new KeyValuePair<string, object?>("result", result));

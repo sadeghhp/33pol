@@ -135,6 +135,28 @@ public static class GatewayOptionsValidation
             errors.Add($"{nameof(GatewayOptions.Resilience)}.{nameof(GatewayResilienceOptions.CircuitBreakerHalfOpenProbeTimeoutSeconds)} must be at least 1 second.");
         }
 
+        if (options.Tracing.IsEnabled &&
+            (!Uri.TryCreate(options.Tracing.OtlpEndpoint, UriKind.Absolute, out var otlpEndpoint) ||
+             (otlpEndpoint.Scheme != Uri.UriSchemeHttp && otlpEndpoint.Scheme != Uri.UriSchemeHttps)))
+        {
+            errors.Add($"{nameof(GatewayOptions.Tracing)}.{nameof(GatewayTracingOptions.OtlpEndpoint)} must be an absolute http or https URL.");
+        }
+
+        if (options.Tracing.OtlpProtocol is not (GatewayTracingOptions.Grpc or GatewayTracingOptions.HttpProtobuf))
+        {
+            errors.Add($"{nameof(GatewayOptions.Tracing)}.{nameof(GatewayTracingOptions.OtlpProtocol)} must be '{GatewayTracingOptions.Grpc}' or '{GatewayTracingOptions.HttpProtobuf}'.");
+        }
+
+        if (!(options.Tracing.SampleRatio >= 0d) || options.Tracing.SampleRatio > 1d)
+        {
+            errors.Add($"{nameof(GatewayOptions.Tracing)}.{nameof(GatewayTracingOptions.SampleRatio)} must be between 0 and 1.");
+        }
+
+        if (options.Resilience.CircuitBreakerMinFailingCallers < 1)
+        {
+            errors.Add($"{nameof(GatewayOptions.Resilience)}.{nameof(GatewayResilienceOptions.CircuitBreakerMinFailingCallers)} must be at least 1.");
+        }
+
         if (options.Resilience.CircuitBreakerSamplingWindowSeconds < 1)
         {
             errors.Add($"{nameof(GatewayOptions.Resilience)}.{nameof(GatewayResilienceOptions.CircuitBreakerSamplingWindowSeconds)} must be at least 1 second.");

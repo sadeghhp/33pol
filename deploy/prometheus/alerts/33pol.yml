@@ -77,7 +77,12 @@ groups:
           severity: warning
         annotations:
           summary: Circuit breaker open for one or more models
-          description: Model {{ $labels.model }} circuit is open; see docs/runbooks/high-error-rate.md
+          # The breaker opens for every caller of the model. The list says whose requests failed,
+          # so a failure that follows one caller can be told from a backend that fails everyone.
+          description: >-
+            Model {{ $labels.model }} circuit is open; see docs/runbooks/high-error-rate.md#circuit-breaker-open
+            Backend failures by caller over the last 10 minutes:
+            {{ range $i, $caller := query (printf `sort_desc(sum by (tenant, key) (increase(gateway_inference_errors_total{model=%q,code=~"upstream_(5xx|timeout|first_byte_timeout|body_error|error)"}[10m])) / on() group_left() sum(increase(gateway_inference_errors_total{model=%q,code=~"upstream_(5xx|timeout|first_byte_timeout|body_error|error)"}[10m])) > 0)` $labels.model $labels.model) }}{{ if $i }}; {{ end }}{{ $caller.Labels.tenant }}/{{ $caller.Labels.key }} {{ $caller.Value | humanizePercentage }}{{ end }}
       # --- Rate limiting ---------------------------------------------------------------
       # Until these existed the subsystem had no alerting at all: a partition-table flood
       # degraded enforcement with nothing but a single log line to show for it, and a
@@ -177,6 +182,93 @@ groups:
             {{ $value | humanizePercentage }} of the rate-limit decisions for tenant
             {{ $labels.tenant }} over the last 5 minutes were refusals.
             See docs/runbooks/rate-limit-admin.md#tenant-throttled
+      # One key that keeps sending while almost everything it sends is refused: a client retrying
+      # without backing off. Judged per key and sent to the key's tenant, like the rule above.
+      # "Keeps sending" is the attempt rate not having fallen against five minutes earlier; a key
+      # with no decisions then is compared with zero.
+      - alert: GatewayRetryStorm
+        expr: |
+          sum by (tenant, key) (rate(gateway_rate_limit_decisions_total{outcome="refused"}[5m]))
+            / sum by (tenant, key) (rate(gateway_rate_limit_decisions_total[5m]))
+            > 0.80
+          and
+            sum by (tenant, key) (increase(gateway_rate_limit_decisions_total[5m])) >= 20
+          and
+            sum by (tenant, key) (rate(gateway_rate_limit_decisions_total[5m]))
+              >= (
+                sum by (tenant, key) (rate(gateway_rate_limit_decisions_total[5m] offset 5m))
+                or sum by (tenant, key) (rate(gateway_rate_limit_decisions_total[5m])) * 0
+              )
+        for: 5m
+        labels:
+          severity: warning
+          team: '{{ $labels.tenant }}'
+        annotations:
+          summary: Key {{ $labels.key }} of tenant {{ $labels.tenant }} keeps retrying into its limit
+          description: >-
+            {{ $value | humanizePercentage }} of the rate-limit decisions for key {{ $labels.key }}
+            over the last 5 minutes were refusals, and it has not slowed down. The client is
+            retrying without honouring Retry-After.
+            See docs/runbooks/rate-limit-admin.md#retry-storm
+      # One key sends more than half of a model's requests while a tenant other than its own is
+      # being refused. The two halves are joined loosely on purpose: tenant, key and global limits
+      # are decided before the body is parsed, so a refusal seldom names the model it was for.
+      # The first branch covers a noisy key whose own tenant is refused too (two refused tenants
+      # means one of them is somebody else); the second covers a noisy key whose tenant is not.
+      - alert: GatewayNoisyNeighbour
+        expr: |
+          (
+            (
+              sum by (model, tenant, key) (rate(gateway_inference_requests_total[5m]))
+                / on(model) group_left()
+                  sum by (model) (rate(gateway_inference_requests_total[5m]))
+              > 0.50
+            )
+            and on(model)
+              sum by (model) (increase(gateway_inference_requests_total[5m])) >= 50
+          )
+          and on()
+            (count(sum by (tenant) (rate(gateway_rate_limit_decisions_total{outcome="refused"}[5m])) > 0) >= 2)
+          or
+          (
+            (
+              sum by (model, tenant, key) (rate(gateway_inference_requests_total[5m]))
+                / on(model) group_left()
+                  sum by (model) (rate(gateway_inference_requests_total[5m]))
+              > 0.50
+            )
+            and on(model)
+              sum by (model) (increase(gateway_inference_requests_total[5m])) >= 50
+            unless on(tenant)
+              (sum by (tenant) (rate(gateway_rate_limit_decisions_total{outcome="refused"}[5m])) > 0)
+          )
+          and on()
+            (count(sum by (tenant) (rate(gateway_rate_limit_decisions_total{outcome="refused"}[5m])) > 0) >= 1)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Key {{ $labels.key }} dominates {{ $labels.model }} while another tenant is refused
+          description: >-
+            Key {{ $labels.key }} of tenant {{ $labels.tenant }} sent
+            {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
+            5 minutes, and at least one other tenant is being rate limited.
+            See docs/runbooks/rate-limit-admin.md#noisy-neighbour
+      # A model rule's bucket is shared by every caller of the model, so this is the model
+      # approaching the ceiling set for it, before anybody is refused. `team: capacity` lets an
+      # Alertmanager route send it to whoever owns the backends.
+      - alert: GatewayModelNearCeiling
+        expr: max by (limit_id) (gateway_rate_limit_utilization_ratio{limit_id=~"model:.+"}) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+          team: capacity
+        annotations:
+          summary: '{{ $labels.limit_id }} is above 85% of its rate limit'
+          description: >-
+            Requests admitted under {{ $labels.limit_id }} have averaged
+            {{ $value | humanizePercentage }} of its configured rate for 15 minutes. Past 100%
+            every caller of the model is refused. See docs/runbooks/rate-limit-admin.md#model-near-ceiling
       - alert: GatewayCredentialGuessing
         expr: sum(rate(gateway_rate_limit_rejections_total{reason="auth_failure"}[5m])) > 1
         for: 10m
@@ -225,3 +317,117 @@ groups:
           description: >-
             {{ $value }} model(s) record usage at zero cost. Set prices under Routing → Models.
             See docs/finops.md#model-pricing-rate-cards
+      # --- Service levels --------------------------------------------------------------
+      # Availability per model: 99.9% of admitted requests over 30 days do not end in a gateway or
+      # upstream failure. The codes are the failures that are not the caller's doing; a 4xx the
+      # backend returned, a budget refusal and a client that hung up are left out. Requests a rate
+      # limit refused never reach these series, so they are not in the ratio either.
+      #
+      # Two burn rates, each held over a long and a short window: the long one makes it
+      # significant, the short one makes it stop firing once the failures stop. 14.4 times the
+      # budget spends 2% of a month's allowance in an hour; 6 times spends 5% in six hours.
+      - alert: GatewayModelAvailabilityFastBurn
+        expr: |
+          (
+            sum by (model) (rate(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[1h]))
+              / sum by (model) (rate(gateway_inference_requests_total[1h]))
+            > (14.4 * 0.001)
+          )
+          and
+          (
+            sum by (model) (rate(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[5m]))
+              / sum by (model) (rate(gateway_inference_requests_total[5m]))
+            > (14.4 * 0.001)
+          )
+          and
+            sum by (model) (increase(gateway_inference_requests_total[1h])) >= 50
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.model }} is failing fast enough to spend its availability budget in two days'
+          description: >-
+            {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
+            hour ended in a gateway or upstream failure, against an objective of 0.1%.
+            See docs/runbooks/high-error-rate.md
+      - alert: GatewayModelAvailabilitySlowBurn
+        expr: |
+          (
+            sum by (model) (rate(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[6h]))
+              / sum by (model) (rate(gateway_inference_requests_total[6h]))
+            > (6 * 0.001)
+          )
+          and
+          (
+            sum by (model) (rate(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[30m]))
+              / sum by (model) (rate(gateway_inference_requests_total[30m]))
+            > (6 * 0.001)
+          )
+          and
+            sum by (model) (increase(gateway_inference_requests_total[6h])) >= 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.model }} is spending its availability budget six times too fast'
+          description: >-
+            {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
+            6 hours ended in a gateway or upstream failure, against an objective of 0.1%. Not an
+            outage; open a ticket. See docs/runbooks/high-error-rate.md
+      # Time to first token against the model's own last week, since no fixed target fits both a
+      # small embedding model and a large reasoning one. The baseline is the recording rule in the
+      # group below. The histogram's buckets are coarse, so the floor of 20 streams keeps a quiet
+      # model's p95 from being one slow request.
+      - alert: GatewayTimeToFirstTokenHigh
+        expr: |
+          histogram_quantile(0.95, sum by (model, le) (rate(gateway_time_to_first_token_seconds_bucket[15m])))
+            > 1.2 * gateway:time_to_first_token_seconds:p95_7d
+          and
+            sum by (model) (increase(gateway_time_to_first_token_seconds_count[15m])) >= 20
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Time to first token for {{ $labels.model }} is 20% above its weekly baseline'
+          description: >-
+            The p95 time to first token for {{ $labels.model }} has been {{ $value | humanizeDuration }}
+            for 15 minutes, more than 20% above its p95 over the last 7 days.
+            See docs/runbooks/high-error-rate.md#slow-not-failing
+      # --- Process and configuration ---------------------------------------------------
+      # Both are information, not faults: they are what to look for first when something else
+      # fires. A restart ends every open stream and resets the adaptive factors, escalated
+      # Retry-After values and the in-memory usage history. Token buckets are restored from the
+      # last snapshot (RateLimiting:BucketSnapshotIntervalSeconds) when a database is configured.
+      - alert: GatewayRestarted
+        expr: changes(gateway_process_start_time_seconds[15m]) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: The gateway process restarted
+          description: >-
+            The gateway started again within the last 15 minutes. Open streams ended, and the
+            adaptive factors and the usage history in the console start from empty.
+            See docs/runbooks/rate-limit-admin.md#after-a-restart
+      # Left out for a restart: a fresh process reports version 0 until its first load.
+      - alert: GatewayConfigChanged
+        expr: |
+          changes(gateway_config_version[10m]) > 0
+          unless on(job, instance)
+            changes(gateway_process_start_time_seconds[15m]) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: The gateway's configuration changed
+          description: >-
+            The stored configuration (rate limits, quotas, CORS or routes) is now version
+            {{ with query (printf "max(gateway_config_version{instance=%q})" $labels.instance) }}{{ . | first | value }}{{ end }}.
+            The admin audit log names who changed what.
+
+  # Evaluated every 5 minutes: a week of buckets per model is too much to read on every tick, and a
+  # baseline does not need to be fresher than that.
+  - name: 33pol-baselines
+    interval: 5m
+    rules:
+      - record: gateway:time_to_first_token_seconds:p95_7d
+        expr: |
+          histogram_quantile(0.95, sum by (model, le) (rate(gateway_time_to_first_token_seconds_bucket[7d])))

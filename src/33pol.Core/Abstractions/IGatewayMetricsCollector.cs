@@ -81,6 +81,23 @@ public interface IGatewayMetricsCollector
 
     void RecordForwardAttempt(string modelId, string outcome);
 
+    /// <summary>As above, for a forward the upstream answered: carries the status it answered with.</summary>
+    void RecordForwardAttempt(string modelId, string outcome, int upstreamStatus) =>
+        RecordForwardAttempt(modelId, outcome);
+
+    /// <summary>
+    /// Time the upstream held one request, from the moment forwarding began until the response was
+    /// finished or given up on. Total request time minus this is what the gateway added.
+    /// </summary>
+    void RecordUpstreamDuration(string modelId, double seconds)
+    {
+    }
+
+    /// <summary>How long a request waited in the bulkhead queue, whether or not it got a slot.</summary>
+    void RecordBulkheadQueueWait(string modelId, double seconds)
+    {
+    }
+
     void RecordModelResolve(string result);
 
     void RecordCircuitBreakerTransition(string modelId, string toState);

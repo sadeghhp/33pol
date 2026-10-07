@@ -33,3 +33,10 @@ scrape_configs:
     file_sd_configs:
       - files: ["/etc/prometheus/targets/vllm*.yml"]
         refresh_interval: 1m
+
+  # The synthetic probe: the compose `probe` profile, or a copy on another host. Listed in
+  # config/prometheus-targets/probe*.yml (see the .example there); no file means no targets.
+  - job_name: probe
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/probe*.yml"]
+        refresh_interval: 1m

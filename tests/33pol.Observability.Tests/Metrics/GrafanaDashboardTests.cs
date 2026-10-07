@@ -19,6 +19,8 @@ public sealed class GrafanaDashboardTests
         "33pol-models.json",
         "33pol-platform.json",
         "33pol-finops.json",
+        "33pol-tenants.json",
+        "33pol-capacity.json",
     ];
 
     private static readonly HashSet<string> AllowedMetrics =
@@ -63,6 +65,15 @@ public sealed class GrafanaDashboardTests
         "gateway_rate_limit_partitions",
         "gateway_rate_limit_forced_evictions_total",
         "gateway_rate_limit_backed_off_partitions",
+        "gateway_rate_limit_decisions_total",
+        "gateway_rate_limit_utilization_ratio",
+        "gateway_key_open_streams",
+        "gateway_key_open_streams_peak",
+        "gateway_upstream_duration_seconds",
+        "gateway_bulkhead_queue_wait_seconds",
+        "gateway_process_start_time_seconds",
+        "gateway_build_info",
+        "gateway_config_version",
         "dotnet_process_memory_working_set_bytes",
         "dotnet_gc_heap_total_allocated_bytes_total",
         "dotnet_gc_last_collection_heap_size_bytes",
@@ -119,7 +130,11 @@ public sealed class GrafanaDashboardTests
         }
 
         titles.Keys.Should().BeEquivalentTo(
-            ["33pol-gateway", "33pol-gateway-traffic", "33pol-models", "33pol-platform", "33pol-finops"]);
+            ["33pol-gateway", "33pol-gateway-traffic", "33pol-models", "33pol-platform", "33pol-finops", "33pol-tenants", "33pol-capacity"]);
+        titles["33pol-tenants"].Should().Contain(
+            ["Requests / s by tenant", "Requests / s by key", "Error ratio by tenant", "Share of each model by key", "Open streams by key", "Tokens / s by tenant", "Refusal ratio by tenant", "Refusals / s by limit", "Refusal ratio by key", "Request duration p95 by tenant"]);
+        titles["33pol-capacity"].Should().Contain(
+            ["Uptime", "Release", "Configuration version", "Model limit utilization", "Adaptive factor", "In flight and queued", "Queue wait p95", "Upstream duration p95", "Gateway overhead (mean)", "Answers by upstream status"]);
         titles["33pol-models"].Should().Contain(
             ["Model scoreboard", "Backend health", "Circuit breaker", "Request duration", "Time to first token", "Bulkhead in-flight and queue"]);
         titles["33pol-platform"].Should().Contain(

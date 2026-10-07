@@ -32,6 +32,14 @@ public static class ProxyServiceCollectionExtensions
         app.UseMiddleware<GatewayExceptionHandlingMiddleware>();
 
     /// <summary>
+    /// Writes one line per inference request. Must be registered after the request id and before
+    /// <c>UseGatewayExceptionHandling</c>, so the line carries the id and the status the handler
+    /// settled on.
+    /// </summary>
+    public static IApplicationBuilder UseInferenceAccessLog(this IApplicationBuilder app) =>
+        app.UseMiddleware<InferenceAccessLogMiddleware>();
+
+    /// <summary>
     /// Refuses over-budget anonymous inference before the body is read. Must be registered
     /// immediately before <c>UsePublicModelDetection</c>, which is the first thing to buffer and
     /// parse it.

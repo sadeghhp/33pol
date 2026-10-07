@@ -246,6 +246,21 @@ describe('normalizeUsageReport', () => {
     expect(report?.totals.requests).toBe(10);
     expect(report?.limits[0].limitId).toBe('model:gpt-4');
   });
+
+  it('carriesThePeakMinuteOfEachSubjectRow', () => {
+    const report = normalizeUsageReport({
+      WindowMinutes: 60,
+      ByApiKey: [
+        { Key: 'k1', Requests: 600, RequestsPerMinute: 10, PeakRequestsInOneMinute: 175, PeakMinuteUtc: '2026-09-29T08:14:00+00:00' },
+      ],
+      byTenant: [{ key: 't1', requests: 5, requestsPerMinute: 0.08 }],
+    });
+    expect(report?.byApiKey[0].peakRequestsInOneMinute).toBe(175);
+    expect(report?.byApiKey[0].peakMinuteUtc).toBe('2026-09-29T08:14:00+00:00');
+    // An older gateway does not send the field: the row reads as having no peak, not as NaN.
+    expect(report?.byTenant[0].peakRequestsInOneMinute).toBe(0);
+    expect(report?.byTenant[0].peakMinuteUtc).toBeNull();
+  });
 });
 
 describe('usageTake', () => {
