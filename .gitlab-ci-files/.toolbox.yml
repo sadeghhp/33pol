@@ -1,0 +1,40 @@
+# The one hidden job every containerised job extends.
+#
+# The group runner is a SHELL executor, so a job gets its toolchain by running a
+# container itself. 33pol needs more than one stock image can give: the admin e2e
+# suite alone wants Node, the .NET 10 SDK and a Chromium that matches the locked
+# Playwright version, all in one filesystem, because Playwright starts the gateway
+# it tests. So the jobs share one image, toolbox.Dockerfile, built on the runner
+# from mirrored upstream images and reused from the layer cache afterwards.
+#
+# A job names a script under .gitlab-ci-files/scripts/ and nothing else:
+#
+#     variables:
+#       TOOLBOX_SCRIPT: build-test.sh
+#
+# The script is a FILE on purpose. A `bash -c '...'` payload in YAML ends at the
+# first apostrophe and silently runs the rest on the runner host, and shell kept
+# in a `variables:` value is rewritten by the runner before bash sees it. A file
+# has neither problem, is covered by shellcheck in install_scripts, and runs the
+# same way on a dev box:
+#
+#     bash .gitlab-ci-files/scripts/toolbox-run.sh build-test.sh
+#
+# THE WORKSPACE IS MOUNTED READ-ONLY. The container runs as root; building in the
+# bind mount would leave root-owned bin/, obj/ and node_modules/ that the runner
+# user cannot remove, breaking the next checkout on that host. toolbox-entry.sh
+# copies the tree to /work instead, and a job hands back files only by writing
+# them to $CI_OUT, which is ci-out/ here.
+#
+# A variable reaches the script only if toolbox-run.sh forwards it by name. A new
+# CI variable that a script reads has to be added to that list.
+.toolbox:
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    - bash .gitlab-ci-files/scripts/toolbox-run.sh "${TOOLBOX_SCRIPT}"
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - ci-out/

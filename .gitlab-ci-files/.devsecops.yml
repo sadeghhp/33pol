@@ -1,0 +1,10 @@
+include:
+  - project: sre-templates/devsecops
+    ref: master
+    file: devsecops.gitlab-ci.yml
+
+variables:
+  LANGUAGE: "dotnet"
+  DEVSECOPS_BRANCH: main
+  DEVSECOPS_RUNNER_TAG: "afranet-docker-tradingsystem"
+  CS_IMAGE: "docker.mofid.dev/trading-system/33pol/stage:latest"

@@ -1,0 +1,73 @@
+# The gate in front of the image build.
+#
+# build_stage and build_prod `needs:` frontend, build_test and prometheus_rules
+# (build_stage also install_scripts), so a failure in any of them blocks the image.
+# dependency_audit is deliberately not in that list; see its header.
+
+
+# Admin console: typecheck, unit tests, production build, bundle and help gates,
+# then the Playwright suite against a gateway it starts itself, and `npm audit`.
+frontend:
+  extends: .toolbox
+  stage: test
+  variables:
+    TOOLBOX_SCRIPT: frontend.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# The solution: Release build, the whole test suite with coverage, the per-assembly
+# coverage thresholds, and the operator script tests. Waits for frontend because it
+# is the longest job in the pipeline and a broken console fails in a fraction of
+# that time.
+build_test:
+  extends: .toolbox
+  stage: test
+  needs: ["frontend"]
+  variables:
+    TOOLBOX_SCRIPT: build-test.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# promtool and amtool, from the same image versions the compose stack runs. No
+# toolbox: these mount two config directories read-only and write nothing.
+prometheus_rules:
+  stage: test
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    - bash .gitlab-ci-files/scripts/prometheus-rules.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# shellcheck over the installer, host-health, perf and CI scripts, then the bats
+# suites for the installer and host-health libraries.
+install_scripts:
+  extends: .toolbox
+  stage: test
+  variables:
+    TOOLBOX_SCRIPT: install-scripts.sh
+  rules:
+    - !reference [.rules_quality_no_tag, rules]
+
+
+# `dotnet list package --vulnerable`, which needs a feed that publishes NuGet
+# vulnerability data. The internal Artifactory mirror does not: against it the
+# command prints "no vulnerable packages" for any input. So this job asks
+# nuget.org, and when nuget.org cannot be reached it exits 75 and shows as an
+# orange warning. It never reports green for a check it did not run.
+#
+# Not in any `needs:` -- the scheduled DevSecOps pipeline scans the same
+# dependencies against the internal advisory database either way. A real finding
+# here still fails the job red.
+dependency_audit:
+  extends: .toolbox
+  stage: test
+  variables:
+    TOOLBOX_SCRIPT: dependency-audit.sh
+  allow_failure:
+    exit_codes: 75
+  rules:
+    - !reference [.rules_quality_no_tag, rules]
