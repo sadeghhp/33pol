@@ -5,9 +5,19 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Configuration;
+using Pol33.Core.Models;
 using Pol33.Core.Security;
 
 namespace Pol33.Registry.Services;
+
+/// <summary>Result of checking the stored credentials against the models that use them.</summary>
+/// <param name="Total">Stored credentials a model points at.</param>
+/// <param name="Undecryptable">Model ids among those whose credential does not decrypt.</param>
+/// <param name="Unreferenced">Stored ids no model points at; left out of the other two.</param>
+public sealed record UpstreamSecretVerification(
+    int Total,
+    IReadOnlyList<string> Undecryptable,
+    IReadOnlyList<string> Unreferenced);
 
 public sealed class FileUpstreamSecretStore : IUpstreamSecretStore
 {
@@ -170,6 +180,60 @@ public sealed class FileUpstreamSecretStore : IUpstreamSecretStore
             var undecryptable = _cache.Count(entry =>
                 !UpstreamSecretFileCipher.TryDecrypt(entry.Value, _key, out _));
             return (_cache.Count, undecryptable);
+        }
+    }
+
+    /// <summary>
+    /// As <see cref="VerifyStoredSecrets()"/>, but judges only the credentials a model in
+    /// <paramref name="models"/> still points at, and names the ones that fail.
+    /// </summary>
+    /// <remarks>
+    /// An entry no model references is never read on the request path, so it cannot fail a request
+    /// whatever key it was sealed with. Counting it kept <c>/health/live</c> Degraded and a critical
+    /// item on the Overview for a gateway whose models use no upstream credential at all, with no
+    /// admin action that could clear it.
+    /// </remarks>
+    public UpstreamSecretVerification VerifyStoredSecrets(IEnumerable<ModelConfig> models)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var model in models)
+        {
+            if (UpstreamSecretRefs.TryParseModelId(model.UpstreamAuth?.SecretRef, out var modelId))
+            {
+                referenced.Add(modelId);
+            }
+        }
+
+        if (_key is null)
+        {
+            return new UpstreamSecretVerification(0, [], []);
+        }
+
+        lock (_lock)
+        {
+            var total = 0;
+            var undecryptable = new List<string>();
+            var unreferenced = new List<string>();
+            foreach (var (id, cipher) in _cache)
+            {
+                if (!referenced.Contains(id))
+                {
+                    unreferenced.Add(id);
+                    continue;
+                }
+
+                total++;
+                if (!UpstreamSecretFileCipher.TryDecrypt(cipher, _key, out _))
+                {
+                    undecryptable.Add(id);
+                }
+            }
+
+            undecryptable.Sort(StringComparer.OrdinalIgnoreCase);
+            unreferenced.Sort(StringComparer.OrdinalIgnoreCase);
+            return new UpstreamSecretVerification(total, undecryptable, unreferenced);
         }
     }
 

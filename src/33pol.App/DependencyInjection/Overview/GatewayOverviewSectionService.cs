@@ -487,8 +487,15 @@ internal sealed partial class GatewayOverviewSectionService(
         {
             try
             {
-                var (total, undecryptable) = secretStore.VerifyStoredSecrets();
-                secrets = new SecretsVerificationStatus { HasRun = true, Total = total, Undecryptable = undecryptable, CheckedAtUtc = now };
+                var verification = secretStore.VerifyStoredSecrets(registry.GetAllModels());
+                secrets = new SecretsVerificationStatus
+                {
+                    HasRun = true,
+                    Total = verification.Total,
+                    Undecryptable = verification.Undecryptable.Count,
+                    UndecryptableModels = verification.Undecryptable,
+                    CheckedAtUtc = now,
+                };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

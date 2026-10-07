@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Fixed — "upstream credential cannot be decrypted" for a credential no model uses
+
+- **`/health/live` and the Overview no longer report a stored upstream credential that no model
+  points at.** Such an entry is never read, so it cannot fail a request, and no admin action could
+  clear the alert. Startup logs the ignored entries by model id as a warning.
+- The alert, the health description and the startup log now name the affected models.
+
 ### Admin API — create tenants and move keys between them
 
 - **`/admin/api/tenants`** (Operator key) lists, creates and edits tenants. Until now the only

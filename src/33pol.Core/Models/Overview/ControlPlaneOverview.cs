@@ -56,6 +56,8 @@ public sealed record SecretsVerificationStatus
 
     public int Undecryptable { get; init; }
 
+    public IReadOnlyList<string> UndecryptableModels { get; init; } = [];
+
     public DateTimeOffset? CheckedAtUtc { get; init; }
 }
 

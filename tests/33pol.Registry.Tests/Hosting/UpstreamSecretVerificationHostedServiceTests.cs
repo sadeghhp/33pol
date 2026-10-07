@@ -3,7 +3,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
+using Pol33.Core.Abstractions;
 using Pol33.Core.Configuration;
+using Pol33.Core.Models;
 using Pol33.Registry.Hosting;
 using Pol33.Registry.Services;
 
@@ -23,6 +26,7 @@ public sealed class UpstreamSecretVerificationHostedServiceTests
             var reader = CreateStore(path, pepper: "rotated-pepper");
             var service = new UpstreamSecretVerificationHostedService(
                 reader,
+                RegistryWith("model-a"),
                 NullLogger<UpstreamSecretVerificationHostedService>.Instance);
 
             var act = async () => await service.StartAsync(CancellationToken.None);
@@ -46,6 +50,7 @@ public sealed class UpstreamSecretVerificationHostedServiceTests
             await store.PutAsync("model-a", "sk-secret");
             var service = new UpstreamSecretVerificationHostedService(
                 store,
+                RegistryWith("model-a"),
                 NullLogger<UpstreamSecretVerificationHostedService>.Instance);
 
             await service.StartAsync(CancellationToken.None);
@@ -55,6 +60,21 @@ public sealed class UpstreamSecretVerificationHostedServiceTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    private static IModelRegistry RegistryWith(params string[] modelIds)
+    {
+        var registry = Substitute.For<IModelRegistry>();
+        registry.IsLoaded.Returns(true);
+        registry.GetAllModels().Returns(modelIds
+            .Select(id => new ModelConfig
+            {
+                Id = id,
+                Url = "http://upstream.test",
+                UpstreamAuth = new UpstreamAuthConfig { Type = "bearer", SecretRef = UpstreamSecretRefs.ForModel(id) },
+            })
+            .ToList());
+        return registry;
     }
 
     private static FileUpstreamSecretStore CreateStore(string secretsPath, string pepper = "test-pepper")

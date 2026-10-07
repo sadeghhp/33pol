@@ -265,7 +265,7 @@ The admin Overview evaluates the same conditions in-process and lists them under
 | — | `budget_near_limit` / `budget_exceeded` / `budget_hard_stop` | warning / warning / critical | budget warning ratio, exhausted, exhausted with hard stop |
 | — | `quota_near_limit` / `quota_exceeded` | info / warning | monthly token quota at the soft ratio / exhausted |
 | — | `unpriced_models` | info | registered models with no rate card |
-| — | `secrets_undecryptable` | critical | stored upstream credentials that no longer decrypt |
+| — | `secrets_undecryptable` | critical | stored upstream credentials that no longer decrypt and that a registered model points at |
 | — | `backup_stale` / `backup_failed` | info / warning | no verified backup in 7 d / last attempt failed |
 | — | `key_expiring` / `key_idle` | info | keys expiring within 7 d / unused for 30 d |
 | `GatewayRateLimitRefusing` | `rate_limit_refusing` | warning | ≥ 10 % of rate-limit decisions refused over 5 m, ≥ 20 decisions, for 5 m |

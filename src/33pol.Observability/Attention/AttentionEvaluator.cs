@@ -473,7 +473,10 @@ public sealed class AttentionEvaluator(IOptions<GatewayOptions>? options = null)
                 Severity = AttentionItem.SeverityCritical,
                 Code = "secrets_undecryptable",
                 Title = $"{c.Secrets.Undecryptable} upstream credential{(c.Secrets.Undecryptable == 1 ? string.Empty : "s")} cannot be decrypted",
-                Detail = "Gateway:Security:KeyPepper differs from the one the secrets were written with; those models will fail upstream auth.",
+                Detail = "Gateway:Security:KeyPepper differs from the one the secrets were written with; those models will fail upstream auth."
+                    + (c.Secrets.UndecryptableModels.Count > 0
+                        ? $" Re-enter the upstream API key for: {string.Join(", ", c.Secrets.UndecryptableModels)}."
+                        : string.Empty),
                 Link = Link("settings", ("sub", "runtime")),
             }, TimeSpan.Zero);
         }

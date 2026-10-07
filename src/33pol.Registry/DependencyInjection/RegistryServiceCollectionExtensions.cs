@@ -29,10 +29,11 @@ public static class RegistryServiceCollectionExtensions
         services.AddSingleton<IModelRegistryWriter>(sp => sp.GetRequiredService<ModelRegistryWriter>());
         services.AddSingleton<BackendHealthStore>();
         services.AddSingleton<IBackendHealthStore>(sp => sp.GetRequiredService<BackendHealthStore>());
-        services.AddHostedService<UpstreamSecretVerificationHostedService>();
         services.AddHostedService<HealthCheckService>();
         services.AddSingleton<ModelRegistryLoader>();
         services.AddHostedService<ModelRegistryLoaderHostedService>();
+        // After the loader: verification judges only the credentials a loaded model points at.
+        services.AddHostedService<UpstreamSecretVerificationHostedService>();
         services.AddHostedService<ModelRegistryRouteReconcileService>();
         services.AddSingleton<IConfigReload, ModelRegistryConfigReload>();
         return services;

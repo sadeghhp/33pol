@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Pol33.Core.Abstractions;
 using Pol33.Registry.Services;
 
 namespace Pol33.Registry.Hosting;
@@ -17,25 +18,55 @@ namespace Pol33.Registry.Hosting;
 /// </remarks>
 public sealed class UpstreamSecretVerificationHostedService(
     FileUpstreamSecretStore secretStore,
+    IModelRegistry registry,
     ILogger<UpstreamSecretVerificationHostedService> logger) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        var (total, undecryptable) = secretStore.VerifyStoredSecrets();
+        // Runs after the registry loader. If that load failed there is no telling which entries are
+        // in use, so every stored credential is judged rather than none.
+        if (!registry.IsLoaded)
+        {
+            var (stored, failed) = secretStore.VerifyStoredSecrets();
+            if (failed > 0)
+            {
+                logger.LogError(
+                    "{Undecryptable} of {Total} stored upstream credential(s) cannot be decrypted with the "
+                    + "configured Gateway:Security:KeyPepper. Models relying on them will fail every request "
+                    + "with 'Upstream auth token not configured'. This is the expected result of rotating the "
+                    + "pepper: re-enter the affected models' upstream API keys in the admin UI.",
+                    failed,
+                    stored);
+            }
 
-        if (undecryptable > 0)
+            return Task.CompletedTask;
+        }
+
+        var verification = secretStore.VerifyStoredSecrets(registry.GetAllModels());
+
+        if (verification.Undecryptable.Count > 0)
         {
             logger.LogError(
                 "{Undecryptable} of {Total} stored upstream credential(s) cannot be decrypted with the "
-                + "configured Gateway:Security:KeyPepper. Models relying on them will fail every request "
+                + "configured Gateway:Security:KeyPepper: {ModelIds}. These models will fail every request "
                 + "with 'Upstream auth token not configured'. This is the expected result of rotating the "
                 + "pepper: re-enter the affected models' upstream API keys in the admin UI.",
-                undecryptable,
-                total);
+                verification.Undecryptable.Count,
+                verification.Total,
+                string.Join(", ", verification.Undecryptable));
         }
-        else if (total > 0)
+        else if (verification.Total > 0)
         {
-            logger.LogInformation("Verified {Total} stored upstream credential(s).", total);
+            logger.LogInformation("Verified {Total} stored upstream credential(s).", verification.Total);
+        }
+
+        if (verification.Unreferenced.Count > 0)
+        {
+            logger.LogWarning(
+                "{Unreferenced} stored upstream credential(s) belong to no registered model and are ignored: "
+                + "{ModelIds}. They are left in the secrets file.",
+                verification.Unreferenced.Count,
+                string.Join(", ", verification.Unreferenced));
         }
 
         return Task.CompletedTask;

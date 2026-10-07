@@ -185,7 +185,7 @@ public sealed class AttentionEvaluatorTests
             Now = Now,
             ControlPlane = new ControlPlaneOverview
             {
-                Secrets = new SecretsVerificationStatus { HasRun = true, Total = 3, Undecryptable = 1 },
+                Secrets = new SecretsVerificationStatus { HasRun = true, Total = 3, Undecryptable = 1, UndecryptableModels = ["gpt-4o"] },
                 Database = new DatabaseStatus { Configured = true },
                 LastBackup = new BackupStatus { AttemptedAtUtc = Now.AddDays(-10), Succeeded = true },
             },
@@ -198,6 +198,7 @@ public sealed class AttentionEvaluatorTests
 
         items.Select(i => i.Code).Should().Equal("secrets_undecryptable", "backup_stale", "key_expiring", "key_idle");
         items[0].Severity.Should().Be(AttentionItem.SeverityCritical);
+        items[0].Detail.Should().Contain("gpt-4o");
         items[1].Title.Should().Contain("10 days old");
     }
 

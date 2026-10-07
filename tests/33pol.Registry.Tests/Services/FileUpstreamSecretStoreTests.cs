@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Configuration;
+using Pol33.Core.Models;
 using Pol33.Registry.Services;
 
 namespace Pol33.Registry.Tests.Services;
@@ -82,6 +83,43 @@ public sealed class FileUpstreamSecretStoreTests
             var (total, undecryptable) = rotated.VerifyStoredSecrets();
             total.Should().Be(1);
             undecryptable.Should().Be(1);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task VerifyStoredSecrets_ForModels_JudgesOnlyCredentialsAModelPointsAt()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"33pol-secrets-{Guid.NewGuid():N}.enc");
+        try
+        {
+            var original = CreateStore(path, pepper: "original");
+            await original.PutAsync("model-a", "sk-a");
+            await original.PutAsync("removed-model", "sk-old");
+            var rotated = CreateStore(path, pepper: "rotated");
+            await rotated.PutAsync("model-b", "sk-b");
+
+            ModelConfig WithSecret(string id) => new()
+            {
+                Id = id,
+                Url = "http://upstream.test",
+                UpstreamAuth = new UpstreamAuthConfig { Type = "bearer", SecretRef = UpstreamSecretRefs.ForModel(id) },
+            };
+            var models = new[]
+            {
+                WithSecret("MODEL-A"),
+                WithSecret("model-b"),
+                new ModelConfig { Id = "no-auth", Url = "http://upstream.test" },
+            };
+
+            var result = rotated.VerifyStoredSecrets(models);
+
+            result.Total.Should().Be(2);
+            result.Undecryptable.Should().Equal("model-a");
+            result.Unreferenced.Should().Equal("removed-model");
         }
         finally
         {

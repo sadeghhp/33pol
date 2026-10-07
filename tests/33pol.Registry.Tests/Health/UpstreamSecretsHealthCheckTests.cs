@@ -27,11 +27,11 @@ public sealed class UpstreamSecretsHealthCheckTests
             // Pepper rotated: the stored credential no longer decrypts.
             var store = CreateStore(path, pepper: "rotated-pepper");
             var recorder = Substitute.For<IGatewayErrorRecorder>();
-            var check = new UpstreamSecretsHealthCheck(store, recorder);
+            var check = new UpstreamSecretsHealthCheck(store, RegistryWith("model-a"), recorder);
 
             var degraded = await check.CheckHealthAsync(new HealthCheckContext());
             degraded.Status.Should().Be(HealthStatus.Degraded);
-            degraded.Description.Should().Contain("1 of 1").And.Contain("KeyPepper");
+            degraded.Description.Should().Contain("1 of 1").And.Contain("KeyPepper").And.Contain("model-a");
 
             // Recorded once for the Errors tab, not once per probe.
             await check.CheckHealthAsync(new HealthCheckContext());
@@ -56,8 +56,47 @@ public sealed class UpstreamSecretsHealthCheckTests
     public async Task CheckHealth_WithNoStoredSecrets_IsHealthy()
     {
         var path = Path.Combine(Path.GetTempPath(), $"33pol-secrets-{Guid.NewGuid():N}.enc");
-        var result = await new UpstreamSecretsHealthCheck(CreateStore(path)).CheckHealthAsync(new HealthCheckContext());
+        var result = await new UpstreamSecretsHealthCheck(CreateStore(path), RegistryWith()).CheckHealthAsync(new HealthCheckContext());
         result.Status.Should().Be(HealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task CheckHealth_WithUndecryptableSecretNoModelPointsAt_IsHealthy()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"33pol-secrets-{Guid.NewGuid():N}.enc");
+        try
+        {
+            await CreateStore(path, pepper: "original-pepper").PutAsync("removed-model", "sk-secret");
+
+            // The entry outlived its model: nothing reads it, so it cannot fail a request.
+            var store = CreateStore(path, pepper: "rotated-pepper");
+            var recorder = Substitute.For<IGatewayErrorRecorder>();
+            var check = new UpstreamSecretsHealthCheck(store, RegistryWith("model-a"), recorder);
+
+            var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+            result.Status.Should().Be(HealthStatus.Healthy);
+            recorder.DidNotReceive().Record(Arg.Any<GatewayErrorRecord>());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private static IModelRegistry RegistryWith(params string[] modelIds)
+    {
+        var registry = Substitute.For<IModelRegistry>();
+        registry.IsLoaded.Returns(true);
+        registry.GetAllModels().Returns(modelIds
+            .Select(id => new ModelConfig
+            {
+                Id = id,
+                Url = "http://upstream.test",
+                UpstreamAuth = new UpstreamAuthConfig { Type = "bearer", SecretRef = UpstreamSecretRefs.ForModel(id) },
+            })
+            .ToList());
+        return registry;
     }
 
     private static FileUpstreamSecretStore CreateStore(string secretsPath, string pepper = "test-pepper")

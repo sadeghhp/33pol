@@ -18,9 +18,13 @@ namespace Pol33.Registry.Health;
 /// not depend on the broken credential, so it must keep taking traffic — but the condition never
 /// fixes itself and was previously visible only as one log line per restart, which is how it
 /// survived nine restarts in production unnoticed.</para>
+///
+/// <para>Only credentials a registered model points at are judged. A leftover entry for a model that
+/// no longer exists is never read, so it must not hold the instance Degraded.</para>
 /// </remarks>
 public sealed class UpstreamSecretsHealthCheck(
     FileUpstreamSecretStore secretStore,
+    IModelRegistry registry,
     IGatewayErrorRecorder? errorRecorder = null) : IHealthCheck
 {
     private const string Remedy =
@@ -32,13 +36,16 @@ public sealed class UpstreamSecretsHealthCheck(
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        var (total, undecryptable) = secretStore.VerifyStoredSecrets();
+        var verification = secretStore.VerifyStoredSecrets(registry.GetAllModels());
+        var total = verification.Total;
+        var undecryptable = verification.Undecryptable.Count;
 
         if (undecryptable > 0)
         {
             var message =
                 $"{undecryptable} of {total} stored upstream credential(s) cannot be decrypted with the "
-                + "configured Gateway:Security:KeyPepper. " + Remedy;
+                + $"configured Gateway:Security:KeyPepper ({string.Join(", ", verification.Undecryptable)}). "
+                + Remedy;
 
             // Recorded when the condition appears (or worsens), not on every probe: it is one fault
             // until an operator fixes it, and the Errors tab is its durable history.
