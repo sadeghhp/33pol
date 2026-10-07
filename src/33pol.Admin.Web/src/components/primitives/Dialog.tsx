@@ -54,11 +54,11 @@ export function Dialog(props: DialogProps) {
   return (
     <Show when={local.open}>
       <Portal>
-        <div class="modal-overlay" role="presentation" onClick={(e) => e.target === e.currentTarget && local.onClose()}>
+        <div class="modal-backdrop" role="presentation" onClick={(e) => e.target === e.currentTarget && local.onClose()}>
           <div class="modal dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={panelRef}>
             <header class="modal-header">
               <Show when={local.title}>
-                <h2 id="dialog-title">{local.title}</h2>
+                <h3 id="dialog-title">{local.title}</h3>
               </Show>
               <button type="button" class="icon-btn" aria-label="Close" onClick={() => local.onClose()}>
                 <span class="icon"><IconX /></span>

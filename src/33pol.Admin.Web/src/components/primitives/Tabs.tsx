@@ -23,7 +23,7 @@ export function Tabs(props: TabsProps) {
   };
   return (
     <div class={props.class}>
-      <div class="tab-bar" role="tablist">
+      <div class="sub-nav" role="tablist">
         <For each={props.tabs}>
           {(tab) => (
             <button

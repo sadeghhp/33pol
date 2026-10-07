@@ -116,11 +116,20 @@ export function clearSelected(): void {
   setSelectedIds(new Set<string>());
 }
 
+/** The API serialises the role enum as a number; everything downstream compares names. */
+function normalizeRole(role: unknown): unknown {
+  if (role === 0) return 'Inference';
+  if (role === 1) return 'Admin';
+  if (role === 2) return 'Both';
+  return role;
+}
+
 function normalizeKey(row: Record<string, unknown>): Record<string, unknown> {
   const isRevoked = !!(row.isRevoked ?? row.revokedAt ?? String(row.status ?? '').toLowerCase() === 'revoked');
   const isArchived = !!(row.isArchived ?? row.archivedAt ?? String(row.status ?? '').toLowerCase() === 'archived');
   return {
     ...row,
+    role: normalizeRole(row.role),
     isRevoked,
     isArchived,
     canArchive: !!(row.canArchive ?? (isRevoked && !isArchived)),

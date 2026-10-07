@@ -99,7 +99,7 @@ function filterOrder(ids: string[], map: Record<string, RequestRow>): string[] {
     if (!row) return false;
     if (qModel && !String(row.modelId ?? row.model ?? '').toLowerCase().includes(qModel)) return false;
     if (qTenant && !String(row.tenantId ?? row.tenant ?? '').toLowerCase().includes(qTenant)) return false;
-    if (qStatus && !String(row.status ?? row.statusCode ?? '').toLowerCase().includes(qStatus)) return false;
+    if (qStatus && !String(row.statusCode ?? '').toLowerCase().includes(qStatus)) return false;
     if (slow && Number(row.durationMs ?? 0) < 5000) return false;
     return true;
   });

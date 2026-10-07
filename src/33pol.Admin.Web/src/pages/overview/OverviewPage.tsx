@@ -18,6 +18,7 @@ import {
 import { Sparkline } from '../../components/Sparkline';
 import {
   IconAlertTriangle,
+  IconCopy,
   IconMaximize,
   IconMinimize,
   IconPause,
@@ -30,7 +31,22 @@ import { DurationCell } from '../../components/DurationCell';
 import { liveBadgeView } from '../../app/liveBadge';
 import { useWallboard } from '../../app/useWallboard';
 import { attentionRows, hasCriticalAttention } from '../../domain/attention';
-import { formatMsParts, formatMsShort, formatNum, formatTime } from '../../domain/format';
+import { formatDurationMs, formatMsParts, formatMsShort, formatNum, formatTime } from '../../domain/format';
+import {
+  formatClock,
+  formatRequestCost,
+  hasTokens,
+  pricingStatusLabel,
+  requestCostClass,
+  requestCostText,
+  requestRowClass,
+  requestTokensText,
+  requestTokensTitle,
+  shortRequestId,
+  tokenSourceLabel,
+  tokensPerSecText,
+  type RequestRowFields,
+} from '../../domain/requestRow';
 import { useConnectionSnapshot, syncConnection } from '../../stores/connection';
 import {
   activateOverviewSections,
@@ -189,6 +205,15 @@ export default function OverviewPage() {
     }
   };
 
+  const copyRequestId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      pushToast('Request ID copied.');
+    } catch {
+      pushToast('Could not access clipboard.', 'error');
+    }
+  };
+
   const togglePause = () => {
     if (req.paused()) resumeFromPause();
     else req.setPaused(true);
@@ -245,7 +270,7 @@ export default function OverviewPage() {
           <span class="wb-gap" />
           <span class="wb-window">{WINDOWS.find((w) => w.value === window())?.label ?? window()}</span>
           <Show when={wb.hasWallboardFilters()}>
-            <span class="wb-filter-hint">{wb.wallboardFilterText()}</span>
+            <span class="wb-filter">{wb.wallboardFilterText()}</span>
           </Show>
           <span class={live().className} title={live().title} role="status">
             <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
@@ -318,8 +343,8 @@ export default function OverviewPage() {
       </Show>
 
       <Show when={attention().length > 0}>
-        <section class="attention-banner wb-hide" aria-label="Attention">
-          <header class="attention-header">
+        <section class="attention wb-hide" classList={{ 'is-critical': hasCriticalAttention(attention()) }} aria-label="Attention">
+          <header class="attention-head">
             <h2>Needs attention</h2>
             <button type="button" class="link-btn" onClick={() => setAttentionCollapsed((v) => !v)}>
               {attentionCollapsed() ? 'Show' : 'Hide'}
@@ -330,14 +355,18 @@ export default function OverviewPage() {
               <For each={attention()}>
                 {(row) => (
                   <li class={row.cls}>
-                    <strong>{String(row.title ?? row.code ?? 'Notice')}</strong>
-                    <span>{String(row.message ?? row.detail ?? '')}</span>
-                    <Show when={row.hasLink && row.linkPath && !wallboard()}>
-                      <Button variant="ghost" size="sm" onClick={() => navigate(row.linkPath!)}>Open</Button>
-                    </Show>
-                    <Show when={!wallboard()}>
-                      <button type="button" class="link-btn" onClick={() => dismissAttention(row.key)}>Dismiss</button>
-                    </Show>
+                    <div class="attention-body">
+                      <strong>{String(row.title ?? row.code ?? 'Notice')}</strong>
+                      <span class="attention-detail">{String(row.message ?? row.detail ?? '')}</span>
+                    </div>
+                    <div class="attention-actions">
+                      <Show when={row.hasLink && row.linkPath && !wallboard()}>
+                        <Button variant="ghost" size="sm" onClick={() => navigate(row.linkPath!)}>Open</Button>
+                      </Show>
+                      <Show when={!wallboard()}>
+                        <button type="button" class="link-btn" onClick={() => dismissAttention(row.key)}>Dismiss</button>
+                      </Show>
+                    </div>
                   </li>
                 )}
               </For>
@@ -429,7 +458,7 @@ export default function OverviewPage() {
       </Show>
 
       <Show when={showOverviewBody()}>
-        <div class="overview-cards wb-hide">
+        <div class="glance-grid wb-hide">
           <FinOpsCard
             data={parseFinOps(sections.finops() as Record<string, unknown> | null)}
             error={sections.sectionErrors.finops}
@@ -493,63 +522,129 @@ export default function OverviewPage() {
           </header>
           <div class="table-wrap">
             <table class="data-table t-requests">
+              {/* Column shares drive the fixed table layout: the wide free-text columns (route,
+                  model) absorb the space, the rest stay at their natural size. The wallboard
+                  hides columns by position, so the order here is part of that contract. */}
               <colgroup>
-                <col /><col /><col /><col /><col /><col /><col /><col /><col /><col /><col />
+                <col style={{ width: '3%' }} /><col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '14%' }} />
+                <col style={{ width: '11%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
+                <col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} /><col style={{ width: '5%' }} /><col style={{ width: '8%' }} />
               </colgroup>
               <thead>
                 <tr>
-                  <th>Request</th>
+                  <th aria-label="Pin" />
+                  <th>Time</th>
+                  <th>Request ID</th>
+                  <th>Route</th>
                   <th>Model</th>
-                  <th>Tenant</th>
+                  <th>Cost center</th>
                   <th>Status</th>
-                  <th>Duration</th>
-                  <th>Started</th>
-                  <th class="wb-hide">Route</th>
-                  <th class="wb-hide">Backend</th>
-                  <th class="wb-hide">Tokens</th>
-                  <th class="wb-hide">Cost</th>
-                  <th />
+                  <th class="num" title="Prompt → completion tokens">Tokens</th>
+                  <th class="num" title="Input + output cost from the model's rate card">Cost</th>
+                  <th class="num" title="Time to first token (streaming)">TTFT</th>
+                  <th class="num" title="Completion tokens per second">tok/s</th>
+                  <th class="num">Duration</th>
                 </tr>
               </thead>
               <tbody>
                 <For each={rows()}>
                   {(id) => {
-                    const row = () => req.byId[id];
+                    const row = () => (req.byId[id] ?? {}) as RequestRowFields;
                     const expanded = () => req.expandedId() === id;
-                    const isNew = () => req.isNewRow(id);
+                    const pinned = () => req.pinnedIds().includes(id);
+                    const inFlight = () => row().isInFlight === true;
+                    const priced = () => row().pricingStatus === 'priced';
+                    const toggle = () => req.setExpandedId(expanded() ? null : id);
                     return (
                       <>
                         <tr
-                          class="request-row"
-                          classList={{ 'row-enter': isNew(), expanded: expanded(), 'is-pinned': req.pinnedIds().includes(id) }}
-                          onClick={() => req.setExpandedId(expanded() ? null : id)}
+                          class={`request-row ${requestRowClass(row())}`}
+                          classList={{ 'row-enter': req.isNewRow(id), expanded: expanded(), 'is-pinned': pinned() }}
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={expanded()}
+                          onClick={toggle}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              toggle();
+                            }
+                          }}
                         >
-                          <td><code>{String(row()?.requestId ?? id).slice(0, 12)}</code></td>
-                          <td>{String(row()?.modelId ?? row()?.model ?? '—')}</td>
-                          <td>{String(row()?.tenantId ?? row()?.tenant ?? '—')}</td>
-                          <td>{String(row()?.status ?? row()?.statusCode ?? '—')}</td>
-                          <td>
-                            <DurationCell
-                              startedAt={row()?.startedAt as string | undefined}
-                              durationMs={row()?.durationMs as number | undefined}
-                              inFlight={row()?.inFlight === true || row()?.status === 'in_flight'}
-                            />
-                          </td>
-                          <td>{formatTime(row()?.startedAt as string | undefined)}</td>
-                          <td class="wb-hide">{String(row()?.routeId ?? '—')}</td>
-                          <td class="wb-hide">{String(row()?.backendId ?? '—')}</td>
-                          <td class="wb-hide">{formatNum(row()?.totalTokens as number | undefined)}</td>
-                          <td class="wb-hide">{String(row()?.costUsd ?? '—')}</td>
-                          <td class="wb-hide">
-                            <button type="button" class="icon-btn" aria-label="Pin" onClick={(e) => { e.stopPropagation(); req.togglePin(id); }}>
+                          <td class="cell-pin" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              class="icon-btn"
+                              classList={{ 'is-on': pinned() }}
+                              title={pinned() ? 'Unpin' : 'Pin to the top of the feed'}
+                              aria-label="Pin request"
+                              onClick={() => req.togglePin(id)}
+                            >
                               <span class="icon"><IconPin /></span>
                             </button>
+                          </td>
+                          <td class="cell-time" title={formatTime(row().timestampUtc)}>{formatClock(row().timestampUtc)}</td>
+                          <td class="cell-code" onClick={(e) => e.stopPropagation()}>
+                            <span class="cell-code-inner">
+                              <code title={String(row().requestId ?? id)}>{shortRequestId(row().requestId ?? id)}</code>
+                              <button type="button" class="icon-btn" title="Copy request ID" aria-label="Copy request ID" onClick={() => void copyRequestId(String(row().requestId ?? id))}>
+                                <span class="icon"><IconCopy /></span>
+                              </button>
+                            </span>
+                          </td>
+                          <td class="cell-route" title={row().path ?? ''}>
+                            <span class="tag">{row().method ?? '—'}</span>
+                            <span class="route-path">{row().path ?? ''}</span>
+                          </td>
+                          <td class="col-truncate" title={row().modelId ?? ''}>{row().modelId ?? '—'}</td>
+                          <td class="col-truncate">
+                            <span class="cc-tag" classList={{ 'is-empty': !row().costCenter }}>{row().costCenter || '—'}</span>
+                          </td>
+                          <td class="cell-status">
+                            <span class="status-line">
+                              <Show when={inFlight()}><span class="pulse-dot live" aria-hidden="true" /></Show>
+                              <span class="status-code">{inFlight() ? '···' : String(row().statusCode ?? '—')}</span>
+                            </span>
+                            <Show when={inFlight() || row().errorCode}>
+                              <span class="status-error" classList={{ live: inFlight(), error: !inFlight() }} title={inFlight() ? 'running' : String(row().errorCode)}>
+                                {inFlight() ? 'running' : String(row().errorCode)}
+                              </span>
+                            </Show>
+                          </td>
+                          <td class="num" title={requestTokensTitle(row())}>{requestTokensText(row())}</td>
+                          <td class={`num cost-cell ${requestCostClass(row())}`} title={pricingStatusLabel(row())}>{requestCostText(row())}</td>
+                          <td class="num" title={row().isStreaming ? 'Time to first token' : 'Buffered response'}>
+                            {row().timeToFirstTokenMs != null ? formatDurationMs(row().timeToFirstTokenMs) : inFlight() ? '…' : '—'}
+                          </td>
+                          <td class="num" title="Completion tokens per second">{tokensPerSecText(row())}</td>
+                          <td class="num">
+                            <DurationCell startedAt={row().timestampUtc} durationMs={row().durationMs} inFlight={inFlight()} />
                           </td>
                         </tr>
                         <Show when={expanded()}>
                           <tr class="request-detail-row">
-                            <td colspan="11">
-                              <pre class="request-detail">{JSON.stringify(row(), null, 2)}</pre>
+                            <td colspan="12">
+                              <dl class="request-detail-list">
+                                <div><dt>Request ID</dt><dd><code>{String(row().requestId ?? id)}</code></dd></div>
+                                <div><dt>Started</dt><dd>{formatTime(row().timestampUtc)}</dd></div>
+                                <div><dt>Status</dt><dd>{inFlight() ? 'In progress' : String(row().statusCode ?? '—')}</dd></div>
+                                <div><dt>Error code</dt><dd>{inFlight() ? 'running' : (row().errorCode ?? '—')}</dd></div>
+                                <div><dt>Duration</dt><dd>{formatDurationMs(row().durationMs)}{inFlight() ? ' so far' : ''}</dd></div>
+                                <div><dt>Tenant</dt><dd>{row().tenantId ?? '—'}</dd></div>
+                                <div><dt>Cost center</dt><dd>{row().costCenter || '—'}</dd></div>
+                                <div><dt>Streaming</dt><dd>{row().isStreaming ? 'Yes' : 'No'}</dd></div>
+                              </dl>
+                              <dl class="request-detail-list request-detail-usage">
+                                <div><dt>Prompt tokens</dt><dd>{hasTokens(row()) ? formatNum(row().promptTokens ?? 0) : '—'}</dd></div>
+                                <div><dt>Completion tokens</dt><dd>{hasTokens(row()) ? formatNum(row().completionTokens ?? 0) : '—'}</dd></div>
+                                <div><dt>Total tokens</dt><dd>{hasTokens(row()) ? formatNum(row().totalTokens ?? 0) : '—'}</dd></div>
+                                <div><dt>Output speed</dt><dd>{tokensPerSecText(row()) === '—' || inFlight() ? '—' : `${tokensPerSecText(row())} tok/s`}</dd></div>
+                                <div><dt>Input cost</dt><dd class="cost-detail">{priced() ? formatRequestCost(row().inputCost, row().currency) : requestCostText(row())}</dd></div>
+                                <div><dt>Output cost</dt><dd class="cost-detail">{priced() ? formatRequestCost(row().outputCost, row().currency) : requestCostText(row())}</dd></div>
+                                <div><dt>Total cost</dt><dd class="cost-detail is-total">{priced() ? formatRequestCost(row().totalCost, row().currency) : requestCostText(row())}</dd></div>
+                                <div><dt>Token source</dt><dd>{hasTokens(row()) ? tokenSourceLabel(row().tokenSource) : '—'}</dd></div>
+                                <div class="span-2"><dt>Pricing</dt><dd>{pricingStatusLabel(row())}</dd></div>
+                              </dl>
                             </td>
                           </tr>
                         </Show>
@@ -560,6 +655,9 @@ export default function OverviewPage() {
               </tbody>
             </table>
           </div>
+          <Show when={rows().length === 0}>
+            <p class="hint">No requests match — traffic appears here as it arrives.</p>
+          </Show>
         </div>
       </Show>
     </section>

@@ -1,7 +1,20 @@
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import { Button, Dialog, Drawer, Field, Select } from '../../components/primitives';
-import { IconPlus, IconRefresh } from '../../components/icons';
+import {
+  IconArchive,
+  IconArchiveOut,
+  IconBarChart,
+  IconChevronDown,
+  IconChevronUp,
+  IconCpu,
+  IconEdit,
+  IconGauge,
+  IconPlus,
+  IconRefresh,
+  IconShieldOff,
+  IconTrash,
+} from '../../components/icons';
 import { canGrantKey } from '../../domain/keyGrants';
 import { formatNum, formatTime } from '../../domain/format';
 import type { KeyStatusFilter } from '../../domain/filters';
@@ -34,12 +47,15 @@ const ROLES = [
   { value: 'Admin', label: 'Admin' },
 ];
 
-function SortHeader(props: { label: string; sortKey: string; current: string; dir: number; onSort: (k: string) => void }) {
+function SortHeader(props: { label: string; sortKey: string; current: string; dir: number; num?: boolean; onSort: (k: string) => void }) {
   const active = () => props.current === props.sortKey;
   return (
-    <th>
-      <button type="button" class="sort-header" classList={{ active: active() }} onClick={() => props.onSort(props.sortKey)}>
-        {props.label}{active() ? (props.dir === 1 ? ' ↑' : ' ↓') : ''}
+    <th classList={{ num: props.num }} aria-sort={active() ? (props.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" class="th-sort" onClick={() => props.onSort(props.sortKey)}>
+        {props.label}
+        <Show when={active()}>
+          <span class="sort-icon">{props.dir === 1 ? <IconChevronUp /> : <IconChevronDown />}</span>
+        </Show>
       </button>
     </th>
   );
@@ -196,20 +212,26 @@ export default function KeysPage() {
       </Show>
 
       <div class="table-wrap">
-        <table class="data-table">
+        <table class="data-table t-keys">
+          <colgroup>
+            <col style={{ width: '3.5%' }} /><col style={{ width: '12%' }} /><col style={{ width: '7%' }} />
+            <col style={{ width: '12%' }} /><col style={{ width: '8%' }} /><col style={{ width: '11%' }} />
+            <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} />
+            <col style={{ width: '11%' }} /><col style={{ width: '11.5%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th />
+              <th class="cell-select" />
               <SortHeader label="Prefix" sortKey="keyPrefix" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
               <SortHeader label="Role" sortKey="role" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
               <th>Label</th>
               <th>Status</th>
               <SortHeader label="Last used" sortKey="lastUsedAt" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
-              <SortHeader label="MTD requests" sortKey="mtdRequests" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
-              <SortHeader label="MTD cost" sortKey="mtdCost" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
+              <SortHeader num label="MTD req" sortKey="mtdRequests" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
+              <SortHeader num label="MTD cost" sortKey="mtdCost" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
               <th>Assignee</th>
               <SortHeader label="Created" sortKey="createdAt" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
-              <th>Actions</th>
+              <th class="cell-actions"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -219,7 +241,7 @@ export default function KeysPage() {
                 const active = () => row.active === true;
                 return (
                   <tr>
-                    <td>
+                    <td class="cell-select">
                       <Show when={active()}>
                         <input
                           type="checkbox"
@@ -229,41 +251,44 @@ export default function KeysPage() {
                         />
                       </Show>
                     </td>
-                    <td><code>{String(row.keyPrefix ?? '')}</code></td>
-                    <td>{String(row.role ?? '—')}</td>
-                    <td>{String(row.label ?? '—')}</td>
+                    <td class="cell-code">
+                      <span class="cell-code-inner"><code title={String(row.keyPrefix ?? '')}>{String(row.keyPrefix ?? '')}</code></span>
+                    </td>
+                    <td><span class="tag role-tag" classList={{ admin: row.role === 'Admin' }}>{String(row.role ?? '—')}</span></td>
+                    <td class="col-truncate" title={String(row.label ?? '')}>{String(row.label ?? '—')}</td>
                     <td>
-                      <span class="status-chip">
+                      <span class="status-chip" classList={{ ok: active(), fail: row.isRevoked === true && !row.isArchived, muted: row.isArchived === true }}>
                         {row.isArchived ? 'archived' : row.isRevoked ? 'revoked' : 'active'}
                       </span>
                     </td>
-                    <td>{formatTime(row.lastUsedAt as string | undefined)}</td>
-                    <td>{formatNum(row.mtdRequests as number | undefined)}</td>
-                    <td>{row.mtdCost != null ? `$${Number(row.mtdCost).toFixed(2)}` : '—'}</td>
-                    <td>{String(row.assignee ?? '—')}</td>
-                    <td>{formatTime(row.createdAt as string | undefined)}</td>
-                    <td class="row-actions">
-                      <Show when={active()}>
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>Edit</Button>
-                        <Show when={canGrantKey(row)}>
-                          <Button variant="ghost" size="sm" onClick={() => void openKeyAccessDrawer(row)}>Models</Button>
+                    <td class="cell-time">{formatTime(row.lastUsedAt as string | undefined)}</td>
+                    <td class="num">{formatNum(row.mtdRequests as number | undefined)}</td>
+                    <td class="num">{row.mtdCost != null ? `$${Number(row.mtdCost).toFixed(2)}` : '—'}</td>
+                    <td class="col-truncate" title={String(row.assignee ?? '')}>{String(row.assignee ?? '—')}</td>
+                    <td class="cell-time">{formatTime(row.createdAt as string | undefined)}</td>
+                    <td class="cell-actions">
+                      <span class="row-actions">
+                        <Show when={active()}>
+                          <button type="button" class="icon-btn" title="Edit key" aria-label="Edit key" onClick={() => openEdit(row)}><IconEdit /></button>
+                          <Show when={canGrantKey(row)}>
+                            <button type="button" class="icon-btn" title="Model access" aria-label="Model access" onClick={() => void openKeyAccessDrawer(row)}><IconCpu /></button>
+                          </Show>
                         </Show>
-                        <Button variant="ghost" size="sm" onClick={() => goUsage(id())}>Usage</Button>
-                        <Button variant="ghost" size="sm" onClick={() => goRateLimit(id())}>Limit</Button>
-                        <Button variant="ghost" size="sm" onClick={() => setRevokeId(id())}>Revoke</Button>
-                        <Button variant="ghost" size="sm" onClick={() => store.archiveKey(id())}>Archive</Button>
-                      </Show>
-                      <Show when={row.canArchive === true && !row.isArchived}>
-                        <Button variant="ghost" size="sm" onClick={() => store.archiveKey(id())}>Archive</Button>
-                      </Show>
-                      <Show when={row.canUnarchive === true}>
-                        <Button variant="ghost" size="sm" onClick={() => store.unarchiveKey(id())}>Restore</Button>
-                      </Show>
-                      <Show when={row.canDelete === true}>
-                        <Button variant="ghost" size="sm" onClick={() => { setDeleteKeyRow(row); setDeleteConfirmText(''); }}>
-                          Delete
-                        </Button>
-                      </Show>
+                        <button type="button" class="icon-btn" title="View usage" aria-label="View usage" onClick={() => goUsage(id())}><IconBarChart /></button>
+                        <Show when={active()}>
+                          <button type="button" class="icon-btn" title="Limit this key…" aria-label="Limit this key" onClick={() => goRateLimit(id())}><IconGauge /></button>
+                          <button type="button" class="icon-btn danger" title="Revoke key" aria-label="Revoke key" onClick={() => setRevokeId(id())}><IconShieldOff /></button>
+                        </Show>
+                        <Show when={row.canArchive === true && !row.isArchived}>
+                          <button type="button" class="icon-btn" title="Archive key" aria-label="Archive key" onClick={() => store.archiveKey(id())}><IconArchive /></button>
+                        </Show>
+                        <Show when={row.canUnarchive === true}>
+                          <button type="button" class="icon-btn" title="Restore key to the list" aria-label="Restore key to the list" onClick={() => store.unarchiveKey(id())}><IconArchiveOut /></button>
+                        </Show>
+                        <Show when={row.canDelete === true}>
+                          <button type="button" class="icon-btn danger" title="Delete key permanently" aria-label="Delete key permanently" onClick={() => { setDeleteKeyRow(row); setDeleteConfirmText(''); }}><IconTrash /></button>
+                        </Show>
+                      </span>
                     </td>
                   </tr>
                 );

@@ -50,11 +50,11 @@ export function Drawer(props: DrawerProps) {
   return (
     <Show when={local.open}>
       <Portal>
-        <div class="drawer-overlay" role="presentation" onClick={(e) => e.target === e.currentTarget && local.onClose()}>
+        <div class="drawer-backdrop" role="presentation" onClick={(e) => e.target === e.currentTarget && local.onClose()}>
           <aside class="drawer" role="dialog" aria-modal="true" ref={panelRef}>
             <header class="drawer-header">
               <Show when={local.title}>
-                <h2>{local.title}</h2>
+                <h3>{local.title}</h3>
               </Show>
               <button type="button" class="icon-btn" aria-label="Close" onClick={() => local.onClose()}>
                 <span class="icon"><IconX /></span>

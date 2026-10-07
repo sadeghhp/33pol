@@ -135,7 +135,7 @@ export default function RoutingPage() {
                                 </Show>
                               </td>
                               <td>{row.modelType ?? '—'}</td>
-                              <td class="truncate">{row.url || '—'}</td>
+                              <td class="col-truncate">{row.url || '—'}</td>
                               <td>{formatModelPrice(row.pricing)}</td>
                               <td>{row.publicAccess ? 'Public' : 'Private'}{row.hasUpstreamCredential ? ' · cred' : ''}</td>
                               <td><span class="status-chip" classList={{ fail: stopped, ok: !stopped }}>{stopped ? 'Stopped' : 'Serving'}</span></td>
@@ -194,7 +194,7 @@ export default function RoutingPage() {
                           return (
                             <tr>
                               <td><code>{modelId}</code></td>
-                              <td class="truncate">{String(b.url ?? '—')}</td>
+                              <td class="col-truncate">{String(b.url ?? '—')}</td>
                               <td>
                                 <span class="status-chip" classList={{ ok: healthy && !stopped, fail: !healthy && !stopped, warn: stopped }}>
                                   {stopped ? 'Stopped' : healthy ? 'Healthy' : 'Unhealthy'}

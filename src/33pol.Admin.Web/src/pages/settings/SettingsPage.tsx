@@ -22,13 +22,14 @@ export default function SettingsPage() {
   const [reloadConfirm, setReloadConfirm] = createSignal(false);
   const [reloadBusy, setReloadBusy] = createSignal(false);
 
-  onMount(() => {
-    activateSettingsPage();
-    const sub = params.sub as SettingsSubTab | undefined;
-    if (sub === 'ratelimits' || sub === 'cors' || sub === 'observability' || sub === 'runtime' || sub === 'access') {
-      store.setSubTab(sub);
-    }
-  });
+  // Before the tabs are created, not in onMount: Tabs reads its starting tab once, so a
+  // `?sub=ratelimits` link applied after the first render would still open on Runtime.
+  const sub = params.sub as SettingsSubTab | undefined;
+  if (sub === 'ratelimits' || sub === 'cors' || sub === 'observability' || sub === 'runtime' || sub === 'access') {
+    store.setSubTab(sub);
+  }
+
+  onMount(() => activateSettingsPage());
   onCleanup(() => {
     disposeSettingsPage();
     disposeCorsPanel();

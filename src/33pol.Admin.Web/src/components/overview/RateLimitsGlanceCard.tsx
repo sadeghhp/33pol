@@ -9,7 +9,7 @@ export function RateLimitsGlanceCard(props: {
 }) {
   return (
     <Show when={!props.data?.hidden}>
-      <div class="card rate-limits-card">
+      <div class="card glance-card">
         <h3>Rate limits</h3>
         <Show when={props.error}><p class="hint error-text">{props.error}</p></Show>
         <Show when={props.data} fallback={<p>—</p>}>
