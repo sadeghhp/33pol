@@ -1,17 +1,30 @@
 # The gate in front of the image build.
 #
-# build_stage and build_prod `needs:` frontend, build_test and prometheus_rules
-# (build_stage also install_scripts), so a failure in any of them blocks the image.
-# dependency_audit is deliberately not in that list; see its header.
+# build_stage and build_prod `needs:` frontend, npm_audit, build_test and
+# prometheus_rules (build_stage also install_scripts), so a failure in any of them
+# blocks the image.
 
 
 # Admin console: typecheck, unit tests, production build, bundle and help gates,
-# then the Playwright suite against a gateway it starts itself, and `npm audit`.
+# then the Playwright suite against a gateway it starts itself.
 frontend:
   extends: .toolbox
   stage: test
   variables:
     TOOLBOX_SCRIPT: frontend.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# `npm audit` for the admin console, from the lockfile alone. Its own job, not a
+# step of frontend: the audit endpoint is the one part of the pipeline that depends
+# on an outbound proxy, and when that is down this job can be retried by itself
+# instead of re-running the e2e suite.
+npm_audit:
+  extends: .toolbox
+  stage: test
+  variables:
+    TOOLBOX_SCRIPT: npm-audit.sh
   rules:
     - !reference [.rules_quality, rules]
 
@@ -53,21 +66,10 @@ install_scripts:
     - !reference [.rules_quality_no_tag, rules]
 
 
-# `dotnet list package --vulnerable`, which needs a feed that publishes NuGet
-# vulnerability data. The internal Artifactory mirror does not: against it the
-# command prints "no vulnerable packages" for any input. So this job asks
-# nuget.org, and when nuget.org cannot be reached it exits 75 and shows as an
-# orange warning. It never reports green for a check it did not run.
-#
-# Not in any `needs:` -- the scheduled DevSecOps pipeline scans the same
-# dependencies against the internal advisory database either way. A real finding
-# here still fails the job red.
-dependency_audit:
-  extends: .toolbox
-  stage: test
-  variables:
-    TOOLBOX_SCRIPT: dependency-audit.sh
-  allow_failure:
-    exit_codes: 75
-  rules:
-    - !reference [.rules_quality_no_tag, rules]
+# There is NO `dotnet list package --vulnerable` job, on purpose. It needs a feed that
+# publishes NuGet vulnerability data. The internal Artifactory mirror does not --
+# against it the command prints "no vulnerable packages" for any input -- and the
+# runners cannot reach nuget.org (pipeline 593717 proved it). A job here could only
+# report green without checking, or warn forever. NuGet dependencies are scanned by
+# the scheduled DevSecOps pipeline against the internal advisory database instead;
+# npm dependencies by npm_audit, which the npm mirror does answer.

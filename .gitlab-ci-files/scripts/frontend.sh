@@ -30,7 +30,5 @@ node ../../build/check-admin-bundle-gates.mjs
 dotnet restore ../../33pol.sln
 ADMIN_E2E_PORT=5050 npm run test:e2e
 
-npm audit --audit-level=high
-
 cd "${root}"
 node build/check-admin-perf-gates.mjs

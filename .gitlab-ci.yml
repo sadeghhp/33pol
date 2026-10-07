@@ -9,8 +9,8 @@ stages:
 #
 #   .devsecops.yml      the shared SRE security template and its inputs
 #   .toolbox.yml        the hidden job every containerised job extends
-#   .quality.yml        frontend, build_test, prometheus_rules, install_scripts,
-#                       dependency_audit -- the gate in front of the image build
+#   .quality.yml        frontend, npm_audit, build_test, prometheus_rules, install_scripts
+#                       -- the gate in front of the image build
 #   .perf.yml           k6 smoke, the nightly smoke and the manual staging GA suite
 #   .build-release.yml  image build for main, and the tag-gated release
 #

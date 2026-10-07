@@ -41,7 +41,7 @@
 
 build_stage:
   stage: build
-  needs: ["frontend", "build_test", "prometheus_rules", "install_scripts"]
+  needs: ["frontend", "npm_audit", "build_test", "prometheus_rules", "install_scripts"]
   retry: 2
   variables:
     REPO_DIR: "stage"
@@ -72,7 +72,7 @@ validate_release:
 
 build_prod:
   stage: build
-  needs: ["validate_release", "frontend", "build_test", "prometheus_rules"]
+  needs: ["validate_release", "frontend", "npm_audit", "build_test", "prometheus_rules"]
   retry: 2
   variables:
     REPO_DIR: "prod"
