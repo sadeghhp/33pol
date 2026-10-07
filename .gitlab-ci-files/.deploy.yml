@@ -21,7 +21,7 @@ deploy_gpu1:
   stage: deploy
   needs: ["validate_release", "build_prod"]
   tags:
-    - gpu1-shell
+    - gpu1-shell-33pol
   variables:
     # deploy-gpu1.sh fetches this clone into the deployment checkout.
     GIT_DEPTH: 0

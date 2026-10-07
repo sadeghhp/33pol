@@ -153,7 +153,7 @@ docker login <registry>          # once per host
 
 The checkout still supplies the compose file, alert rules and dashboards, so move it to the release's commit before deploying its image.
 
-On the internal GitLab remote this is the `deploy_gpu1` job ([.deploy.yml](../../.gitlab-ci-files/.deploy.yml)): a manual job on a release tag's pipeline that runs on a runner registered on the host itself (tag `gpu1-shell`). It moves the checkout named by the `GPU1_DEPLOY_DIR` CI variable (default `/opt/33pol`) to the tagged commit and runs the command above. The runner's user needs to be in the `docker` group and to own that checkout, and the job refuses to run while a tracked file there has been edited on the host.
+On the internal GitLab remote this is the `deploy_gpu1` job ([.deploy.yml](../../.gitlab-ci-files/.deploy.yml)): a manual job on a release tag's pipeline that runs on a runner registered on the host itself (tag `gpu1-shell-33pol`). It moves the checkout named by the `GPU1_DEPLOY_DIR` CI variable (default `/opt/33pol`) to the tagged commit and runs the command above. The runner's user needs to be in the `docker` group and to own that checkout, and the job refuses to run while a tracked file there has been edited on the host.
 
 ### OpenRouter (cloud)
 
