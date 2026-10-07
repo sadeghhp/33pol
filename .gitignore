@@ -47,6 +47,8 @@ deploy/docker/config/upstream-secrets.enc.local
 deploy/docker/config/alertmanager-receivers/*.url
 deploy/docker/config/alertmanager.local.yml
 deploy/docker/config/prometheus-targets/*.yml
+# An operator's own log destination (see deploy/alloy/splunk.alloy.example)
+deploy/alloy/splunk.alloy
 
 # Admin audit trail (FileAuditLogger) — operational record, never committed
 **/config/audit-log.jsonl

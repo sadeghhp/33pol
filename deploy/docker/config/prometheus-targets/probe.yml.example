@@ -1,0 +1,7 @@
+# The synthetic probe (scripts/gateway-probe.py). Copy to probe.yml (not committed); Prometheus
+# picks the file up within a minute, with no restart.
+#
+# The first target is the compose `probe` profile. Add a line for a copy that runs on another
+# host against the gateway's public address, if this Prometheus can reach it.
+- targets: ["probe:9115"]
+# - targets: ["10.0.0.20:9115"]

@@ -112,6 +112,11 @@ services:
       Gateway__Panels__PrometheusUrl: ${GATEWAY_PANELS_PROMETHEUS_URL-http://prometheus:9090}
       # The console's Logs link: the log search dashboard inside Grafana (../grafana/dashboards).
       Gateway__Panels__LogsDashboard: ${GATEWAY_PANELS_LOGS_DASHBOARD-d/33pol-logs/33pol-logs}
+      # Request traces over OTLP. Empty, the default, turns tracing off: no span is recorded. With
+      # the tracing profile set GATEWAY_TRACING_OTLP_ENDPOINT=http://tempo:4318. OTLP over HTTP,
+      # not gRPC: HTTP/2 is switched off for this process below, and gRPC needs it.
+      Gateway__Tracing__OtlpEndpoint: ${GATEWAY_TRACING_OTLP_ENDPOINT:-}
+      Gateway__Tracing__SampleRatio: ${GATEWAY_TRACING_SAMPLE_RATIO:-1}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
@@ -258,21 +263,71 @@ services:
     image: ${ALLOY_IMAGE:-grafana/alloy:v1.7.5}
     restart: unless-stopped
     logging: *default-logging
+    # The directory, not one file: Alloy loads every *.alloy in it, so an operator's own
+    # splunk.alloy (see ../alloy/splunk.alloy.example) is picked up beside config.alloy.
     command:
       - run
       - --storage.path=/var/lib/alloy/data
       - --disable-reporting
-      - /etc/alloy/config.alloy
+      # The Splunk exporter that splunk.alloy.example uses is a community component.
+      - --feature.community-components.enabled
+      - /etc/alloy
+    environment:
+      # Read only by splunk.alloy, when there is one.
+      SPLUNK_HEC_URL: ${SPLUNK_HEC_URL:-}
+      SPLUNK_HEC_TOKEN: ${SPLUNK_HEC_TOKEN:-}
+      SPLUNK_INDEX: ${SPLUNK_INDEX:-main}
     # Root, to open the Docker socket. The socket is the Docker API, and read-only on the mount
     # does not narrow that: this container can do what `docker` on the host can. It publishes no
     # port and its config (../alloy/config.alloy) only lists containers and reads their output.
     user: "0"
     volumes:
-      - ../alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ../alloy:/etc/alloy:ro
       - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
     depends_on:
       - loki
+
+  # Keeps request traces for Grafana's Explore. Its own profile, because traces are off until
+  # GATEWAY_TRACING_OTLP_ENDPOINT points the gateway here. No published port: the gateway and
+  # Grafana reach it on the compose network, and it has no auth of its own.
+  tempo:
+    profiles: ["tracing"]
+    # TEMPO_IMAGE names the same image on a registry mirror.
+    image: ${TEMPO_IMAGE:-grafana/tempo:2.6.1}
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - -config.file=/etc/tempo/config.yml
+      - -config.expand-env=true
+    environment:
+      TRACE_RETENTION: ${TRACE_RETENTION:-168h}
+    volumes:
+      - ../tempo/config.yml:/etc/tempo/config.yml:ro
+      - tempo-data:/var/tempo
+
+  # Sends each model one real request a minute through the edge, a chat request with a strict
+  # tool included, and serves the results to Prometheus (../../scripts/gateway-probe.py). Its own
+  # profile: it needs PROBE_API_KEY, an inference key issued for it, and it spends a little of
+  # every model. List it for Prometheus in config/prometheus-targets/probe.yml.
+  probe:
+    profiles: ["probe"]
+    # PROBE_IMAGE names the same image on a registry mirror. Any Python 3.10 or later will do.
+    image: ${PROBE_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["python3", "-u", "/probe/gateway-probe.py"]
+    environment:
+      PROBE_GATEWAY_URL: ${PROBE_GATEWAY_URL:-http://edge:8080}
+      PROBE_API_KEY: ${PROBE_API_KEY:-}
+      PROBE_ORIGIN: ${PROBE_ORIGIN:-local}
+      PROBE_INTERVAL_SECONDS: ${PROBE_INTERVAL_SECONDS:-60}
+      PROBE_MODELS: ${PROBE_MODELS:-}
+      PROBE_MODEL_KINDS: ${PROBE_MODEL_KINDS:-}
+    volumes:
+      - ../../scripts/gateway-probe.py:/probe/gateway-probe.py:ro
+    expose:
+      - "9115"
 
 volumes:
   gateway-data:
@@ -281,6 +336,7 @@ volumes:
   grafana-data:
   loki-data:
   alloy-data:
+  tempo-data:
 
 secrets:
   # Populated from the environment / .env (Compose >= 2.23); must equal Gateway__Metrics__ScrapeToken.
