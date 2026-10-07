@@ -52,6 +52,8 @@ create a release or a tarball, which stay on GitHub. A `v*` tag pushed to that r
 | `validate_release` | Rejects a tag that is not `vMAJOR.MINOR.PATCH` (optional prerelease) |
 | `frontend`, `build_test`, `prometheus_rules` | The same gate as a merge request |
 | `build_prod` | Pushes `docker.mofid.dev/trading-system/33pol/prod:<semver>` and `:<major.minor>` (a prerelease gets its exact tag only) |
+| `deploy_gpu1` | Manual. On the gpu1 runner, pulls that image and rolls it out with `33pol-deploy.sh deploy --image` (see [deploy/docker/README.md](../deploy/docker/README.md#deploying-an-image-ci-built)) |
+
 Rolling images from `main` go to `docker.mofid.dev/trading-system/33pol/stage` as `v<pipeline iid>` and
 `latest`.
 

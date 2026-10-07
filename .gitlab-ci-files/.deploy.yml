@@ -1,0 +1,36 @@
+# Deploy to gpu1, the only place 33pol runs.
+#
+#   tag vX.Y.Z -> build_prod pushes .../33pol/prod:X.Y.Z -> deploy_gpu1 (manual)
+#
+# Every other job runs on the Afranet runners. This one runs ON gpu1, on a runner
+# registered there with the tag below, because a deploy is docker compose on that
+# host: nothing reaches into gpu1 from outside. Until that runner exists the job
+# waits and everything before it is unaffected.
+#
+# MANUAL, and only for a release tag. Recreating the gateway empties every rate
+# limit bucket and the in-memory usage history, so somebody picks the moment. An
+# image from main is not deployed from here: there is no staging gateway to take it.
+#
+# The job deploys with deploy/docker/33pol-deploy.sh, so a release that does not
+# come up healthy is rolled back to the previous image by the script itself.
+#
+# GPU1_DEPLOY_DIR (project CI variable, default /opt/33pol) is the checkout on
+# gpu1 that holds .env, config/ and the .deploy state.
+
+deploy_gpu1:
+  stage: deploy
+  needs: ["validate_release", "build_prod"]
+  tags:
+    - gpu1-shell
+  variables:
+    # deploy-gpu1.sh fetches this clone into the deployment checkout.
+    GIT_DEPTH: 0
+  # Two deploys must never interleave on the one host.
+  resource_group: gpu1
+  environment:
+    name: gpu1
+  script:
+    - bash .gitlab-ci-files/scripts/deploy-gpu1.sh
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: manual

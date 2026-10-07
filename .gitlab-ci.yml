@@ -1,6 +1,7 @@
 stages:
   - test
   - build
+  - deploy
 
 
 # The pipeline is split by WHAT A JOB IS FOR, not by stage: a job's definition and
@@ -12,10 +13,12 @@ stages:
 #                       -- the gate in front of the image build
 #   .perf.yml           the k6 smoke
 #   .build-release.yml  image build for main, and for a release tag
+#   .deploy.yml         manual deploy of a release tag to gpu1
 #
-# There is NO deploy stage. 33pol has no Argo application in the SRE manifest repo:
-# gpu1 runs it from docker compose (deploy/docker/33pol-deploy.sh). The pipeline
-# stops at a pushed image; add the manifest bump here once an Argo app exists.
+# Every job runs on the Afranet runners except the deploy, which runs on gpu1
+# itself. 33pol has no Argo application in the SRE manifest repo: gpu1 runs it from
+# docker compose, so the deploy job is deploy/docker/33pol-deploy.sh with the image
+# build_prod pushed, not a manifest bump.
 #
 # The security template is included ONLY in its own scheduled pipeline. Its jobs
 # key on `$CI_PIPELINE_SOURCE == "schedule"`, so an unconditional include would
@@ -28,6 +31,7 @@ include:
   - local: '.gitlab-ci-files/.quality.yml'
   - local: '.gitlab-ci-files/.perf.yml'
   - local: '.gitlab-ci-files/.build-release.yml'
+  - local: '.gitlab-ci-files/.deploy.yml'
 
 workflow:
   name: $CI_PIPELINE_NAME

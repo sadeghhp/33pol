@@ -136,11 +136,24 @@ cd deploy/docker
 ./33pol-deploy.sh help                   # all commands and flags
 ```
 
-Key flags: `--version <v>` (explicit tag, e.g. a release semver), `--profiles observability|full`, `--to <v>` (rollback target), `--restore-db <file>` (restore DB during rollback), `--no-backup`, `--timeout <sec>`, `--yes`, `--dry-run`.
+Key flags: `--version <v>` (explicit tag, e.g. a release semver), `--image <ref>` (deploy an image CI built, see below), `--profiles observability|full`, `--to <v>` (rollback target), `--restore-db <file>` (restore DB during rollback), `--no-backup`, `--timeout <sec>`, `--yes`, `--dry-run`.
 
 **Rollback and the database:** the app image rolls back instantly, but EF Core migrations auto-apply on startup and are **not** auto-reverted. The pre-deploy snapshot is your schema rollback — for a release that changed the schema, roll back with `./33pol-deploy.sh rollback --to <prev> --restore-db <pre-deploy-snapshot>`. Keeping migrations backward-compatible (add nullable columns; avoid drop/rename in the same release the code needs) lets an image-only rollback always be safe.
 
 Runtime state (versions, snapshots, the generated image-pin override) lives in the gitignored `deploy/docker/.deploy/` directory.
+
+### Deploying an image CI built
+
+`deploy` builds from the checkout unless it is given an image. With `--image` it pulls that image, names it `33pol-gateway:<version>` locally (the version is the image's tag unless `--version` says otherwise) and carries on as usual, so snapshot, health gate, rollback, `versions` and `prune` behave the same for both kinds:
+
+```bash
+docker login <registry>          # once per host
+./33pol-deploy.sh deploy --image <registry>/trading-system/33pol/prod:2.1.0 --yes
+```
+
+The checkout still supplies the compose file, alert rules and dashboards, so move it to the release's commit before deploying its image.
+
+On the internal GitLab remote this is the `deploy_gpu1` job ([.deploy.yml](../../.gitlab-ci-files/.deploy.yml)): a manual job on a release tag's pipeline that runs on a runner registered on the host itself (tag `gpu1-shell`). It moves the checkout named by the `GPU1_DEPLOY_DIR` CI variable (default `/opt/33pol`) to the tagged commit and runs the command above. The runner's user needs to be in the `docker` group and to own that checkout, and the job refuses to run while a tracked file there has been edited on the host.
 
 ### OpenRouter (cloud)
 
