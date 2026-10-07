@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Job: prometheus_rules. Runs on the RUNNER HOST; each check is one container.
+#
+# The image versions are the ones deploy/docker/docker-compose.yml runs. Keep them
+# in step, or the rules are validated by a promtool the stack does not use.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="${CI_PROJECT_DIR:-$(cd "${here}/../.." && pwd)}"
+registry="${MIRROR_REGISTRY:-docker.mofid.dev}"
+
+prometheus="${registry}/prom/prometheus:v2.55.1"
+alertmanager="${registry}/prom/alertmanager:v0.27.0"
+
+alerts="${root}/deploy/prometheus/alerts"
+config="${root}/deploy/docker/config"
+
+echo "== promtool check rules"
+docker run --rm -v "${alerts}:/alerts:ro" --entrypoint promtool "${prometheus}" \
+  check rules /alerts/33pol.yml /alerts/33pol-writer.yml /alerts/33pol-scrape.yml
+
+# check rules only parses. These evaluate the expressions against synthetic series,
+# which is what catches a rule that is valid and can never fire.
+echo "== promtool test rules"
+docker run --rm -v "${alerts}:/alerts:ro" --entrypoint promtool "${prometheus}" \
+  test rules /alerts/tests/33pol-rate-limit_test.yml \
+    /alerts/tests/33pol-scrape_test.yml /alerts/tests/33pol-tenant-throttled_test.yml
+
+# The observability profile mounts these as they are, so a config that does not load
+# is a Prometheus that does not start, or one that fires alerts nobody receives.
+echo "== promtool check config"
+docker run --rm -v "${config}:/config:ro" -v "${alerts}:/etc/prometheus/alerts:ro" \
+  --entrypoint promtool "${prometheus}" \
+  check config --syntax-only /config/prometheus.yml
+
+echo "== amtool check-config"
+docker run --rm -v "${config}:/config:ro" --entrypoint amtool "${alertmanager}" \
+  check-config /config/alertmanager.yml /config/alertmanager.teams.yml.example

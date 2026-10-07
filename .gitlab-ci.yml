@@ -1,0 +1,78 @@
+stages:
+  - test
+  - build
+
+
+# The pipeline is split by WHAT A JOB IS FOR, not by stage: a job's definition and
+# the reasoning behind it stay together.
+#
+#   .devsecops.yml      the shared SRE security template and its inputs
+#   .toolbox.yml        the hidden job every containerised job extends
+#   .quality.yml        frontend, build_test, prometheus_rules, install_scripts
+#                       -- the gate in front of the image build
+#   .perf.yml           the k6 smoke
+#   .build-release.yml  image build for main, and for a release tag
+#
+# There is NO deploy stage. 33pol has no Argo application in the SRE manifest repo:
+# gpu1 runs it from docker compose (deploy/docker/33pol-deploy.sh). The pipeline
+# stops at a pushed image; add the manifest bump here once an Argo app exists.
+#
+# The security template is included ONLY in its own scheduled pipeline. Its jobs
+# key on `$CI_PIPELINE_SOURCE == "schedule"`, so an unconditional include would
+# run every scanner inside any other schedule this project ever gets.
+include:
+  - local: '.gitlab-ci-files/.devsecops.yml'
+    rules:
+      - if: $DEVSECOPS_PIPELINE == "true"
+  - local: '.gitlab-ci-files/.toolbox.yml'
+  - local: '.gitlab-ci-files/.quality.yml'
+  - local: '.gitlab-ci-files/.perf.yml'
+  - local: '.gitlab-ci-files/.build-release.yml'
+
+workflow:
+  name: $CI_PIPELINE_NAME
+  rules:
+    - if: $DEVSECOPS_PIPELINE == "true"
+      variables:
+        CI_PIPELINE_NAME: "Scheduled: Security DevSecOps Pipeline"
+    # Merge request pipelines: the quality gate and the k6 smoke, never an image
+    # (build_stage keys on $CI_COMMIT_BRANCH, which is unset in an MR pipeline).
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # Branch pipelines exist ONLY for main. Other branches get a pipeline through
+    # their MR, so nothing runs twice.
+    - if: $CI_COMMIT_BRANCH == "main"
+    # vMAJOR.MINOR.PATCH tags cut a release; validate_release rejects anything
+    # that merely starts like one.
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
+
+
+variables:
+  TAG: v${CI_PIPELINE_IID}
+  # Runners have no route to Docker Hub, mcr.microsoft.com, npmjs.org or nuget.org.
+  # Every image and package comes through these three internal mirrors; all three
+  # are anonymous, so no job needs a credential to restore or pull.
+  MIRROR_REGISTRY: docker.mofid.dev
+  NPM_REGISTRY: https://repo.mofid.dev/artifactory/api/npm/npm/
+  NUGET_SOURCE: https://repo.mofid.dev/artifactory/api/nuget/v3/nuget/index.json
+
+
+# Shared `rules:` blocks, pulled in with !reference (which, unlike a YAML anchor,
+# crosses an `include:` boundary).
+#
+# The security pipeline runs the scanners and nothing else, so every ordinary job
+# has to step aside for it.
+.rules_quality:
+  rules:
+    - if: $DEVSECOPS_PIPELINE == "true"
+      when: never
+    - when: on_success
+
+# Same, minus tag pipelines: a release re-runs the build and test gate, not the
+# installer lint or the k6 smoke that already passed on main.
+.rules_quality_no_tag:
+  rules:
+    - if: $DEVSECOPS_PIPELINE == "true"
+      when: never
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: on_success

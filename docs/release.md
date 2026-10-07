@@ -42,6 +42,26 @@ Tag format must match `vMAJOR.MINOR.PATCH` (optional prerelease suffix, e.g. `v2
 
 **Rolling `main` builds** (not a formal release) publish `ghcr.io/<owner>/33pol:latest` via [docker-image.yml](../.github/workflows/docker-image.yml) only. Do not rely on `latest` in production; pin a semver tag.
 
+## Releasing from GitLab (git.mofid.dev)
+
+The internal remote builds the release image from [.gitlab-ci.yml](../.gitlab-ci.yml); it does not
+create a release or a tarball, which stay on GitHub. A `v*` tag pushed to that remote runs:
+
+| Job | What it does |
+|-----|--------------|
+| `validate_release` | Rejects a tag that is not `vMAJOR.MINOR.PATCH` (optional prerelease) |
+| `frontend`, `build_test`, `prometheus_rules` | The same gate as a merge request |
+| `build_prod` | Pushes `docker.mofid.dev/trading-system/33pol/prod:<semver>` and `:<major.minor>` (a prerelease gets its exact tag only) |
+Rolling images from `main` go to `docker.mofid.dev/trading-system/33pol/stage` as `v<pipeline iid>` and
+`latest`.
+
+One-time project settings the pipeline depends on:
+
+- **Protected tags:** if the group's registry credentials (`REPO_USER`, `REPO_PASSWORD`, `REPO_URL`) are
+  protected variables, add `v*` under *Settings → Repository → Protected tags*, or `build_prod` cannot log in.
+- **Pipeline schedule** on `main` with `DEVSECOPS_PIPELINE=true`: the security scans, which are also
+  the only dependency audit on this remote.
+
 ## Verify a release
 
 ```bash

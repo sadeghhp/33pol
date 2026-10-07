@@ -1,0 +1,19 @@
+# k6. The smoke loads a gateway started inside the toolbox container against the
+# bundled mock upstream.
+#
+# Two GitHub workflows were NOT ported. The nightly smoke re-ran this same job on a
+# schedule against the same commit main had already smoked. The staging GA suite
+# needs a staging gateway, and 33pol has none: it runs on gpu1 only.
+
+
+# 30 seconds against the mock upstream, after build_test: a smoke over a build
+# that does not pass its tests measures nothing.
+k6_smoke:
+  extends: .toolbox
+  stage: test
+  needs: ["build_test"]
+  variables:
+    TOOLBOX_SCRIPT: k6-smoke.sh
+    SMOKE_DURATION: 30s
+  rules:
+    - !reference [.rules_quality_no_tag, rules]

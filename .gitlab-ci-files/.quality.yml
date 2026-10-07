@@ -1,0 +1,66 @@
+# The gate in front of the image build.
+#
+# build_stage and build_prod `needs:` frontend, build_test and prometheus_rules
+# (build_stage also install_scripts), so a failure in any of them blocks the image.
+
+
+# Admin console: typecheck, unit tests, production build, bundle and help gates,
+# then the Playwright suite against a gateway it starts itself.
+frontend:
+  extends: .toolbox
+  stage: test
+  variables:
+    TOOLBOX_SCRIPT: frontend.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# The solution: Release build, the whole test suite with coverage, the per-assembly
+# coverage thresholds, and the operator script tests. Waits for frontend because it
+# is the longest job in the pipeline and a broken console fails in a fraction of
+# that time.
+build_test:
+  extends: .toolbox
+  stage: test
+  needs: ["frontend"]
+  variables:
+    TOOLBOX_SCRIPT: build-test.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# promtool and amtool, from the same image versions the compose stack runs. No
+# toolbox: these mount two config directories read-only and write nothing.
+prometheus_rules:
+  stage: test
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    - bash .gitlab-ci-files/scripts/prometheus-rules.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# shellcheck over the installer, host-health, perf and CI scripts, then the bats
+# suites for the installer and host-health libraries.
+install_scripts:
+  extends: .toolbox
+  stage: test
+  variables:
+    TOOLBOX_SCRIPT: install-scripts.sh
+  rules:
+    - !reference [.rules_quality_no_tag, rules]
+
+
+# There is NO dependency audit job, on purpose. Pipelines 593717 and 593731 tried
+# both and neither can work from a runner:
+#
+#   dotnet list package --vulnerable   needs a feed with NuGet vulnerability data. The
+#       Artifactory mirror has none -- against it the command prints "no vulnerable
+#       packages" for any input -- and nuget.org is not reachable.
+#   npm audit   the mirror forwards the request to registry.npmjs.org through an
+#       outbound proxy that was down for both pipelines (503 "Forwarding failure"),
+#       so as a gate it blocks every image build on somebody else's outage.
+#
+# Both ecosystems are scanned by the scheduled DevSecOps pipeline instead, against
+# the internal advisory database, which needs no route out.

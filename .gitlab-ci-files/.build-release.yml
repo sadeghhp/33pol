@@ -1,0 +1,92 @@
+# Image build, for main and for a release tag.
+#
+#   main          -> ${REPO_URL}/trading-system/33pol/stage:v<pipeline iid> and :latest
+#   tag vX.Y.Z    -> ${REPO_URL}/trading-system/33pol/prod:X.Y.Z and :X.Y
+#
+# The pipeline stops at the image. The GitHub release with its tarball was NOT
+# ported: releases are still cut upstream on GitHub, and nothing here installs
+# from a tarball.
+#
+# REPO_URL, REPO_USER and REPO_PASSWORD are inherited from the group. If they are
+# PROTECTED variables they reach main but not a tag, until `v*` is added under
+# Settings > Repository > Protected tags.
+#
+# ANCHORS ARE PER-FILE. A YAML anchor does not cross an `include:` boundary, so
+# &build_image_define lives in the same file as the two jobs that dereference it.
+
+.build_image:
+  script: &build_image_define
+    - IMAGE="${REPO_URL}/${CI_PROJECT_NAMESPACE}/${PROJECT_DIR}/${REPO_DIR}"
+    - echo "${REPO_PASSWORD}" | docker login -u "${REPO_USER}" --password-stdin "${REPO_URL}"
+    - |
+      tag_args=()
+      for t in ${IMAGE_TAGS}; do
+        tag_args+=(--tag "${IMAGE}:${t}")
+      done
+      # Only a release stamps a version; an image from main keeps the Dockerfile default.
+      version_args=()
+      if [[ -n "${RELEASE_SEMVER:-}" ]]; then
+        version_args=(--build-arg "APP_VERSION=${RELEASE_SEMVER}"
+                      --build-arg "APP_ASSEMBLY_VERSION=${RELEASE_ASSEMBLY_VERSION}")
+      fi
+    # The Dockerfile defaults to the public images and feeds so that gpu1 can keep
+    # building it unchanged; these arguments point it at the internal mirrors.
+    - DOCKER_BUILDKIT=1 docker build "${tag_args[@]}" "${version_args[@]}"
+      --build-arg NODE_IMAGE=${MIRROR_REGISTRY}/node:20-alpine
+      --build-arg SDK_IMAGE=${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/sdk:10.0
+      --build-arg RUNTIME_IMAGE=${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/aspnet:10.0
+      --build-arg NPM_REGISTRY=${NPM_REGISTRY}
+      --build-arg NUGET_SOURCE=${NUGET_SOURCE} .
+    - |
+      for t in ${IMAGE_TAGS}; do
+        docker push "${IMAGE}:${t}"
+      done
+
+build_stage:
+  stage: build
+  needs: ["frontend", "build_test", "prometheus_rules", "install_scripts"]
+  retry: 2
+  variables:
+    REPO_DIR: "stage"
+    PROJECT_DIR: "33pol"
+    IMAGE_TAGS: "${TAG} latest"
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    - *build_image_define
+  rules:
+    - if: $CI_COMMIT_BRANCH == 'main' && $DEVSECOPS_PIPELINE != "true"
+
+
+# Parses the tag once and hands the result to build_prod as dotenv
+# variables: RELEASE_SEMVER, RELEASE_ASSEMBLY_VERSION and RELEASE_IMAGE_TAGS. Runs
+# on the host; it needs nothing but bash.
+validate_release:
+  stage: test
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    - bash .gitlab-ci-files/scripts/validate-release.sh
+  artifacts:
+    reports:
+      dotenv: release.env
+  rules:
+    - if: $CI_COMMIT_TAG
+
+build_prod:
+  stage: build
+  needs: ["validate_release", "frontend", "build_test", "prometheus_rules"]
+  retry: 2
+  variables:
+    REPO_DIR: "prod"
+    PROJECT_DIR: "33pol"
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    # A dotenv variable is not reliably expanded inside a `variables:` value, so
+    # the tag list is taken over here, in the shell.
+    - IMAGE_TAGS="${RELEASE_IMAGE_TAGS}"
+    - *build_image_define
+  rules:
+    - if: $CI_COMMIT_TAG
+

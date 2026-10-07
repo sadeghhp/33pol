@@ -460,6 +460,15 @@ bash build/check-coverage.sh TestResults
 | [release.yml](./.github/workflows/release.yml) | Tag `v*` — tests, semver image, GitHub Release + tarball |
 | [k6-nightly.yml](./.github/workflows/k6-nightly.yml) | Scheduled load tests |
 
+The internal GitLab remote runs the same gates from [.gitlab-ci.yml](./.gitlab-ci.yml):
+
+| File under [.gitlab-ci-files/](./.gitlab-ci-files/) | Jobs |
+|----------|---------|
+| `.quality.yml` | MR / `main` / tag — frontend, build and test with coverage, Prometheus rules, installer lint |
+| `.perf.yml` | k6 smoke on MR / `main` |
+| `.build-release.yml` | `main` — `…/33pol/stage:v<pipeline>`; tag `v*` — `…/33pol/prod:<semver>` |
+| `.devsecops.yml` | Scheduled security scans (shared SRE template) |
+
 Release process: [docs/release.md](./docs/release.md) · [CHANGELOG.md](./CHANGELOG.md)
 
 Load testing: [perf/README.md](./perf/README.md) · thresholds: [perf/k6/thresholds.json](./perf/k6/thresholds.json).
