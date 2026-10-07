@@ -40,7 +40,7 @@ public static class ServiceCollectionExtensions
         services.AddGatewayCors(configuration, environment);
         services.AddGatewayMetricsAccess(configuration);
         services.AddGatewayPanels(configuration);
-        services.AddGatewayOpenTelemetry();
+        services.AddGatewayOpenTelemetry(configuration);
         services.AddGatewayObservability();
         services.AddGatewayPersistence(configuration);
         // The environment is passed explicitly: without a database the gateway has no key store and

@@ -829,6 +829,26 @@ namespace Pol33.Persistence.Migrations
                     b.ToTable("rate_cards", (string)null);
                 });
 
+            modelBuilder.Entity("Pol33.Persistence.Entities.RateLimitBucketSnapshotEntity", b =>
+                {
+                    b.Property<string>("PartitionKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AsOfUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Tokens")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("PartitionKey");
+
+                    b.ToTable("rate_limit_bucket_snapshots", (string)null);
+                });
+
             modelBuilder.Entity("Pol33.Persistence.Entities.RateLimitDefaultsEntity", b =>
                 {
                     b.Property<int>("Id")

@@ -18,12 +18,18 @@ public sealed class CircuitBreakerProbeLease : IDisposable
 {
     private readonly ModelCircuitBreakerRegistry _registry;
     private readonly string _modelId;
+    private readonly string? _caller;
     private bool _outcomeRecorded;
 
-    public CircuitBreakerProbeLease(ModelCircuitBreakerRegistry registry, string modelId)
+    /// <param name="caller">
+    /// Who sent the request, so the breaker can require failures from more than one caller before it
+    /// opens. Null leaves the outcome unattributed.
+    /// </param>
+    public CircuitBreakerProbeLease(ModelCircuitBreakerRegistry registry, string modelId, string? caller = null)
     {
         _registry = registry;
         _modelId = modelId;
+        _caller = caller;
     }
 
     /// <summary>Records a healthy backend response, closing the breaker.</summary>
@@ -35,7 +41,7 @@ public sealed class CircuitBreakerProbeLease : IDisposable
         }
 
         _outcomeRecorded = true;
-        _registry.RecordSuccess(_modelId);
+        _registry.RecordSuccess(_modelId, _caller);
     }
 
     /// <summary>
@@ -50,7 +56,7 @@ public sealed class CircuitBreakerProbeLease : IDisposable
         }
 
         _outcomeRecorded = true;
-        _registry.RecordFailure(_modelId);
+        _registry.RecordFailure(_modelId, _caller);
     }
 
     public void Dispose()

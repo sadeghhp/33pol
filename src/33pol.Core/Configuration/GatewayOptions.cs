@@ -70,4 +70,6 @@ public sealed class GatewayOptions
     public GatewayForwardedHeadersOptions ForwardedHeaders { get; set; } = new();
 
     public OverviewOptions Overview { get; set; } = new();
+
+    public GatewayTracingOptions Tracing { get; set; } = new();
 }

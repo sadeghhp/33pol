@@ -120,6 +120,7 @@ public static class GatewayHostBuilderExtensions
         // record it writes carry the same id as everything else on the request — including
         // failures thrown by the middleware that used to sit between the two.
         app.UseGatewayRequestId();
+        app.UseInferenceAccessLog();
         app.UseGatewayExceptionHandling();
 
         app.UseRouting();

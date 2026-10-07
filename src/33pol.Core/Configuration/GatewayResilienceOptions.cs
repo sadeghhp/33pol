@@ -236,4 +236,16 @@ public sealed class GatewayResilienceOptions
     /// against being opened by an absolute count that it reaches while still mostly succeeding.
     /// </summary>
     public double CircuitBreakerFailureRatioThreshold { get; set; } = 0.5;
+
+    /// <summary>
+    /// Distinct callers (API keys, or client address blocks for keyless traffic) whose requests must
+    /// have failed inside the sampling window before the breaker opens. 1 restores the behaviour
+    /// before this setting existed.
+    /// </summary>
+    /// <remarks>
+    /// An open breaker refuses every caller of the model, so the failures of one caller are not
+    /// enough while another caller is being answered. When fewer callers than this used the model in
+    /// the window the requirement is waived, so a model with a single caller still trips.
+    /// </remarks>
+    public int CircuitBreakerMinFailingCallers { get; set; } = 2;
 }

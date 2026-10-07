@@ -26,7 +26,7 @@ namespace Pol33.Policy.RateLimiting;
 /// few hundred pay an O(live partitions) scan, and past the ceiling a full array copy and sort of up
 /// to 50,000 entries. That is invisible in a mean and very visible at p99.</para>
 /// </remarks>
-public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitStore
+public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitStore, IRateLimitBucketSnapshotSource
 {
     private readonly ConcurrentDictionary<string, RequestWindowState> _requestWindows = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, StreamConcurrencyState> _streamSlots = new(StringComparer.Ordinal);
@@ -351,6 +351,63 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
         Volatile.Read(ref _streamPartitionCount),
         _maxPartitions,
         Interlocked.Read(ref _forcedEvictions));
+
+    /// <inheritdoc />
+    public IReadOnlyList<RateLimitBucketSnapshot> ExportSpentBuckets(DateTimeOffset now, int maxBuckets)
+    {
+        var buckets = new List<RateLimitBucketSnapshot>();
+        foreach (var pair in _requestWindows)
+        {
+            if (buckets.Count >= maxBuckets)
+            {
+                break;
+            }
+
+            if (pair.Value.TryReadSpent(now, out var tokens, out var capacity))
+            {
+                buckets.Add(new RateLimitBucketSnapshot(pair.Key, tokens, capacity, now));
+            }
+        }
+
+        return buckets;
+    }
+
+    /// <inheritdoc />
+    public int RestoreBuckets(IReadOnlyList<RateLimitBucketSnapshot> buckets, DateTimeOffset now)
+    {
+        var staleThreshold = now - _partitionRetention;
+        var restored = 0;
+
+        foreach (var bucket in buckets)
+        {
+            if (string.IsNullOrEmpty(bucket.PartitionKey) ||
+                bucket.Capacity <= 0 ||
+                !double.IsFinite(bucket.Tokens) ||
+                bucket.AsOfUtc < staleThreshold)
+            {
+                continue;
+            }
+
+            // A snapshot stamped later than now means the clock moved back between the two
+            // processes. Refilling from that later instant would pause the bucket until the clock
+            // caught up, so it resumes from now instead.
+            var asOf = bucket.AsOfUtc > now ? now : bucket.AsOfUtc;
+            var state = RequestWindowState.Restore(
+                Math.Clamp(bucket.Tokens, -bucket.Capacity, bucket.Capacity),
+                bucket.Capacity,
+                asOf);
+
+            // TryAdd, not an overwrite: a partition that already took a request in this process
+            // holds a newer fill than the snapshot does.
+            if (_requestWindows.TryAdd(bucket.PartitionKey, state))
+            {
+                Interlocked.Increment(ref _requestPartitionCount);
+                restored++;
+            }
+        }
+
+        return restored;
+    }
 
     private void ReleaseSlots(ReadOnlySpan<string> keys)
     {
@@ -679,6 +736,10 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
         // a spent one without being told the tier.
         private int _lastCapacity;
 
+        // The refill rate of the last operation, so a snapshot can report the fill as it is now
+        // rather than as it was when the caller last sent a request.
+        private double _lastRefillPerSecond;
+
         // Read without the lock by the maintenance sweep, which sorts up to the whole table by it.
         // Taking the per-partition lock 50,000 times to order a list is a cost with no correctness
         // to show for it: a last-seen that is one operation stale only changes which of two
@@ -692,6 +753,40 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
         }
 
         public DateTimeOffset LastSeenUtc => new(Interlocked.Read(ref _lastSeenTicks), TimeSpan.Zero);
+
+        /// <summary>A bucket picked up from a snapshot: primed, holding what it held then.</summary>
+        public static RequestWindowState Restore(double tokens, int capacity, DateTimeOffset asOf) =>
+            new(asOf)
+            {
+                _tokens = tokens,
+                _lastCapacity = capacity,
+                _primed = true,
+            };
+
+        /// <summary>
+        /// Reads the fill as of <paramref name="now"/> without changing the bucket. False when the
+        /// bucket is full, or has never been applied to, and so has nothing worth writing down.
+        /// </summary>
+        public bool TryReadSpent(DateTimeOffset now, out double tokens, out int capacity)
+        {
+            lock (_sync)
+            {
+                capacity = _lastCapacity;
+                tokens = _tokens;
+                if (!_primed || capacity <= 0)
+                {
+                    return false;
+                }
+
+                var elapsedSeconds = (now - _lastRefillUtc).TotalSeconds;
+                if (elapsedSeconds > 0)
+                {
+                    tokens = Math.Min(capacity, tokens + (elapsedSeconds * _lastRefillPerSecond));
+                }
+
+                return tokens < capacity;
+            }
+        }
 
         /// <summary>
         /// Whether this bucket holds every token its tier allows, so dropping it would grant its
@@ -738,6 +833,7 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
                 }
 
                 _lastCapacity = capacity;
+                _lastRefillPerSecond = refillPerSecond;
 
                 // The refill anchor only ever moves forwards. Time can arrive out of order here for
                 // two reasons: the wall clock stepped back, or — far more often — two concurrent

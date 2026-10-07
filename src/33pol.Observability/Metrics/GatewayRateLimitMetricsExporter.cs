@@ -20,8 +20,15 @@ namespace Pol33.Observability.Metrics;
 /// </remarks>
 public sealed class GatewayRateLimitMetricsExporter(
     IAdaptiveRateLimitGovernor? governor = null,
-    IDistributedRateLimitStore? store = null) : IHostedService
+    IDistributedRateLimitStore? store = null,
+    IRateLimitUsageTracker? usage = null,
+    TimeProvider? timeProvider = null) : IHostedService
 {
+    /// <summary>Complete minutes the utilization ratio is averaged over.</summary>
+    public const int UtilizationWindowMinutes = 5;
+
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         GatewayMeters.Meter.CreateObservableGauge(
@@ -47,10 +54,33 @@ public sealed class GatewayRateLimitMetricsExporter(
             ObserveBackoff,
             description: "Partitions currently being told to wait longer than their bucket alone would say");
 
+        // limit_id is bounded the way the usage report is: the tracker holds at most
+        // RateLimiting:UsageReportMaxKeys limits and exports only the ones that drain one bucket.
+        GatewayMeters.Meter.CreateObservableGauge(
+            "gateway_rate_limit_utilization_ratio",
+            ObserveUtilization,
+            description: "Tokens kept per minute over the rate enforced, per limit that drains one "
+                + "bucket, averaged over the last 5 complete minutes");
+
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private IEnumerable<Measurement<double>> ObserveUtilization()
+    {
+        if (usage is null)
+        {
+            yield break;
+        }
+
+        foreach (var limit in usage.ReadLimitUtilization(UtilizationWindowMinutes, _timeProvider.GetUtcNow()))
+        {
+            yield return new Measurement<double>(
+                limit.Ratio,
+                new KeyValuePair<string, object?>("limit_id", limit.LimitId));
+        }
+    }
 
     private IEnumerable<Measurement<double>> ObserveAdaptiveFactors()
     {

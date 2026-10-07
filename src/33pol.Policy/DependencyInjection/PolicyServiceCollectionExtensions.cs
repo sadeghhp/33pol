@@ -30,7 +30,9 @@ public static class PolicyServiceCollectionExtensions
         services.AddHostedService<RateLimitMaintenanceHostedService>();
         services.AddSingleton<IRateLimitConfigAdminService, RateLimitConfigAdminService>();
         services.AddSingleton<ICorsConfigAdminService, CorsConfigAdminService>();
-        services.AddSingleton<IDistributedRateLimitStore, InMemoryDistributedRateLimitStore>();
+        services.AddSingleton<InMemoryDistributedRateLimitStore>();
+        services.AddSingleton<IDistributedRateLimitStore>(sp => sp.GetRequiredService<InMemoryDistributedRateLimitStore>());
+        services.AddSingleton<IRateLimitBucketSnapshotSource>(sp => sp.GetRequiredService<InMemoryDistributedRateLimitStore>());
         services.AddSingleton<InMemoryQuotaService>();
         services.AddSingleton<IQuotaService>(sp => sp.GetRequiredService<InMemoryQuotaService>());
         services.AddSingleton<IQuotaUsageSnapshotSource>(sp => sp.GetRequiredService<InMemoryQuotaService>());

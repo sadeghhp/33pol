@@ -209,6 +209,75 @@ public sealed class GatewayOptionsValidationTests
     }
 
     [Fact]
+    public void Validate_CircuitBreakerMinFailingCallersBelowOne_ReturnsError()
+    {
+        var options = new GatewayOptions
+        {
+            Resilience = new GatewayResilienceOptions { CircuitBreakerMinFailingCallers = 0 },
+        };
+
+        GatewayOptionsValidation.Validate(options)
+            .Should().ContainSingle(e => e.Contains(nameof(GatewayResilienceOptions.CircuitBreakerMinFailingCallers), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_TracingOff_IsAccepted()
+    {
+        new GatewayOptions().Tracing.IsEnabled.Should().BeFalse();
+        GatewayOptionsValidation.Validate(new GatewayOptions()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("http://alloy:4317", GatewayTracingOptions.Grpc, 1.0)]
+    [InlineData("https://collector.example/v1/traces", GatewayTracingOptions.HttpProtobuf, 0.0)]
+    public void Validate_TracingConfigured_IsAccepted(string endpoint, string protocol, double ratio)
+    {
+        var options = new GatewayOptions
+        {
+            Tracing = new GatewayTracingOptions { OtlpEndpoint = endpoint, OtlpProtocol = protocol, SampleRatio = ratio },
+        };
+
+        options.Tracing.IsEnabled.Should().BeTrue();
+        GatewayOptionsValidation.Validate(options).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("http://tempo:4318", GatewayTracingOptions.HttpProtobuf, "http://tempo:4318/v1/traces")]
+    [InlineData("http://tempo:4318/", GatewayTracingOptions.HttpProtobuf, "http://tempo:4318/v1/traces")]
+    [InlineData("https://collector.example/otlp/v1/traces", GatewayTracingOptions.HttpProtobuf, "https://collector.example/otlp/v1/traces")]
+    [InlineData("http://tempo:4317", GatewayTracingOptions.Grpc, "http://tempo:4317/")]
+    public void ResolveExportEndpoint_AddsTheTracesPathOnlyForHttpWithoutOne(string endpoint, string protocol, string expected)
+    {
+        var tracing = new GatewayTracingOptions { OtlpEndpoint = endpoint, OtlpProtocol = protocol };
+
+        tracing.ResolveExportEndpoint().Should().Be(new Uri(expected));
+    }
+
+    [Fact]
+    public void Tracing_DefaultsToHttp_WhichWorksWithoutHttp2()
+    {
+        new GatewayTracingOptions().OtlpProtocol.Should().Be(GatewayTracingOptions.HttpProtobuf);
+        new GatewayTracingOptions { OtlpEndpoint = "not a url" }.ResolveExportEndpoint().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("alloy:4317", GatewayTracingOptions.Grpc, 1.0, nameof(GatewayTracingOptions.OtlpEndpoint))]
+    [InlineData("ftp://collector", GatewayTracingOptions.Grpc, 1.0, nameof(GatewayTracingOptions.OtlpEndpoint))]
+    [InlineData("http://alloy:4317", "thrift", 1.0, nameof(GatewayTracingOptions.OtlpProtocol))]
+    [InlineData("http://alloy:4317", GatewayTracingOptions.Grpc, 1.5, nameof(GatewayTracingOptions.SampleRatio))]
+    [InlineData("http://alloy:4317", GatewayTracingOptions.Grpc, double.NaN, nameof(GatewayTracingOptions.SampleRatio))]
+    public void Validate_TracingMisconfigured_ReturnsError(string endpoint, string protocol, double ratio, string setting)
+    {
+        var options = new GatewayOptions
+        {
+            Tracing = new GatewayTracingOptions { OtlpEndpoint = endpoint, OtlpProtocol = protocol, SampleRatio = ratio },
+        };
+
+        GatewayOptionsValidation.Validate(options)
+            .Should().ContainSingle(e => e.Contains(setting, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Validate_CircuitBreakerSamplingWindowBelowOneSecond_ReturnsError()
     {
         var options = new GatewayOptions

@@ -75,6 +75,7 @@ public static class ObservabilityServiceCollectionExtensions
         services.AddHostedService<GatewayCircuitBreakerMetricsExporter>();
         services.AddHostedService<GatewayRateLimitMetricsExporter>();
         services.AddHostedService<GatewayCallerStreamsMetricsExporter>();
+        services.AddHostedService<GatewayProcessInfoMetricsExporter>();
 
         return services;
     }

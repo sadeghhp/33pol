@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ using Pol33.Core.RateLimiting;
 using Pol33.Core.Security;
 using Pol33.Core.Usage;
 using System.Security.Claims;
+using Pol33.Proxy.Diagnostics;
 using Pol33.Proxy.Errors;
 using Pol33.Proxy.Forwarding;
 using Pol33.Proxy.Parsing;
@@ -179,6 +181,8 @@ public sealed class ModelRouterMiddleware
             return;
         }
 
+        InferenceAccessLog.SetModel(context, modelConfig.Id);
+
         // Checked before grants, health and every other admission control: an operator has taken
         // this route out of service, so nothing downstream is entitled to admit it. Answered as
         // model_not_found, which is what GET /v1/models already says about it — a stopped model is
@@ -266,7 +270,15 @@ public sealed class ModelRouterMiddleware
 
         // Admission consumed the breaker's half-open probe permit. The lease guarantees it is released
         // on every exit path — including thrown exceptions — so the breaker cannot wedge in HalfOpen.
-        using var circuitLease = new CircuitBreakerProbeLease(_circuitBreakers, modelConfig.Id);
+        //
+        // The outcome is recorded against the caller: the key, or the client address block for
+        // keyless traffic. The breaker opens for every caller of the model, so it wants failures
+        // from more than one of them while more than one is using it.
+        var rateSubject = RateLimitPartition.ResolveSubject(context);
+        using var circuitLease = new CircuitBreakerProbeLease(
+            _circuitBreakers,
+            modelConfig.Id,
+            rateSubject.ApiKeyId ?? rateSubject.PartitionKey);
 
         var bulkheadLease = await _bulkhead.TryAcquireAsync(modelConfig.Id, context.RequestAborted).ConfigureAwait(false);
         if (bulkheadLease is null)
@@ -291,7 +303,6 @@ public sealed class ModelRouterMiddleware
 
         using (bulkheadLease)
         {
-            var rateSubject = RateLimitPartition.ResolveSubject(context);
             var ratePartitionKey = rateSubject.PartitionKey;
 
             // The stream-concurrency cap is part of rate limiting, so the same master switch governs it;
@@ -321,6 +332,7 @@ public sealed class ModelRouterMiddleware
                         streamAcquire.Scope,
                         RateLimitControl.Concurrency,
                         admitted: false);
+                    InferenceAccessLog.SetLimitDecision(context, admitted: false, streamAcquire.Scope);
                     // Zero rpm on purpose, not a missing value: this decision came from a slot
                     // count, and a slot count is not a per-minute rate. Passing streamAcquire.Limit
                     // here wrote MaxConcurrentStreams into the report's rpm columns, and because a
@@ -514,6 +526,7 @@ public sealed class ModelRouterMiddleware
             // fixed one made a large-context request time out purely because the backend was still
             // reading its prompt, and the breaker then counted that against a backend that was
             // working correctly.
+            var upstreamStarted = Stopwatch.GetTimestamp();
             var error = await _forwarder.SendAsync(
                 context,
                 modelConfig.Url,
@@ -522,9 +535,15 @@ public sealed class ModelRouterMiddleware
                 requestInfo.Stream,
                 _forwardTimeouts.ForRequestBody(requestBodyBytes),
                 context.RequestAborted).ConfigureAwait(false);
+            _metricsCollector.RecordUpstreamDuration(
+                modelConfig.Id,
+                Stopwatch.GetElapsedTime(upstreamStarted).TotalSeconds);
 
             if (error == ForwarderError.None)
             {
+                var upstreamStatus = context.Response.StatusCode;
+                InferenceAccessLog.SetUpstreamStatus(context, upstreamStatus);
+
                 // Usage capture runs during response disposal, inside SendAsync, so by now we know
                 // whether an event was actually enqueued. If it was not (unparseable or absent usage)
                 // nothing downstream will settle the reservation, so the finally must release it.
@@ -535,11 +554,22 @@ public sealed class ModelRouterMiddleware
                 // as one that times out — counting those as breaker successes closed a half-open
                 // breaker on the first 500 and kept it closed forever, while metrics and the recent
                 // requests feed reported the failure as success.
-                if (context.Response.StatusCode >= StatusCodes.Status500InternalServerError)
+                //
+                // Only the statuses that say the backend, or the hop in front of it, is not serving
+                // count against the breaker: 502, 503 and 504. A 500 is an answer, and model servers
+                // give it for one caller's request shape (a tool schema they cannot compile) while
+                // serving everyone else, so counting it let one caller's failing requests close a
+                // model for every team. It is left as no outcome rather than a success: a half-open
+                // breaker is not closed by it either.
+                if (upstreamStatus >= StatusCodes.Status500InternalServerError)
                 {
-                    circuitLease.RecordFailure();
+                    if (IsBackendUnavailable(upstreamStatus))
+                    {
+                        circuitLease.RecordFailure();
+                    }
+
                     inferenceScope.SetOutcome(false, "upstream_5xx");
-                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "upstream_5xx");
+                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "upstream_5xx", upstreamStatus);
                     RecordRecentRequest(
                         context,
                         modelConfig.Id,
@@ -557,17 +587,17 @@ public sealed class ModelRouterMiddleware
                 // client got an error, so it counts as one on the dashboard. Conflating them meant a
                 // model rejecting every call with 400 reported "0 errors, 0.00% error rate" beside a
                 // feed full of red rows.
-                var clientError = context.Response.StatusCode >= StatusCodes.Status400BadRequest;
+                var clientError = upstreamStatus >= StatusCodes.Status400BadRequest;
                 circuitLease.RecordSuccess();
                 if (clientError)
                 {
                     inferenceScope.SetOutcome(false, "upstream_4xx");
-                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "upstream_4xx");
+                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "upstream_4xx", upstreamStatus);
                 }
                 else
                 {
                     inferenceScope.SetOutcome(true);
-                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "success");
+                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "success", upstreamStatus);
                 }
 
                 RecordRecentRequest(
@@ -888,6 +918,15 @@ public sealed class ModelRouterMiddleware
         RecordRecentRequest(context, modelId, started, isStreaming, success: false, outcome: outcome);
     }
 
+    /// <summary>
+    /// The proxied statuses the circuit breaker reads as the backend not serving: bad gateway,
+    /// service unavailable and gateway timeout.
+    /// </summary>
+    internal static bool IsBackendUnavailable(int statusCode) =>
+        statusCode is StatusCodes.Status502BadGateway
+            or StatusCodes.Status503ServiceUnavailable
+            or StatusCodes.Status504GatewayTimeout;
+
     private static MetricCaller CallerOf(HttpContext context) =>
         MetricCaller.From(
             context.Items.TryGetValue(TenantContextKeys.HttpContextItemKey, out var value)
@@ -974,6 +1013,8 @@ public sealed class ModelRouterMiddleware
         string? upstreamUrl = null,
         InferenceUsageCapture? usage = null)
     {
+        InferenceAccessLog.SetOutcome(context, outcome ?? (success ? "success" : "error"));
+
         var requestId = ResolveRequestId(context);
         var tenant = ResolveTenant(context);
         var tenantId = tenant?.TenantId;

@@ -69,6 +69,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<ISqliteDatabaseInfo, Maintenance.SqliteDatabaseInfo>();
         services.AddScoped<IGatewayErrorArchive, GatewayErrorRepository>();
         services.AddScoped<IQuotaUsageSnapshotStore, QuotaUsageSnapshotStore>();
+        services.AddScoped<IRateLimitBucketSnapshotStore, RateLimitBucketSnapshotStore>();
         services.AddScoped<IGatewayConfigStore, GatewayConfigStore>();
         services.AddScoped<ICorsSettingsRepository, CorsSettingsRepository>();
         services.AddScoped<IRateLimitSettingsRepository, RateLimitSettingsRepository>();

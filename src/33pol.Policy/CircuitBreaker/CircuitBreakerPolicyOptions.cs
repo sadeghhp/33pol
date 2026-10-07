@@ -43,9 +43,20 @@ public sealed class CircuitBreakerPolicyOptions
     /// </remarks>
     public TimeSpan HalfOpenProbeTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Distinct callers whose requests must have failed in the window before the breaker opens.
+    /// </summary>
+    /// <remarks>
+    /// An open breaker refuses every caller of the model. With one, a single caller sending requests
+    /// that time out could close a backend that was answering everyone else. The requirement is
+    /// waived when fewer callers than this used the backend in the window.
+    /// </remarks>
+    public int MinFailingCallers { get; init; } = 2;
+
     public static CircuitBreakerPolicyOptions FromGatewayResilience(GatewayResilienceOptions resilience) =>
         new()
         {
+            MinFailingCallers = Math.Max(1, resilience.CircuitBreakerMinFailingCallers),
             FailureThreshold = resilience.CircuitBreakerFailureThreshold,
             BreakDuration = TimeSpan.FromSeconds(resilience.CircuitBreakerBreakDurationSeconds),
             SamplingWindow = TimeSpan.FromSeconds(Math.Max(1, resilience.CircuitBreakerSamplingWindowSeconds)),

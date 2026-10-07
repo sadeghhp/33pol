@@ -181,6 +181,20 @@ public sealed class RateLimitingOptions
     /// operator is watching out of the report.
     /// </summary>
     public int UsageReportMaxKeys { get; set; } = 500;
+
+    /// <summary>
+    /// How often the spent token buckets are written to the database, so a restart carries on from
+    /// the fill the last process left. 0 turns it off, and every bucket then starts full after a
+    /// restart. Needs a database; without one nothing is written.
+    /// </summary>
+    /// <remarks>
+    /// A bucket restored from a snapshot refills for the time that passed since it was written, so
+    /// the interval bounds what a restart forgives: at most this many seconds of spending.
+    /// </remarks>
+    public int BucketSnapshotIntervalSeconds { get; set; } = 10;
+
+    /// <summary>Most buckets written per snapshot. Full buckets are never written.</summary>
+    public int BucketSnapshotMaxBuckets { get; set; } = 5000;
 }
 
 /// <summary>

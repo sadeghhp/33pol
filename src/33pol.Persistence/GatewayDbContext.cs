@@ -59,6 +59,8 @@ public sealed class GatewayDbContext : DbContext
 
     public DbSet<MaintenanceStateEntity> MaintenanceState => Set<MaintenanceStateEntity>();
 
+    public DbSet<RateLimitBucketSnapshotEntity> RateLimitBucketSnapshots => Set<RateLimitBucketSnapshotEntity>();
+
     /// <summary>
     /// Stores every <see cref="DateTimeOffset"/> as its UTC tick count (INTEGER) rather than the EF SQLite
     /// default (TEXT). SQLite refuses <c>ORDER BY</c> on DateTimeOffset TEXT columns (it threw 500s on the

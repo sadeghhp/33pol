@@ -123,19 +123,21 @@ public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
         return entered;
     }
 
-    public void RecordSuccess(string modelId)
+    /// <param name="caller">Who sent the request; see <see cref="CircuitBreaker.RecordFailure"/>.</param>
+    public void RecordSuccess(string modelId, string? caller = null)
     {
         var breaker = GetBreaker(modelId);
         var before = breaker.State;
-        breaker.RecordSuccess();
+        breaker.RecordSuccess(caller);
         NotifyStateChange(modelId, before, breaker.State);
     }
 
-    public void RecordFailure(string modelId)
+    /// <inheritdoc cref="RecordSuccess"/>
+    public void RecordFailure(string modelId, string? caller = null)
     {
         var breaker = GetBreaker(modelId);
         var before = breaker.State;
-        breaker.RecordFailure();
+        breaker.RecordFailure(caller);
         NotifyStateChange(modelId, before, breaker.State);
     }
 
@@ -182,7 +184,7 @@ public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
         if (after == CircuitState.Open)
         {
             _logger.LogWarning(
-                "Circuit breaker opened for model {ModelId} after {FailureThreshold} consecutive backend failures; " +
+                "Circuit breaker opened for model {ModelId} after at least {FailureThreshold} backend failures in its sampling window; " +
                 "rejecting requests for {BreakDurationSeconds}s",
                 modelId,
                 _policyOptions.FailureThreshold,

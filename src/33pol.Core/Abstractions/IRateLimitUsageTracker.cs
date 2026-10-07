@@ -72,6 +72,13 @@ public interface IRateLimitUsageTracker
     /// </summary>
     RateLimitUsageSeries? BuildSeries(int minutes, int bucketMinutes, string? limitId, bool anonymousBucket, DateTimeOffset now) =>
         null;
+
+    /// <summary>
+    /// How close each limit that drains one bucket is to its rate, over the last
+    /// <paramref name="minutes"/> complete minutes. Tiers are left out: every caller of a tier has a
+    /// bucket of its own, so their sum is not comparable with the limit.
+    /// </summary>
+    IReadOnlyList<RateLimitLimitUtilization> ReadLimitUtilization(int minutes, DateTimeOffset now) => [];
 }
 
 /// <summary>How one rate stage ended, from the point of view of the limits in it.</summary>
