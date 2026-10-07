@@ -53,6 +53,39 @@ assets are self-hosted fonts only (Alpine is not published).
 | Errors | `#/errors` | Persisted, grouped failures: time-range presets, model / status / code facets, occurrence drill-down with stack trace, request-ID cross-link, JSON+CSV export, clear all |
 | Settings | `#/settings` | Config status, rate limits (tiers, scoped rules, scheduled windows, calendar), tenant model allowlist, observability links |
 
+### Monitoring panels (Grafana, Prometheus)
+
+The rail has a **Monitoring** group with a link per panel the gateway is configured to serve. Each
+opens in a new tab on the gateway's own address:
+
+| Panel | Path | Upstream setting (compose variable) |
+|-------|------|-------------------------------------|
+| Grafana | `/admin/grafana/` | `Gateway:Panels:GrafanaUrl` (`GATEWAY_PANELS_GRAFANA_URL`, default `http://grafana:3000`) |
+| Prometheus | `/admin/prometheus/` | `Gateway:Panels:PrometheusUrl` (`GATEWAY_PANELS_PROMETHEUS_URL`, default `http://prometheus:9090`) |
+
+Both tools stay published on loopback only. The gateway forwards to them over the compose network,
+so the one port that is already reachable is the only one that has to be.
+
+- **Who gets in.** An **Operator** key, the same check as `/metrics`: both panels show every tenant's
+  traffic. The group is hidden for a key without that role, and a panel that does not answer the
+  gateway is marked **offline**.
+- **How the tab is authenticated.** The console sends its key as a header, which a tab opened on
+  Grafana cannot do. Clicking a link calls `POST /admin/api/panels/session`, and the gateway sets a
+  cookie (`33pol_panels`: `HttpOnly`, `SameSite=Strict`, scoped to the panel's path, 8 hours by
+  default — `Gateway:Panels:SessionMinutes`). Only the panel routes accept it; `/admin/api` still
+  requires the header. A request carrying the cookie is refused when the browser reports that a page
+  on another origin started it. **Sign out** removes the cookie, and a gateway restart ends every
+  panel session; open the panel from the console again.
+- **Scripts** can skip the cookie and send the key: `curl -H "X-API-Key: …" https://<gateway>/admin/prometheus/api/v1/query?query=up`.
+- **Grafana's own sign-in still applies** after the gateway's, unless `GRAFANA_ANONYMOUS_VIEWER=true`
+  lets anyone who reaches Grafana read the dashboards.
+- **Public address.** Set `GRAFANA_ROOT_URL` and `PROMETHEUS_EXTERNAL_URL` to the gateway's address
+  (ending in `/admin/grafana/` and `/admin/prometheus/`) so redirects, Grafana Live and the links in
+  alerts are right. See [deploy/docker/.env.example](../deploy/docker/.env.example).
+
+The panels are other people's applications served from the console's origin, so they are outside
+the console's CSP: see the threat model below.
+
 ### Logs vs Errors
 
 Two panes, deliberately different, and the distinction is what keeps either useful:
@@ -203,6 +236,7 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 **API key metadata:** Create or **Edit** keys with **Label**, **Assignee**, **Cost center**, and **Description**. Assignee is for ownership display; cost center is independent and drives FinOps rollups when set (overrides tenant default on inference). List with `GET /admin/api/keys?includeUsageSummary=true` for month-to-date cost/request counts and **Last used**.
 
 **Usage filters:** Usage tab supports **Cost center** and **API key** filters on rollups (cost center) and billing events (both). Use **Usage** on a key row to jump here filtered to that key.
+| Monitoring panels | `GET /admin/api/panels` (configured panels and whether each answers), `POST` / `DELETE /admin/api/panels/session` (all Operator); the panels themselves at `/admin/grafana/*` and `/admin/prometheus/*` |
 | Settings | `GET /admin/api/config/status`, `POST /admin/api/config/reload`, `GET/PUT /admin/api/rate-limits`, `GET /admin/api/rate-limits/schedule`, `POST /admin/api/rate-limits/schedule/preview`, `POST /admin/api/rate-limits/windows/preview`, `GET /admin/api/rate-limits/usage` |
 
 **Errors query parameters** (shared by groups, occurrences and export): `from`, `to` (ISO-8601),
@@ -318,6 +352,7 @@ Rotating **KeyPepper** invalidates stored upstream secrets — re-enter API keys
 | **XSS** on `/admin` steals the admin key | Trusted network; CSP; short-lived admin keys |
 | **Shared workstation** | **Sign out** or private browser profile |
 | **Key in URL/history** | Model `apiKey` in POST body only; admin key in header only |
+| **A script running in Grafana or Prometheus** reads the admin key: both are served from the console's origin and share its `localStorage` | Operator keys only reach the panels; keep Grafana editors and plugins to people who already hold an admin key; set `GATEWAY_PANELS_GRAFANA_URL=` / `GATEWAY_PANELS_PROMETHEUS_URL=` to turn a panel off |
 
 ## Docker + host LLM (LM Studio)
 

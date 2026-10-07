@@ -90,6 +90,11 @@ export const IconFileText = createIcon([
   <line x1="16" y1="13" x2="8" y2="13" />,
   <line x1="16" y1="17" x2="8" y2="17" />,
 ]);
+export const IconExternalLink = createIcon([
+  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />,
+  <polyline points="15 3 21 3 21 9" />,
+  <line x1="10" y1="14" x2="21" y2="3" />,
+]);
 export const IconActivity = createIcon(<polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />);
 export const IconPause = createIcon([
   <rect x="6" y="4" width="4" height="16" />,

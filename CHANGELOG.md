@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — Grafana and Prometheus on the gateway's address
+
+- **`/admin/grafana/` and `/admin/prometheus/`.** The gateway forwards both tools from its own port,
+  for Operator keys, and the console's rail links to them under **Monitoring**. Until now they were
+  reachable only on the host's loopback, which on a remote host meant an SSH tunnel.
+- **A panel session cookie.** A browser tab cannot send the console's `X-API-Key` header, so the
+  console trades its key for a cookie that only the panel routes accept
+  (`POST /admin/api/panels/session`). The admin API still authenticates by header alone.
+- **Compose:** Grafana now serves from the `/admin/grafana/` sub-path and Prometheus is told its
+  external URL. Grafana pages on the published port moved to `http://localhost:3000/admin/grafana/`
+  (old URLs redirect; the API, health check and datasource are unchanged). New variables:
+  `GRAFANA_ROOT_URL`, `PROMETHEUS_EXTERNAL_URL`, `GRAFANA_ANONYMOUS_VIEWER`,
+  `GATEWAY_PANELS_GRAFANA_URL`, `GATEWAY_PANELS_PROMETHEUS_URL`.
+
 ### Observability — per-key peaks and a per-tenant throttling alert
 
 - **`gateway_key_open_streams` and `gateway_key_open_streams_peak`**, labelled `tenant` and `key`:

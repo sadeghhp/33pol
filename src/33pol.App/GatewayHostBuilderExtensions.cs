@@ -7,6 +7,7 @@ using OpenTelemetry.Metrics;
 using Pol33.Api.DependencyInjection;
 using Pol33.Api.Endpoints;
 using Pol33.App.Metrics;
+using Pol33.App.Panels;
 using Pol33.Core.Configuration;
 using Pol33.Observability.Metrics;
 using Pol33.Proxy.DependencyInjection;
@@ -158,6 +159,7 @@ public static class GatewayHostBuilderExtensions
         app.MapAdminUsageEndpoints();
         app.MapAdminOverviewEndpoints();
         app.MapMaintenanceAdminEndpoints();
+        app.MapGatewayPanelEndpoints();
         app.MapModelsEndpoints();
         // Ahead of the static-file handler so the console's assets are compressed, and scoped to
         // /admin rather than global. The scope is the load-bearing part: WebApplication runs the
@@ -170,8 +172,11 @@ public static class GatewayHostBuilderExtensions
         // middleware below; everything else reaches them without a compressor in the way.
         // Within the branch the compressor still wraps the admin API as well as the assets — which
         // is exactly why text/event-stream is excluded where it is registered.
+        // The Grafana and Prometheus panels are left out: they compress their own responses, and a
+        // second compressor here would buffer what they stream.
         app.UseWhen(
-            context => context.Request.Path.StartsWithSegments("/admin", StringComparison.OrdinalIgnoreCase),
+            context => context.Request.Path.StartsWithSegments("/admin", StringComparison.OrdinalIgnoreCase)
+                       && !GatewayPanelCatalog.IsPanelPath(context.Request.Path),
             admin => admin.UseResponseCompression());
         app.UseDefaultFiles();
         app.UseStaticFiles(new StaticFileOptions
