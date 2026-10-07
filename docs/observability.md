@@ -70,15 +70,29 @@ Queries that aggregate (`sum by (model)`, `sum(rate(...))`) read the same as bef
 | `gateway_inference_errors_total` | Counter | `model`, `code` (error catalog code, or `unknown`), `tenant`, `key` |
 | `gateway_inference_duration_seconds` | Histogram | `model`, `tenant`, `key` |
 | `gateway_time_to_first_token_seconds` | Histogram | `model` |
+| `gateway_upstream_duration_seconds` | Histogram | `model` |
 | `gateway_active_streams` | UpDownCounter | `model` |
 | `gateway_active_requests` | UpDownCounter | `model` |
 | `gateway_key_open_streams` | ObservableGauge | `tenant`, `key` |
 | `gateway_key_open_streams_peak` | ObservableGauge | `tenant`, `key` |
 | `gateway_inference_route_total` | Counter | `model`, `route` (`chat`/`completions`/`embeddings`/`rerank`/`unknown`), `stream` |
 | `gateway_model_resolve_total` | Counter | `result` (`resolved`/`alias`/`not_found`) |
-| `gateway_forward_attempts_total` | Counter | `model`, `outcome` |
+| `gateway_forward_attempts_total` | Counter | `model`, `outcome`, `upstream_status` |
 
-`outcome` distinguishes why a forward ended: `success`, `upstream_error`, `upstream_timeout`, `upstream_first_byte_timeout`, `stream_idle_timeout`, `upstream_body_error`, `client_write_timeout`, `client_canceled`, `backend_unhealthy`, `circuit_open`, `bulkhead_full`, `budget_exceeded`. The outcomes that count as backend ill-health against the circuit breaker are `upstream_error`, `upstream_timeout`, `upstream_first_byte_timeout` and `upstream_body_error` — see `ModelRouterMiddleware`.
+`outcome` distinguishes why a forward ended: `success`, `upstream_error`, `upstream_timeout`, `upstream_first_byte_timeout`, `stream_idle_timeout`, `upstream_body_error`, `client_write_timeout`, `client_canceled`, `backend_unhealthy`, `circuit_open`, `bulkhead_full`, `budget_exceeded`. The outcomes that count as backend ill-health against the circuit breaker are `upstream_error`, `upstream_timeout`, `upstream_first_byte_timeout` and `upstream_body_error` — see `ModelRouterMiddleware`. An `upstream_5xx` counts only when the status is 502, 503 or 504: a 500 is an answer, and model servers give it for one caller's request shape while serving everyone else.
+
+`upstream_status` is the status the model server answered with (`200`, `400`, `500`, `503`), or `none` when it never answered: a timeout, a broken connection, or a request the gateway refused before forwarding. It separates a backend that is failing from one caller's requests being refused by it:
+
+```promql
+sum by (model, upstream_status) (rate(gateway_forward_attempts_total{upstream_status!="none"}[5m]))
+```
+
+`gateway_upstream_duration_seconds` is the time the model server held a request, from the start of the forward to the end of the response, with the same buckets as `gateway_inference_duration_seconds`. The difference between the two is what the gateway added, queueing included. A histogram cannot be subtracted from another, so read the overhead as a mean:
+
+```promql
+(sum by (model) (rate(gateway_inference_duration_seconds_sum[5m])) - sum by (model) (rate(gateway_upstream_duration_seconds_sum[5m])))
+  / sum by (model) (rate(gateway_upstream_duration_seconds_count[5m]))
+```
 
 `upstream_timeout` means response headers never arrived, so the backend never answered at all. Its allowance is `Gateway:Resilience:ForwardTimeoutSeconds` widened by `ForwardTimeoutSecondsPerRequestMegabyte` for every megabyte of prompt forwarded (capped at `MaxForwardTimeoutSeconds`), because time to first byte scales with the context the backend has to pre-fill — a flat allowance made long-context requests look like a dead backend and opened the breaker on models that were working.
 
@@ -121,6 +135,12 @@ The peak resets with the process, so read it only after the gateway has been up 
 | `gateway_circuit_breaker_transitions_total` | Counter | `model`, `to_state` |
 | `gateway_bulkhead_rejections_total` | Counter | `model` |
 | `gateway_bulkhead_inflight` | UpDownCounter | `model` |
+| `gateway_bulkhead_queued` | UpDownCounter | `model` |
+| `gateway_bulkhead_queue_wait_seconds` | Histogram | `model` |
+| `gateway_rate_limit_utilization_ratio` | ObservableGauge | `limit_id` |
+| `gateway_process_start_time_seconds` | ObservableGauge | — |
+| `gateway_build_info` | ObservableGauge | `version` (always 1) |
+| `gateway_config_version` | ObservableGauge | `section` (`general`) |
 
 `gateway_rate_limit_decisions_total` counts every decision of the inference limiter against the caller it was made for. A request that passes the rate stage is one `admitted`; a refusal is one `refused` with the `scope` that refused (`global`, `tenant`, `api_key`, `model`, `tenant_model`, `api_key_model`). An admission has `scope="none"`. A stream cap is checked after the rate stage, so a streaming request it refuses is counted twice: `admitted` with `control="rate"`, then `refused` with `control="concurrency"`. The two outcomes therefore sum to decisions, not to requests. A caller's refusal ratio:
 
@@ -130,6 +150,12 @@ sum by (tenant, key) (rate(gateway_rate_limit_decisions_total{outcome="refused"}
 ```
 
 `model` is `unknown` on a decision made before the request body is parsed. Tenant, key and global limits are decided first and gate the parse, so on a gateway with no model-scoped rule every decision except a stream-cap refusal has `model="unknown"`. Use the request series for traffic by model.
+
+`gateway_rate_limit_utilization_ratio` is the tokens a limit kept per minute over the rate it enforces, averaged over the last 5 complete minutes. `limit_id` is the id the usage report uses: `model:<id>`, `tenant:<id>`, `api_key:<id>`, `tenant_model:<a>|<b>`, `api_key_model:<a>|<b>` or `global:*`. Only limits that drain one bucket are exported. The default tier and the plans are not, because each caller of a tier has a bucket of its own and their sum is not a share of one limit. It comes from the in-memory usage tracker, so it holds at most `RateLimiting:UsageReportMaxKeys` limits and starts empty after a restart. `GatewayModelNearCeiling` reads the `model:` ones.
+
+`gateway_bulkhead_queue_wait_seconds` is how long a request waited for a forwarding slot, recorded only for requests that had to queue, whether or not they got one. It rises before `gateway_bulkhead_rejections_total` does.
+
+`gateway_process_start_time_seconds` changes when the process restarts, and `gateway_config_version` rises on every stored configuration change (rate limits, quotas, CORS, routes). `GatewayRestarted` and `GatewayConfigChanged` report them. A circuit breaker opens when its window holds enough failures from at least `Gateway:Resilience:CircuitBreakerMinFailingCallers` callers (default 2), or from the only caller a model had in that window.
 
 `gateway_rate_limit_rejections_total` is unchanged and is still what `GatewayRateLimitRefusing` reads. It also counts the limiters with no caller to name: the control plane (`rate_limit:control_plane`), failed credentials (`auth_failure`) and the anonymous admission guard.
 
@@ -209,6 +235,8 @@ On Grafana's published port the pages are under the same prefix
 | **33pol Models** | http://localhost:3000/d/33pol-models/33pol-models | [33pol-models.json](../deploy/grafana/dashboards/33pol-models.json) |
 | **33pol Platform** | http://localhost:3000/d/33pol-platform/33pol-platform | [33pol-platform.json](../deploy/grafana/dashboards/33pol-platform.json) |
 | **33pol Cost, tenants & keys** | http://localhost:3000/d/33pol-finops/33pol-finops | [33pol-finops.json](../deploy/grafana/dashboards/33pol-finops.json) |
+| **33pol Tenants** | http://localhost:3000/d/33pol-tenants/33pol-tenants | [33pol-tenants.json](../deploy/grafana/dashboards/33pol-tenants.json) |
+| **33pol Capacity** | http://localhost:3000/d/33pol-capacity/33pol-capacity | [33pol-capacity.json](../deploy/grafana/dashboards/33pol-capacity.json) |
 | **33pol Logs** (search, see [Logs](#logs)) | http://localhost:3000/d/33pol-logs/33pol-logs | [33pol-logs.json](../deploy/grafana/dashboards/33pol-logs.json) |
 
 **Ops dashboard:** overview stats (RPS, error rate, duration p99, TTFT p95, in-flight requests, active streams, share of backends healthy, billing discrepancies), RED including time-to-first-token percentiles, streaming/policy with the timeout split, FinOps/usage writer/reconciliation, backend health and circuit state.
@@ -220,6 +248,10 @@ On Grafana's published port the pages are under the same prefix
 **Platform dashboard:** scrape `up`, models configured, rate-limit partition fill, forced evictions, adaptive factor, backed-off partitions, and the `dotnet_*` process series (working set, large-object heap, bytes allocated per request, gen2, GC pause, thread-pool queue).
 
 **Cost dashboard:** today's and month-to-date spend, unpriced models, anonymous share, spend by tenant and model, budget and quota ratios, and the top API keys. Tenants are the user dimension. Gauges on this board are empty until a database is configured.
+
+**Tenants dashboard:** requests, errors, tokens, refusals by limit and request duration, per tenant and per key, with each key's share of a model and its open streams. Filter by **Tenant**, **Key** and **Model**.
+
+**Capacity dashboard:** uptime, release and configuration version; utilization of each model rule and of every other single-bucket limit; adaptive factor; in-flight and queued requests with queue wait; upstream duration beside the gateway's own overhead; and what the backends answer, by status.
 
 The timeout series are kept apart on purpose: `upstream_timeout` and `upstream_first_byte_timeout` are the ones the circuit breaker counts, so a rise in `stream_idle_timeout` alongside a closed breaker is the expected shape, not a contradiction. Watch TTFT p99 against `Gateway:Resilience:ForwardTimeoutSeconds` — the two panels sit side by side because a TTFT distribution creeping toward the allowance is what precedes `upstream_timeout` outcomes.
 
@@ -237,12 +269,20 @@ After changing the JSON or datasource provisioning, restart Grafana: `docker com
 
 `GatewayTenantThrottled` fires for one tenant when more than 10% of that tenant's rate-limit decisions over 5 minutes were refusals, with at least 20 decisions, held 10 minutes. It reads `gateway_rate_limit_decisions_total`, so it names the tenant, and it carries the tenant slug as a `team` label so an Alertmanager route can send it to that tenant's team; with no such route it goes to the gateway owner. `GatewayRateLimitRefusing` is kept beside it: it judges the gateway as a whole and names the limit, not the caller. While every key sits in one tenant the two fire together. See [the runbook](runbooks/rate-limit-admin.md#tenant-throttled).
 
+`GatewayRetryStorm` fires for one key when more than 80% of its rate-limit decisions over 5 minutes were refusals and it is sending no slower than 5 minutes earlier, held 5 minutes. It carries the tenant slug as `team`, like `GatewayTenantThrottled`. `GatewayNoisyNeighbour` fires when one key sends more than half of a model's requests while a tenant other than its own is being refused; it stays with the gateway owner. `GatewayModelNearCeiling` fires when a `model` rule has run above 85% of its rate for 15 minutes, with `team: capacity` for a route to whoever owns the backends. See [the runbook](runbooks/rate-limit-admin.md#retry-storm).
+
+`GatewayModelAvailabilityFastBurn` (critical) and `GatewayModelAvailabilitySlowBurn` (warning) judge each model against an objective of 99.9% of requests not ending in a gateway or upstream failure. The fast one needs 14.4 times the allowed failure share over both the last hour and the last 5 minutes; the slow one needs 6 times over 6 hours and 30 minutes. A 4xx the backend returned, a budget refusal and a client that hung up are not failures here. `GatewayTimeToFirstTokenHigh` fires when a model's p95 time to first token has been more than 20% above its own p95 over the last 7 days for 15 minutes.
+
+`GatewayRestarted` and `GatewayConfigChanged` are `severity: info`: they are what to look for first when another alert fires. `GatewayCircuitBreakerOpen` now lists the callers whose requests failed, by share.
+
+`GatewayProbeFailing`, `GatewayProbeCannotReachGateway` and `GatewayProbeStale` live in `33pol-probe.yml` and read the [synthetic probe](#synthetic-probe). With no probe scraped they cannot fire.
+
 A rule that fires notifies nobody by itself. The compose observability profile runs Alertmanager beside Prometheus, with one receiver that needs a webhook URL before it delivers anything: see [deploy/docker/README.md](../deploy/docker/README.md#alert-delivery). The Helm chart ships a ServiceMonitor only; routing is the cluster Alertmanager's.
 
 Validate rules:
 
 ```bash
-promtool check rules deploy/prometheus/alerts/33pol.yml deploy/prometheus/alerts/33pol-scrape.yml
+promtool check rules deploy/prometheus/alerts/33pol.yml deploy/prometheus/alerts/33pol-scrape.yml deploy/prometheus/alerts/33pol-probe.yml
 promtool test rules deploy/prometheus/alerts/tests/*_test.yml
 ```
 
@@ -270,6 +310,12 @@ The admin Overview evaluates the same conditions in-process and lists them under
 | — | `key_expiring` / `key_idle` | info | keys expiring within 7 d / unused for 30 d |
 | `GatewayRateLimitRefusing` | `rate_limit_refusing` | warning | ≥ 10 % of rate-limit decisions refused over 5 m, ≥ 20 decisions, for 5 m |
 | `GatewayTenantThrottled` | — | warning | > 10 % of one tenant's rate-limit decisions refused over 5 m, ≥ 20 decisions, for 10 m |
+| `GatewayRetryStorm` | — | warning | > 80 % of one key's rate-limit decisions refused over 5 m, ≥ 20 decisions, not slowing down, for 5 m |
+| `GatewayNoisyNeighbour` | — | warning | one key > 50 % of a model's requests while another tenant is refused, for 5 m |
+| `GatewayModelNearCeiling` | — | warning | a `model` rule above 85 % of its rate, for 15 m |
+| `GatewayModelAvailabilityFastBurn` / `SlowBurn` | — | critical / warning | failure share above 1.44 % over 1 h and 5 m / above 0.6 % over 6 h and 30 m |
+| `GatewayTimeToFirstTokenHigh` | — | warning | p95 over 15 m more than 20 % above the model's 7-day p95, ≥ 20 streams, for 15 m |
+| `GatewayRestarted` / `GatewayConfigChanged` | — | info | process start time / configuration version changed |
 | `GatewayRateLimitPartitionsNearCeiling` | `rate_limit_partitions_near_ceiling` | warning | fuller partition table / ceiling (floored at 1) > 0.8, for 10 m — the rule's own expression |
 | — | `rate_limit_tracker_saturated` | info | the usage tracker dropped at least one decision (a dimension was full); while it lasts |
 | — | `rate_limit_adaptive_shedding` | info | adaptive load shedding holding at least one model below its configured rate; while it lasts |
@@ -316,12 +362,59 @@ If the shipper or Loki is down, lines are not lost as long as Docker still holds
 50 MB per container by default): Alloy remembers how far it read and resumes from there. Loki
 refuses lines older than a week.
 
+### One line per request
+
+Every inference request writes one line when it ends, whoever answered it: the rate limiter, the router, the model server or authentication.
+
+```text
+[14:03:22 INF] inference_request request_id=req_5b1c… tenant="easy" key="easy-prod-1" model="qwen3" stream=True status=200 outcome=success limit_decision=admitted limit_scope=none upstream_status=200 duration_ms=1840
+```
+
+| Field | Value |
+|-------|-------|
+| `request_id` | The id the gateway minted, also in `X-Request-Id` unless the client sent its own. |
+| `tenant`, `key` | The tenant slug and the key's label, as on the metrics. Never the secret. `anonymous` and `(none)` for keyless traffic. Quoted, like `model`, because a key label may hold spaces. |
+| `model` | The canonical model id; the name the client sent when the registry does not know it; `unknown` when the body was not parsed. |
+| `status` | The status the client got. |
+| `outcome` | `success`, a forward outcome (`upstream_5xx`, `upstream_timeout`, `circuit_open`, …), or the gateway's error code (`rate_limit_exceeded`, `invalid_api_key`, …). |
+| `limit_decision`, `limit_scope` | `admitted` or `refused`, and the scope that refused (`tenant`, `api_key`, `model`, …). `none` when rate limiting is off or the request did not reach it. |
+| `upstream_status` | What the model server answered; `none` when it never did. |
+| `duration_ms` | Whole request, as the client saw it. |
+
+In Grafana, `{service="gateway"} |= "inference_request" |= "tenant=\"easy\""` finds one tenant's requests, and a request id finds one request with every other line it produced. To send these lines to Splunk, copy [splunk.alloy.example](../deploy/alloy/splunk.alloy.example): see [deploy/docker/README.md](../deploy/docker/README.md#request-lines-to-splunk).
+
 The admin console's **Logs** tab is a different thing: an in-memory tail of warnings and errors
 from the running process, emptied by a restart.
 
 ## Traces
 
-Sample OpenTelemetry Collector config: [deploy/otel-collector/config.yaml](../deploy/otel-collector/config.yaml).
+Tracing is off until `Gateway:Tracing:OtlpEndpoint` is set. With it set, each `/v1` request is one server span with one client span under it for the forward to the model server, exported over OTLP.
+
+| Setting | Default | |
+|---------|---------|---|
+| `Gateway:Tracing:OtlpEndpoint` | empty | For example `http://tempo:4318`. Empty records nothing. Compose: `GATEWAY_TRACING_OTLP_ENDPOINT`. |
+| `Gateway:Tracing:OtlpProtocol` | `http/protobuf` | Spans are posted to `/v1/traces` on the endpoint when it names no path. `grpc` needs HTTP/2, which the compose stack switches off for the gateway process. |
+| `Gateway:Tracing:SampleRatio` | `1` | Share of requests traced when the caller sent no `traceparent`. Compose: `GATEWAY_TRACING_SAMPLE_RATIO`. |
+| `Gateway:Tracing:ServiceName` | `33pol-gateway` | The `service.name` on the spans. |
+
+A request that carries a W3C `traceparent` header joins the caller's trace and follows the caller's sampling decision. The gateway writes its own `traceparent` on the forwarded request, so a model server that reads the header continues the same trace. The server span carries `gateway.request_id`, `gateway.tenant`, `gateway.key`, `gateway.model`, `gateway.outcome`, `gateway.limit_decision` and `gateway.limit_scope`. The admin API, `/metrics`, the health endpoints and the gateway's own health probes are not traced.
+
+The compose `tracing` profile runs Tempo to keep the traces, and Grafana has it as the **Tempo** datasource: open **Explore**, pick Tempo and search by service or paste a trace id. See [deploy/docker/README.md](../deploy/docker/README.md#request-traces). For a collector of your own there is a sample config in [deploy/otel-collector/config.yaml](../deploy/otel-collector/config.yaml).
+
+## Synthetic probe
+
+[scripts/gateway-probe.py](../scripts/gateway-probe.py) sends each model one real request a minute through the gateway and reports whether it worked. A chat model gets a request with a `strict: true` tool, because that is what agents send and what a health check does not: a backend answered 500 to every such request for five days behind a green health probe. Embedding and rerank models get a request of their own kind.
+
+| Series | Labels | |
+|--------|--------|---|
+| `gateway_probe_success` | `model`, `kind`, `origin` | 1 when the last request was answered correctly. A 429 on the probe's own key leaves it at 1. |
+| `gateway_probe_rate_limited` | `model`, `kind`, `origin` | 1 when the last request was refused with 429. |
+| `gateway_probe_http_status` | `model`, `kind`, `origin` | Status of the last request; 0 when there was no answer. |
+| `gateway_probe_duration_seconds` | `model`, `kind`, `origin` | Time the last request took. |
+| `gateway_probe_models_listed` | `origin` | 1 when the last round could read `GET /v1/models`. |
+| `gateway_probe_last_round_timestamp_seconds` | `origin` | When the last round finished. |
+
+Run one copy beside the gateway (the compose `probe` profile) to watch the models, and one on another host against the public address, to learn that the gateway cannot be reached at all. The second copy can post to a webhook by itself, for when the Prometheus that would alert is on the host that is down. See [deploy/docker/README.md](../deploy/docker/README.md#synthetic-probe).
 
 ## Admin APIs
 
@@ -360,5 +453,7 @@ false` in that case. See `docs/admin-ui.md` for the Logs-versus-Errors split.
 | High error rate | [runbooks/high-error-rate.md](./runbooks/high-error-rate.md) |
 | All backends down | [runbooks/all-backends-down.md](./runbooks/all-backends-down.md) |
 | Usage writer backlog / drops | [runbooks/writer-backlog.md](./runbooks/writer-backlog.md) |
+| Circuit breaker open, probe failing | [runbooks/high-error-rate.md](./runbooks/high-error-rate.md#circuit-breaker-open) |
+| Rate limits: refusals, a throttled tenant, a retry storm, a noisy neighbour, a model near its ceiling | [runbooks/rate-limit-admin.md](./runbooks/rate-limit-admin.md#refusals) |
 
 Prometheus alert annotations reference these paths under `deploy/prometheus/alerts/`.

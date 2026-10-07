@@ -4,6 +4,53 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Circuit breaker — one caller's failures no longer close a model for everyone
+
+- **A proxied 500 is no longer counted against the breaker.** Only 502, 503 and 504 are, with
+  timeouts, connection failures and broken response bodies as before. A model server answers 500
+  for one caller's request shape while serving everyone else.
+- **The breaker opens on failures from at least two callers** (API keys, or client address blocks
+  for keyless traffic). When only one caller used the model in the window it opens as before.
+  `Gateway:Resilience:CircuitBreakerMinFailingCallers` (default 2); 1 restores the old behaviour.
+- **Operators:** a backend that answers 500 to every request no longer trips the breaker. The
+  availability alerts and the synthetic probe below are what report it.
+
+### Rate limits — buckets survive a restart
+
+- **Spent token buckets are written to the database every 10 seconds and restored at startup**, so
+  a deploy no longer hands every caller a full bucket. Adds the table
+  `rate_limit_bucket_snapshots` (migration `AddRateLimitBucketSnapshots`).
+  `RateLimiting:BucketSnapshotIntervalSeconds`; 0 turns it off.
+
+### Observability — per-request log line, traces, more metrics, alerts and dashboards
+
+- **One `inference_request` log line per request** with request id, tenant, key label, model,
+  status, outcome, limit decision, refusing scope, upstream status and duration.
+  `deploy/alloy/splunk.alloy.example` sends these lines to Splunk.
+- **Request traces over OTLP**, off until `Gateway:Tracing:OtlpEndpoint` is set
+  (`GATEWAY_TRACING_OTLP_ENDPOINT`). `traceparent` is accepted from callers and written on the
+  forwarded request. The compose `tracing` profile adds Tempo and a Grafana datasource.
+- **New series:** `upstream_status` on `gateway_forward_attempts_total`,
+  `gateway_upstream_duration_seconds`, `gateway_bulkhead_queue_wait_seconds`,
+  `gateway_rate_limit_utilization_ratio`, `gateway_process_start_time_seconds`,
+  `gateway_build_info`, `gateway_config_version`.
+- **New alerts:** `GatewayRetryStorm`, `GatewayNoisyNeighbour`, `GatewayModelNearCeiling`,
+  `GatewayModelAvailabilityFastBurn` and `SlowBurn`, `GatewayTimeToFirstTokenHigh`,
+  `GatewayRestarted`, `GatewayConfigChanged`. `GatewayCircuitBreakerOpen` lists the callers whose
+  requests failed.
+- **New dashboards:** **33pol Tenants** and **33pol Capacity**.
+- **Console:** the rate-limit activity table has a **Peak req/min** column.
+- **Operators:** every `gateway_forward_attempts_total` series gains a label, so a query that
+  selects one without aggregating returns more rows. The Alloy container now loads every `*.alloy`
+  file in `deploy/alloy/` and is recreated on the next deploy.
+
+### Synthetic probe
+
+- **`scripts/gateway-probe.py`** sends each model one real request a minute, a chat request with a
+  `strict: true` tool included, and exports `gateway_probe_*` for Prometheus. The compose `probe`
+  profile runs it; a second copy on another host reports that the gateway is unreachable, by
+  webhook. Alerts `GatewayProbeFailing`, `GatewayProbeCannotReachGateway`, `GatewayProbeStale`.
+
 ### CI — every `main` pipeline on the internal GitLab remote is a release
 
 - **A release no longer starts with a pushed tag.** Each `main` pipeline builds
