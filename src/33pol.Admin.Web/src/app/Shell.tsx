@@ -5,6 +5,7 @@ import {
   IconActivity,
   IconBarChart,
   IconBug,
+  IconExternalLink,
   IconFileText,
   IconGauge,
   IconGitBranch,
@@ -31,6 +32,7 @@ import {
 import { setActiveTab, setErrorsAutoRefresh, setLogsAutoRefresh, useConnectionLifecycle, useConnectionSnapshot } from '../stores/connection';
 import { subscribeHealthPolling, useHealthSignals } from '../stores/health';
 import { useSummary } from '../stores/summary';
+import { clearPanels, closePanelSession, loadPanels, openPanel, usePanels } from '../stores/panels';
 import { liveBadgeView } from './liveBadge';
 import { formatNum } from '../domain/format';
 
@@ -49,13 +51,14 @@ export function Shell(props: { children: unknown }) {
   const navigate = useNavigate();
   const conn = useConnectionSnapshot();
   const { summary } = useSummary();
-  const { toasts, globalError } = useAuthSignals();
+  const { toasts, globalError, apiKey } = useAuthSignals();
   const [theme, setTheme] = createSignal<ThemeMode>(getStoredTheme());
   const [showChangeKey, setShowChangeKey] = createSignal(false);
   const [headerKey, setHeaderKey] = createSignal('');
   const [showKey, setShowKey] = createSignal(false);
   const [appVersion, setAppVersion] = createSignal('');
   const health = useHealthSignals();
+  const { panels } = usePanels();
 
   setVerifyConnection(verifyConnection);
   useConnectionLifecycle();
@@ -79,6 +82,12 @@ export function Shell(props: { children: unknown }) {
   });
 
   onCleanup(subscribeHealthPolling());
+
+  // Re-read on every key change: whether the panels are offered depends on the key's role.
+  createEffect(() => {
+    if (apiKey()) void loadPanels();
+    else clearPanels();
+  });
 
   const setThemeMode = (mode: ThemeMode) => {
     setTheme(mode);
@@ -142,6 +151,29 @@ export function Shell(props: { children: unknown }) {
                   }}
                 </For>
               </nav>
+              <Show when={panels().length > 0}>
+                <div class="rail-nav rail-panels" role="group" aria-label="Monitoring">
+                  <span class="rail-group-label">Monitoring</span>
+                  <For each={panels()}>
+                    {(panel) => (
+                      <button
+                        type="button"
+                        class="rail-link"
+                        title={panel.reachable
+                          ? `Open ${panel.label} in a new tab`
+                          : `${panel.label} is not answering the gateway`}
+                        onClick={() => void openPanel(panel)}
+                      >
+                        <span class="icon"><IconExternalLink /></span>
+                        <span>{panel.label}</span>
+                        <Show when={!panel.reachable}>
+                          <span class="rail-tag">offline</span>
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </div>
             <div class="rail-foot">
               <div class="theme-switch" role="group" aria-label="Theme">
@@ -208,7 +240,7 @@ export function Shell(props: { children: unknown }) {
                 <button type="button" class="icon-btn" title="Change key" aria-label="Change key" onClick={() => setShowChangeKey((v) => !v)}>
                   <span class="icon"><IconKey /></span>
                 </button>
-                <Button variant="ghost" size="sm" onClick={() => { clearSession(); navigate('/dashboard'); }}>
+                <Button variant="ghost" size="sm" onClick={() => { closePanelSession(); clearSession(); navigate('/dashboard'); }}>
                   <span class="icon"><IconLogOut /></span> Sign out
                 </Button>
               </div>

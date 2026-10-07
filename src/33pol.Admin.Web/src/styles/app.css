@@ -361,6 +361,27 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 }
 .rail-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Monitoring tools served by the gateway (Grafana, Prometheus); each opens in its own tab. */
+.rail-panels {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.rail-group-label {
+  padding: 0 0.6rem var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.rail-tag {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}
+
 .rail-foot {
   margin-top: var(--space-3);
   padding-top: var(--space-3);

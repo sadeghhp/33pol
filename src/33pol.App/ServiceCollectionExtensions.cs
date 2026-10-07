@@ -3,6 +3,7 @@ using Pol33.App.DependencyInjection;
 using Pol33.App.DependencyInjection.Overview;
 using Pol33.Registry.Health;
 using Pol33.App.Metrics;
+using Pol33.App.Panels;
 using Pol33.Api.DependencyInjection;
 using Pol33.App.Hosting;
 using Pol33.Core.Abstractions;
@@ -38,6 +39,7 @@ public static class ServiceCollectionExtensions
         services.AddOptions<BillingOptions>().ValidateOnStart();
         services.AddGatewayCors(configuration, environment);
         services.AddGatewayMetricsAccess(configuration);
+        services.AddGatewayPanels(configuration);
         services.AddGatewayOpenTelemetry();
         services.AddGatewayObservability();
         services.AddGatewayPersistence(configuration);

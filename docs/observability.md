@@ -191,7 +191,16 @@ Two of these carry most of the weight for long-context traffic:
 
 ## Dashboards
 
-Docker Compose auto-provisions dashboards under the Grafana folder **33pol**:
+Docker Compose auto-provisions dashboards under the Grafana folder **33pol**.
+
+The gateway also serves Grafana at `/admin/grafana/` and Prometheus at `/admin/prometheus/` for
+Operator keys, linked from the admin console's **Monitoring** group, so neither needs a port of its
+own on a remote host ([admin-ui.md](admin-ui.md#monitoring-panels-grafana-prometheus)). Through the
+gateway a dashboard is at `http://<gateway>/admin/grafana/d/33pol-gateway/33pol-gateway`.
+
+On Grafana's published port the pages are under the same prefix
+(`http://localhost:3000/admin/grafana/d/…`). The URLs in the table below redirect to
+`GRAFANA_ROOT_URL`, which is the gateway's address; Grafana's API and health check did not move.
 
 | Dashboard | URL | Source |
 |-----------|-----|--------|

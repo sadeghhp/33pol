@@ -70,6 +70,12 @@ services:
       # strong GATEWAY_METRICS_SCRAPE_TOKEN (openssl rand -hex 24) for any non-loopback deploy.
       Gateway__Metrics__ScrapeToken: ${GATEWAY_METRICS_SCRAPE_TOKEN:-dev-metrics-scrape-token-unsafe}
       Gateway__Metrics__AllowAnonymous: ${GATEWAY_METRICS_ALLOW_ANONYMOUS:-true}
+      # Grafana and Prometheus under /admin/grafana/ and /admin/prometheus/ on the gateway's own
+      # port, behind an Operator key (linked from the admin console). Set either to an empty value
+      # to turn that panel off. Without the observability profile nothing answers at these
+      # addresses and the console shows the links as offline.
+      Gateway__Panels__GrafanaUrl: ${GATEWAY_PANELS_GRAFANA_URL-http://grafana:3000}
+      Gateway__Panels__PrometheusUrl: ${GATEWAY_PANELS_PROMETHEUS_URL-http://prometheus:9090}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
@@ -104,6 +110,12 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
+      # The gateway serves Prometheus at /admin/prometheus/ and strips that prefix, so Prometheus
+      # keeps answering at / (scrape, health and the Grafana datasource are unchanged) and only
+      # uses the external URL for the links it writes, alert links included. Set
+      # PROMETHEUS_EXTERNAL_URL to the gateway's public address, ending in /admin/prometheus/.
+      - --web.external-url=${PROMETHEUS_EXTERNAL_URL:-http://localhost:8080/admin/prometheus/}
+      - --web.route-prefix=/
     volumes:
       - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../prometheus/alerts:/etc/prometheus/alerts:ro
@@ -153,6 +165,18 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # Served by the gateway at /admin/grafana/. With serve_from_sub_path Grafana still answers
+      # its API on the published port without the prefix; its pages there are at /admin/grafana/.
+      # Set GRAFANA_ROOT_URL to the gateway's public address, ending in /admin/grafana/.
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:8080/admin/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      # The gateway does not compress what it forwards from here.
+      GF_SERVER_ENABLE_GZIP: "true"
+      # Off: Grafana asks for its own sign-in after the gateway's. On: anyone who reaches Grafana
+      # reads the dashboards without one, which through the gateway means an Operator key and on
+      # the published port means anyone who can connect to it. Leave off if GRAFANA_BIND is not loopback.
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS_VIEWER:-false}
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
