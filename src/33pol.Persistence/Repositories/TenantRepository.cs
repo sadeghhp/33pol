@@ -49,4 +49,36 @@ public sealed class TenantRepository : ITenantRepository
 
         return entities.Select(IdentityEntityMapper.ToRecord).ToList();
     }
+
+    public async Task<IReadOnlyList<TenantRecord>> ListAllAsync(CancellationToken cancellationToken = default)
+    {
+        var entities = await _db.Tenants
+            .AsNoTracking()
+            .OrderBy(t => t.Slug)
+            .ToListAsync(cancellationToken);
+
+        return entities.Select(IdentityEntityMapper.ToRecord).ToList();
+    }
+
+    public async Task<TenantRecord> UpdateAsync(
+        Guid id,
+        string name,
+        string? planSlug,
+        string? costCenter,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        var entity = await _db.Tenants.FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+            ?? throw new KeyNotFoundException($"Tenant '{id}' was not found.");
+
+        entity.Name = name;
+        entity.PlanSlug = planSlug;
+        entity.CostCenter = costCenter;
+        entity.UpdatedAt = updatedAt;
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return IdentityEntityMapper.ToRecord(entity);
+    }
 }

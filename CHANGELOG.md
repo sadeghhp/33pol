@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin API — create tenants and move keys between them
+
+- **`/admin/api/tenants`** (Operator key) lists, creates and edits tenants. Until now the only
+  tenant was the one the bootstrap created, so every key shared one rate-limit bucket.
+- **`POST /admin/api/tenants/{id}/keys/move`** moves API keys into a tenant. The key keeps its
+  secret, role, model grants and per-key rules; from its next request it draws on the new tenant's
+  bucket, model ceiling and budget. Usage already billed stays with the old tenant.
+- A key is not moved when it is the one making the request or its tenant's last active admin key;
+  the response names each skipped key and the reason.
+- **Operators:** a new tenant gets the default rate-limit tier. Set a plan or a `tenant` rule
+  before moving a busy team into it. See
+  [Giving a team its own tenant](docs/runbooks/rate-limit-admin.md#own-tenant).
+
 ### Deploy — releases without downtime
 
 - **`33pol-deploy.sh deploy` and `rollback` no longer close the port.** The new gateway container

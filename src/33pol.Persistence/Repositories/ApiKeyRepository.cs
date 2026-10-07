@@ -199,6 +199,15 @@ public sealed class ApiKeyRepository : IApiKeyRepository
                 cancellationToken);
     }
 
+    public async Task MoveToTenantAsync(Guid id, Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        var entity = await _db.ApiKeys.FirstOrDefaultAsync(k => k.Id == id, cancellationToken)
+            ?? throw new KeyNotFoundException($"API key '{id}' was not found.");
+
+        entity.TenantId = tenantId;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<ApiKeyRecord> UpdateMetadataAsync(
         Guid id,
         ApiKeyMetadataUpdate update,

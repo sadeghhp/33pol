@@ -152,6 +152,7 @@ public static class GatewayHostBuilderExtensions
         app.MapAdminRateLimitEndpoints();
         app.MapAdminCorsEndpoints();
         app.MapAdminKeyEndpoints();
+        app.MapAdminTenantEndpoints();
         app.MapAdminModelGrantEndpoints();
         app.MapAdminControlPlaneEndpoints();
         app.MapAdminErrorEndpoints();

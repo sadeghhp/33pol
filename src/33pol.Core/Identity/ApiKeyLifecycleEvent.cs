@@ -15,4 +15,10 @@ public enum ApiKeyLifecycleEvent
     Archived,
     Unarchived,
     Deleted,
+
+    /// <summary>The key left this tenant for another. Recorded under the tenant it left.</summary>
+    MovedOut,
+
+    /// <summary>The key arrived from another tenant. Recorded under the tenant it joined.</summary>
+    MovedIn,
 }

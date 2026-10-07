@@ -16,6 +16,7 @@ public sealed class ApiKeyRepositoryDefaultsTests
         { nameof(IApiKeyRepository.UnarchiveAsync), r => r.UnarchiveAsync(Guid.NewGuid()) },
         { nameof(IApiKeyRepository.RestoreRevokedAsync), r => r.RestoreRevokedAsync(Guid.NewGuid()) },
         { nameof(IApiKeyRepository.DeleteAsync), r => r.DeleteAsync(Guid.NewGuid()) },
+        { nameof(IApiKeyRepository.MoveToTenantAsync), r => r.MoveToTenantAsync(Guid.NewGuid(), Guid.NewGuid()) },
         { nameof(IApiKeyRepository.CountActiveAdminKeysAsync), r => r.CountActiveAdminKeysAsync(Guid.NewGuid()) },
     };
 

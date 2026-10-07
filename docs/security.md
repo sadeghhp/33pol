@@ -7,7 +7,7 @@
 | Inference (`/v1/*` POST) | Inference API key | Required when keys configured in DB/bootstrap, except models with `publicAccess: true` |
 | Inference (`GET /v1/models*`) | Optional | Callers with no key — or an unrecognised placeholder one — get `data` containing only `publicAccess` models plus a minimal `models` array listing every healthy model as `{ "id", "api_key_required" }` so they can see what exists and that they need a key. Authenticated callers see public + granted models in `data` and no `models` array. A revoked or expired key is still `401` |
 | Admin, per-tenant (`/admin/api/keys*`, `model-grants`, `usage`) | Admin API key | Scoped to the caller's own tenant |
-| Admin, gateway-wide (models, providers, CORS, rate limits, config, backup, `/stats`, requests/logs) | **Operator-tenant** Admin API key | Admin role alone is per-tenant; these surfaces additionally require the key to belong to the operator tenant (`Gateway:Security:OperatorTenantSlug`, defaulting to the bootstrap tenant). Never expose keys in browser URLs |
+| Admin, gateway-wide (models, providers, CORS, rate limits, config, backup, tenants, `/stats`, requests/logs) | **Operator-tenant** Admin API key | Admin role alone is per-tenant; these surfaces additionally require the key to belong to the operator tenant (`Gateway:Security:OperatorTenantSlug`, defaulting to the bootstrap tenant). Never expose keys in browser URLs |
 | Health / metrics | None / scrape token | `/health/live`, `/health/ready` public for probes; `/health` anonymous summary (backend URLs/errors only for Operator keys); `/metrics` requires `Gateway:Metrics:ScrapeToken` (Bearer) or an Operator key unless `Gateway:Metrics:AllowAnonymous=true` |
 
 Keys are stored **hashed** (HMAC + pepper). Plaintext secrets are shown only once at creation.
@@ -74,6 +74,40 @@ ACTIVE ──revoke──▶ REVOKED ──archive──▶ ARCHIVED
 
 Every transition requires an Admin key for the owning tenant. No transition returns a key to Active:
 revocation is terminal for the credential.
+
+### Tenants and moving keys between them
+
+A tenant is the unit that shares one rate-limit bucket, one model ceiling and one budget. These
+endpoints need an **Operator** key, because they act across tenants:
+
+| Method | Path | Does |
+|--------|------|------|
+| `GET` | `/admin/api/tenants` | Lists every tenant with its key counts |
+| `POST` | `/admin/api/tenants` | Creates a tenant: `slug`, `name`, optional `planSlug` and `costCenter` |
+| `PUT` | `/admin/api/tenants/{id}` | Replaces `name`, `planSlug` and `costCenter`; an omitted `planSlug` or `costCenter` is cleared |
+| `POST` | `/admin/api/tenants/{id}/keys/move` | Moves the keys in `keyIds` (at most 500) into that tenant |
+
+The slug is 1 to 64 lowercase letters, digits and hyphens, and cannot be changed afterwards:
+`tenant` rate-limit rules and the `tenant` metric label are keyed on it. A taken slug answers
+`409 tenant_slug_taken`. A `planSlug` that is not a configured rate-limit plan answers `400`;
+without that check the tenant would run on the default tier with no sign of the typo.
+
+A moved key keeps its secret, role, per-key model grants and per-key rate-limit rules, so its
+holder changes nothing. From its next request it draws on the new tenant's bucket, model ceiling
+and budget. What does not move:
+
+- **Usage already billed** stays with the tenant that incurred it. The key's usage in its new
+  tenant starts at the move.
+- **The key's earlier history.** Lifecycle events are read by `(tenantId, apiKeyId)`, so the move
+  writes `MovedOut` under the old tenant and `MovedIn` under the new one, and each tenant sees its
+  own half.
+- **Operator access.** An admin key moved out of the operator tenant can no longer reach the
+  gateway-wide surfaces; one moved into it can.
+
+The response lists the keys that moved and, under `skipped`, each key that did not with a `code`:
+`not_found`, `already_in_tenant`, `self_action` (the key making the request) or `last_admin_key`
+(the key is its tenant's last active admin key). A skipped key does not fail the others. Moving
+keys into an inactive tenant answers `409 tenant_inactive`, since they would stop authenticating.
 
 **Keys with usage history are never permanently deleted.** A key counts as used if any of three
 independent signals says so, because each covers a gap in the others:
@@ -246,7 +280,7 @@ Every admin mutation calls `IAuditLogger`, implemented by `FileAuditLogger`, whi
 
 Actions recorded: `api_key.create`, `api_key.update`, `api_key.revoke`, `api_key.revoke_batch`,
 `api_key.archive`, `api_key.unarchive`, `api_key.delete`, `api_key.model_grants.replace`,
-`tenant.model_grants.replace`, `cors.update`, `rate_limits.update`, `config.reload`,
+`tenant.model_grants.replace`, `tenant.create`, `tenant.update`, `tenant.keys.move`, `cors.update`, `rate_limits.update`, `config.reload`,
 `maintenance.backup`, `model.renamed`, `model.pricing.update`, and the `upstream_secret.*`
 lifecycle events.
 
