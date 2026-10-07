@@ -7,7 +7,8 @@
 # Rollback to any previously deployed version is a seconds-long image swap.
 #
 #   ./33pol-deploy.sh deploy                 # build + snapshot + deploy + verify
-#   ./33pol-deploy.sh rollback               # instant swap to previous version
+#   ./33pol-deploy.sh deploy --image <ref>   # same, with an image CI already built
+#   ./33pol-deploy.sh rollback              # instant swap to previous version
 #   ./33pol-deploy.sh rollback --to <ver>    # swap to a specific version
 #   ./33pol-deploy.sh status                 # current/previous version + health
 #   ./33pol-deploy.sh versions               # locally built image versions
@@ -40,6 +41,7 @@ DB_PATH="/data/gateway.db"
 
 # --- Defaults (override via flags) ------------------------------------------
 VERSION=""
+IMAGE_REF=""     # --image: pull this pre-built image instead of building from the checkout
 PROFILES=""
 DO_BACKUP=true
 HOT_BACKUP=false
@@ -105,7 +107,9 @@ profile_args() {
   fi
   # Emit nothing when there are no profiles. `"${out[@]:-}"` would print a single empty line, which
   # mapfile turns into a stray "" argument to docker compose (compose then prints usage and exits 1).
-  ((${#out[@]})) && printf '%s\n' "${out[@]}"
+  # An `if`, not `(( )) && printf`: the bare form returns 1 with no profiles, which fires the ERR
+  # trap in the caller's subshell and prints a false "Aborted" line on every such deploy.
+  if ((${#out[@]})); then printf '%s\n' "${out[@]}"; fi
 }
 
 # Run docker compose with base + override, the resolved image tag, and profiles.
@@ -128,6 +132,8 @@ state_get() { [[ -f "${STATE_FILE}" ]] && (grep -E "^$1=" "${STATE_FILE}" | tail
 
 state_set() {
   local key="$1" val="$2" tmp
+  # A dry run must not record a version that was never rolled out.
+  [[ "${DRY_RUN}" == true ]] && return 0
   mkdir -p "${STATE_DIR}"; touch "${STATE_FILE}"
   tmp="$(mktemp)"
   grep -vE "^${key}=" "${STATE_FILE}" >"${tmp}" 2>/dev/null || true
@@ -136,6 +142,7 @@ state_set() {
 }
 
 history_add() {
+  [[ "${DRY_RUN}" == true ]] && return 0
   mkdir -p "${STATE_DIR}"
   printf '%s | %-10s | %-28s | %s\n' \
     "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$1" "$2" "$3" >>"${HISTORY_FILE}"
@@ -158,6 +165,11 @@ env_get() {
 # --- Version computation ----------------------------------------------------
 compute_version() {
   [[ -n "${VERSION}" ]] && { printf '%s' "${VERSION}"; return; }
+  # A pulled image is already versioned by its registry tag (2.3.0, v412). A digest reference has
+  # no tag, so it falls through to the checkout-derived version below.
+  if [[ -n "${IMAGE_REF}" && "${IMAGE_REF}" != *@* && "${IMAGE_REF##*/}" == *:* ]]; then
+    printf '%s' "${IMAGE_REF##*:}"; return
+  fi
   local sha stamp dirty=""
   if git -C "${SCRIPT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
     sha="$(git -C "${SCRIPT_DIR}" rev-parse --short=10 HEAD 2>/dev/null || echo nogit)"
@@ -170,6 +182,19 @@ compute_version() {
 }
 
 image_exists() { docker image inspect "${IMAGE_REPO}:$1" >/dev/null 2>&1; }
+
+# Pull a pre-built image and give it the local ${IMAGE_REPO}:<version> name every other command
+# works with, so rollback, versions and prune treat it exactly like an image built here.
+pull_image() {
+  local version="$1"
+  if [[ "${DRY_RUN}" == true ]]; then
+    log "[dry-run] would pull ${IMAGE_REF} and tag it ${IMAGE_REPO}:${version}"; return 0
+  fi
+  log "Pulling ${IMAGE_REF}"
+  docker pull "${IMAGE_REF}" >&2 || die "Could not pull ${IMAGE_REF} (is this host logged in to the registry?)."
+  docker tag "${IMAGE_REF}" "${IMAGE_REPO}:${version}"
+  ok "Image pulled and tagged ${IMAGE_REPO}:${version}."
+}
 
 confirm() {
   [[ "${ASSUME_YES}" == true ]] && return 0
@@ -344,24 +369,38 @@ cmd_deploy() {
   fi
   confirm "Continue?" || die "Deploy cancelled."
 
-  # 1) Snapshot the database first — this is the real rollback insurance because
+  # Render the compose file with this host's .env before anything is pulled, stopped or
+  # recreated: a release whose compose file needs a variable .env lacks should fail here.
+  dc "${new_version}" config --quiet \
+    || die "The compose file does not render with ${ENV_FILE}; nothing was changed. Run 'docker compose config' to see why."
+
+  # 1) Get the immutable, version-tagged image: pull the one CI built, or build it here. This
+  #    comes before the snapshot because the snapshot stops the gateway for a moment, and a pull
+  #    or build that fails should cost no restart.
+  if [[ -n "${IMAGE_REF}" ]]; then
+    step "1/4 Pull image ${IMAGE_REF}"
+    pull_image "${new_version}"
+  else
+    step "1/4 Build image ${IMAGE_REPO}:${new_version}"
+    dc "${new_version}" build "${GATEWAY_SERVICE}"
+    ok "Image built."
+  fi
+
+  # 2) Snapshot the database — this is the real rollback insurance because
   #    EF Core migrations auto-apply on startup and are not auto-reverted.
   if [[ "${DO_BACKUP}" == true ]]; then
-    step "1/4 Database snapshot"
+    step "2/4 Database snapshot"
     backup_file="$(backup_db "predeploy-${new_version}")"
   else
     warn "Skipping database snapshot (--no-backup); rollback will be image-only."
   fi
 
-  # 2) Build the immutable, version-tagged image.
-  step "2/4 Build image ${IMAGE_REPO}:${new_version}"
-  dc "${new_version}" build "${GATEWAY_SERVICE}"
-  ok "Image built."
-
   # 3) Roll out. The SQLite file persists on the gateway-data volume across the recreate.
   step "3/4 Roll out"
   dc "${new_version}" up -d --remove-orphans
-  state_set PREVIOUS_VERSION "${prev_version}"
+  # Re-running a deploy of the version already live (a retried CI job) must not overwrite the
+  # rollback target with that same version.
+  if [[ "${prev_version}" != "${new_version}" ]]; then state_set PREVIOUS_VERSION "${prev_version}"; fi
   state_set CURRENT_VERSION "${new_version}"
 
   # 4) Health-gate; auto-rollback on failure.
@@ -505,8 +544,9 @@ usage() {
 ${C_BOLD}33pol-deploy.sh${C_RESET} — versioned Docker Compose deploy & instant rollback
 
 ${C_BOLD}COMMANDS${C_RESET}
-  deploy                 Snapshot DB, build a version-tagged image, roll out,
-                         health-gate, and auto-rollback if it doesn't come up.
+  deploy                 Build (or with --image, pull) a version-tagged image,
+                         snapshot DB, roll out, health-gate, and auto-rollback
+                         if it doesn't come up.
   rollback               Instantly switch to the previous version (image swap).
   status                 Show current/previous version, container state, health.
   versions               List locally built gateway image versions.
@@ -522,7 +562,9 @@ ${C_BOLD}COMMANDS${C_RESET}
 
 ${C_BOLD}FLAGS${C_RESET}
   --version <v>          Explicit image version (default: <git-sha>-<utc>).
-  --to <v>               Rollback target version (default: previous).
+  --image <ref>          Deploy this pre-built registry image instead of building
+                         (version defaults to the image's tag).
+  --to <v>              Rollback target version (default: previous).
   --profiles <a,b>       Compose profiles: mock, observability, full.
   --restore-db <snapshot> Also restore this DB snapshot during rollback.
   --timeout <sec>        Health-gate timeout (default: ${HEALTH_TIMEOUT}).
@@ -535,6 +577,7 @@ ${C_BOLD}FLAGS${C_RESET}
 ${C_BOLD}EXAMPLES${C_RESET}
   ./33pol-deploy.sh deploy --profiles observability --yes
   ./33pol-deploy.sh deploy --version v2.1.0
+  ./33pol-deploy.sh deploy --image registry.example.com/team/33pol/prod:2.1.0 --yes
   ./33pol-deploy.sh rollback                       # to previous version
   ./33pol-deploy.sh rollback --to a1b2c3d4-2026... --restore-db .deploy/backups/db-predeploy-...
   ./33pol-deploy.sh status
@@ -547,7 +590,8 @@ POSITIONAL=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version)      VERSION="${2:?}"; shift 2 ;;
-    --to)           ROLLBACK_TO="${2:?}"; shift 2 ;;
+    --image)        IMAGE_REF="${2:?}"; shift 2 ;;
+    --to)         ROLLBACK_TO="${2:?}"; shift 2 ;;
     --profiles)     PROFILES="${2:?}"; shift 2 ;;
     --restore-db)   RESTORE_DB_FILE="${2:?}"; shift 2 ;;
     --timeout)      HEALTH_TIMEOUT="${2:?}"; shift 2 ;;
