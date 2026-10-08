@@ -11,6 +11,9 @@ All notable changes to this project are documented here. Version tags follow [Se
   tenants and moves the keys. Keys no team claims go to a shared `personal-keys` tenant.
 - **The synthetic probe no longer reports a reasoning model as failing.** A model that spends the
   probe's 32 tokens reasoning answers 200 with `content` null; that now counts as an answer.
+- **A deploy now tells Prometheus and Alertmanager to reload.** Compose does not recreate them
+  when only a mounted file changed, so new scrape jobs and alert rules stayed unread until the
+  container was next restarted. On gpu1 that left 11 of 30 alert rules and the probe job unloaded.
 - **`33pol-deploy.sh prune` no longer exits 1 on a host with fewer backups than it keeps.** The
   nightly backup timer ran the backup and then reported the unit as failed.
 

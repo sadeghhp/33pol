@@ -508,6 +508,21 @@ edge_reload_if_changed() {
   state_set EDGE_CONFIG_SUM "${sum}"
 }
 
+# Prometheus and Alertmanager read their configuration, and Prometheus its rule files, when they
+# start. Compose does not recreate a container because a bind-mounted file changed, so a release
+# that adds a scrape job or an alert rule would otherwise sit unread on disk. SIGHUP makes each
+# reload in place, and one that cannot parse its new files keeps running the old ones.
+monitoring_reload() {
+  local version="$1" service id
+  if [[ "${DRY_RUN}" == true ]]; then return 0; fi
+  for service in prometheus alertmanager; do
+    id="$(dc "${version}" ps -q --status running "${service}" 2>/dev/null | head -1 || true)"
+    if [[ -n "${id}" ]] && docker kill -s HUP "${id}" >/dev/null 2>&1; then
+      log "Told ${service} to reload its configuration."
+    fi
+  done
+}
+
 # Replace the running gateway container with image tag $1 with the port never closed.
 # Returns 1 with the old container still serving when the new one does not make it.
 rollout_rolling() {
@@ -722,6 +737,7 @@ cmd_deploy() {
   fi
   dc "${new_version}" up -d --no-build --remove-orphans --scale "${GATEWAY_SERVICE}=1"
   if edge_attach; then edge_reload_if_changed; fi
+  monitoring_reload "${new_version}"
 
   # 4) Verify through the published port; roll back on failure.
   step "4/4 Verify"
