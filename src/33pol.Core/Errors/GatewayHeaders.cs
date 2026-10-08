@@ -37,6 +37,17 @@ public static class GatewayHeaders
     public const string RateLimitScope = "X-33pol-RateLimit-Scope";
 
     /// <summary>
+    /// Present, as <c>tokens</c>, only on a refusal by a tokens-per-minute limit: the limit and
+    /// remaining headers then count tokens, not requests.
+    /// </summary>
+    /// <remarks>
+    /// Without it a client reads a limit of 200000 as requests. A token refusal also calls for a
+    /// different response than a request-rate one: waiting helps either way, but so does sending a
+    /// smaller prompt or a lower <c>max_tokens</c>.
+    /// </remarks>
+    public const string RateLimitUnit = "X-33pol-RateLimit-Unit";
+
+    /// <summary>
     /// Present only while load-aware adaptation is holding the reported scope below its configured
     /// rate, as <c>&lt;effective&gt;/&lt;configured&gt;</c> requests per minute.
     /// </summary>

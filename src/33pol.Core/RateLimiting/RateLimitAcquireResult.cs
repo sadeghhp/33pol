@@ -58,15 +58,18 @@ public sealed record RateLimitAcquireResult(
     /// <summary>Admitted, with nothing to report — no scope in the rule set enforces this control.</summary>
     public static RateLimitAcquireResult Unlimited { get; } = new(true);
 
-    /// <summary>Which of the two controls produced this reading.</summary>
-    public RateLimitControl Control =>
-        RejectionReason == GatewayRateLimitReason.ConcurrencyLimitExceeded
-            ? RateLimitControl.Concurrency
-            : RateLimitControl.Rate;
+    /// <summary>Which control produced this reading.</summary>
+    public RateLimitControl Control => RejectionReason switch
+    {
+        GatewayRateLimitReason.ConcurrencyLimitExceeded => RateLimitControl.Concurrency,
+        GatewayRateLimitReason.TokenLimitExceeded => RateLimitControl.Tokens,
+        _ => RateLimitControl.Rate,
+    };
 }
 
 public enum GatewayRateLimitReason
 {
     RateLimitExceeded,
     ConcurrencyLimitExceeded,
+    TokenLimitExceeded,
 }

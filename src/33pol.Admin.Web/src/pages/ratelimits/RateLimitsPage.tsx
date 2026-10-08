@@ -295,6 +295,9 @@ export default function RateLimitsPage(props: { visible: boolean }) {
                                   <b>{rule.maxConcurrentStreams > 0 ? formatNum(rule.maxConcurrentStreams) : '∞'}</b>
                                   <i>streams</i>
                                 </span>
+                                <Show when={(rule.tpm ?? 0) > 0}>
+                                  <span><b>{formatNum(rule.tpm ?? 0)}</b><i>tpm</i></span>
+                                </Show>
                               </span>
                               <Show when={(rule.schedule || []).length > 0}>
                                 <span class="hint">{(rule.schedule || []).length} window(s)</span>
@@ -360,6 +363,7 @@ export default function RateLimitsPage(props: { visible: boolean }) {
                       <th class="num">rpm</th>
                       <th class="num">burst</th>
                       <th class="num">streams</th>
+                      <th class="num">tpm</th>
                       <th class="cell-actions"><span class="sr-only">Open</span></th>
                     </tr>
                   </thead>
@@ -374,6 +378,7 @@ export default function RateLimitsPage(props: { visible: boolean }) {
                           <td class="num">
                             {row.tier.maxConcurrentStreams > 0 ? formatNum(row.tier.maxConcurrentStreams) : '∞'}
                           </td>
+                          <td class="num">{(row.tier.tpm ?? 0) > 0 ? formatNum(row.tier.tpm ?? 0) : '∞'}</td>
                           <td class="cell-actions">
                             <button
                               type="button"

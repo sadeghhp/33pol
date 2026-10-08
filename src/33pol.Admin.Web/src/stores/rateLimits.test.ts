@@ -125,8 +125,38 @@ describe('buildRateLimitsPayload', () => {
     expect(payload.rules[0].target).toBe('gpt-4');
     expect(payload.enabled).toBe(true);
     expect(payload.adaptiveEnabled).toBe(false);
-    expect(payload.default).toEqual({ rpm: 60, burst: 10, maxConcurrentStreams: 0 });
-    expect(payload.plans.standard).toEqual({ rpm: 1200, burst: 120, maxConcurrentStreams: 0 });
+    expect(payload.default).toEqual({ rpm: 60, burst: 10, maxConcurrentStreams: 0, tpm: 0 });
+    expect(payload.plans.standard).toEqual({ rpm: 1200, burst: 120, maxConcurrentStreams: 0, tpm: 0 });
+  });
+
+  // The PUT replaces the whole configuration, so a token limit the console read and did not send
+  // back would be removed by any unrelated save.
+  it('carriesTheTokenLimitFromTheGetToThePut', () => {
+    const normalized = normalizeRateLimitsPayload({
+      version: 7,
+      default: { rpm: 300, burst: 0, maxConcurrentStreams: 0, tpm: 500000 },
+      plans: { pro: { Rpm: 600, Burst: 0, MaxConcurrentStreams: 0, Tpm: 2000000 } },
+      rules: [
+        {
+          scope: 'tenant_model',
+          target: 'acme|gpt-4',
+          rpm: 0,
+          burst: 0,
+          maxConcurrentStreams: 0,
+          tpm: 200000,
+          schedule: [
+            { name: 'night', kind: 'weekly', rpm: 0, burst: 0, maxConcurrentStreams: 0, tpm: 800000, days: ['mon'], start: '00:00', end: '06:00' },
+          ],
+        },
+      ],
+    } as unknown as import('./rateLimits').AdminRateLimitsDto);
+
+    const payload = buildRateLimitsPayload(normalized);
+
+    expect(payload.default.tpm).toBe(500000);
+    expect(payload.plans.pro.tpm).toBe(2000000);
+    expect(payload.rules[0].tpm).toBe(200000);
+    expect(payload.rules[0].schedule[0].tpm).toBe(800000);
   });
 
   it('preservesExplicitFalseEnabled', () => {

@@ -96,6 +96,16 @@ public sealed record AdminRateLimitRuleDto(
     /// </remarks>
     public bool Enabled { get; init; } = true;
 
+    /// <summary>
+    /// Tokens per minute, prompt and completion together; zero means the rule does not limit tokens.
+    /// </summary>
+    /// <remarks>
+    /// Defaults to zero, so a client that predates the field writes rules with no token limit. A
+    /// client that round-trips a GET it does not fully understand must carry this field back, or
+    /// the PUT removes the limit.
+    /// </remarks>
+    public int Tpm { get; init; }
+
     /// <remarks>
     /// The scope is canonicalised rather than merely trimmed. It is persisted verbatim and compared
     /// against the canonical constants everywhere else, so a spelling like <c>"Anonymous"</c> used to
@@ -106,6 +116,7 @@ public sealed record AdminRateLimitRuleDto(
         {
             Schedule = Schedule?.Select(static w => w.ToDefinition()).ToArray(),
             Enabled = Enabled,
+            Tpm = Tpm,
         };
 
     public static AdminRateLimitRuleDto FromDefinition(RateLimitRuleDefinition rule) =>
@@ -113,6 +124,7 @@ public sealed record AdminRateLimitRuleDto(
         {
             Schedule = rule.Windows.Select(AdminRateLimitWindowDto.FromDefinition).ToList(),
             Enabled = rule.Enabled,
+            Tpm = rule.Tpm,
         };
 }
 
@@ -138,6 +150,9 @@ public sealed record AdminRateLimitWindowDto(
     DateTimeOffset? ValidFrom = null,
     DateTimeOffset? ValidUntil = null)
 {
+    /// <summary>Tokens per minute while the window is active; zero means no token limit for its span.</summary>
+    public int Tpm { get; init; }
+
     public RateLimitWindowDefinition ToDefinition() =>
         new(
             Name?.Trim() ?? string.Empty,
@@ -154,7 +169,10 @@ public sealed record AdminRateLimitWindowDto(
             End?.Trim(),
             string.IsNullOrWhiteSpace(TimeZone) ? null : TimeZone.Trim(),
             ValidFrom,
-            ValidUntil);
+            ValidUntil)
+        {
+            Tpm = Tpm,
+        };
 
     public static AdminRateLimitWindowDto FromDefinition(RateLimitWindowDefinition w) =>
         new(
@@ -172,7 +190,10 @@ public sealed record AdminRateLimitWindowDto(
             w.End,
             w.TimeZone,
             w.ValidFrom,
-            w.ValidUntil);
+            w.ValidUntil)
+        {
+            Tpm = w.Tpm,
+        };
 }
 
 /// <summary>
@@ -190,6 +211,8 @@ public sealed class AdminRateLimitWindowPreviewDto
     public int Burst { get; set; }
 
     public int MaxConcurrentStreams { get; set; }
+
+    public int Tpm { get; set; }
 
     public List<AdminRateLimitWindowDto> Windows { get; set; } = [];
 

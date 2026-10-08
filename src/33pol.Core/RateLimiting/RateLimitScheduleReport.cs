@@ -5,8 +5,10 @@ namespace Pol33.Core.RateLimiting;
 /// <summary>A tier as the schedule report shows it.</summary>
 public sealed record ScheduleTier(int Rpm, int Burst, int MaxConcurrentStreams, bool Suspended)
 {
+    public int Tpm { get; init; }
+
     public static ScheduleTier From(RateLimitPolicy policy, bool suspended = false) =>
-        new(policy.Rpm, policy.Burst, policy.MaxConcurrentStreams, suspended);
+        new(policy.Rpm, policy.Burst, policy.MaxConcurrentStreams, suspended) { Tpm = policy.Tpm };
 }
 
 /// <summary>One window as the report describes it: its state at the reference instant, and why if it cannot run.</summary>

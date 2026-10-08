@@ -15,6 +15,8 @@ public static partial class RateLimitConfigValidation
     public const int MaxBurst = 1_000_000;
     public const int MinMaxConcurrentStreams = 0;
     public const int MaxMaxConcurrentStreams = 10_000;
+    public const int MinTpm = 0;
+    public const int MaxTpm = 1_000_000_000;
     public const int MaxPlanSlugLength = 64;
     public const int MaxTargetKeyLength = 256;
 
@@ -119,6 +121,7 @@ public static partial class RateLimitConfigValidation
                 Rpm = rule.Rpm,
                 Burst = rule.Burst,
                 MaxConcurrentStreams = rule.MaxConcurrentStreams,
+                Tpm = rule.Tpm,
             };
 
             if (!TryValidateTierShape(tier, rule.Scope, $"rule '{rule.Identity}'", out error))
@@ -429,6 +432,7 @@ public static partial class RateLimitConfigValidation
             Rpm = window.Rpm,
             Burst = window.Burst,
             MaxConcurrentStreams = window.MaxConcurrentStreams,
+            Tpm = window.Tpm,
         };
 
         // The same shape rules as the rule's own base tier. A window is a tier that applies for a
@@ -499,11 +503,25 @@ public static partial class RateLimitConfigValidation
             return false;
         }
 
-        // Zero rpm and zero streams is a tier that enforces nothing. Accepting it would let an
-        // operator believe a limit is in place while every request walks past it.
+        if (tier.Tpm != 0 && RateLimitScopeNames.IsRateOnly(scope))
+        {
+            error =
+                $"{label} is in the '{scope}' scope, which limits the request rate only; "
+                + "tpm has no effect there and must be 0.";
+            return false;
+        }
+
+        if (tier.Tpm is < MinTpm or > MaxTpm)
+        {
+            error = $"{label} has a tpm outside the allowed range ({MinTpm} to {MaxTpm}); use 0 to leave tokens unlimited by this rule.";
+            return false;
+        }
+
+        // Zero rpm, zero streams and zero tpm is a tier that enforces nothing. Accepting it would
+        // let an operator believe a limit is in place while every request walks past it.
         if (tier.EnforcesNothing)
         {
-            error = $"{label} enforces nothing; set rpm or maxConcurrentStreams above zero, or remove it.";
+            error = $"{label} enforces nothing; set rpm, maxConcurrentStreams or tpm above zero, or remove it.";
             return false;
         }
 
@@ -597,6 +615,12 @@ public static partial class RateLimitConfigValidation
         {
             error =
                 $"{path}.maxConcurrentStreams must be between {MinMaxConcurrentStreams} and {MaxMaxConcurrentStreams}.";
+            return false;
+        }
+
+        if (tier.Tpm < MinTpm || tier.Tpm > MaxTpm)
+        {
+            error = $"{path}.tpm must be between {MinTpm} and {MaxTpm}.";
             return false;
         }
 

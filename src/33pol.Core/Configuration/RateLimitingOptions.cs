@@ -195,6 +195,17 @@ public sealed class RateLimitingOptions
 
     /// <summary>Most buckets written per snapshot. Full buckets are never written.</summary>
     public int BucketSnapshotMaxBuckets { get; set; } = 5000;
+
+    /// <summary>
+    /// Completion tokens a token limit reserves for a request that sets no <c>max_tokens</c>. The
+    /// difference from what the response actually used is handed back when it ends.
+    /// </summary>
+    /// <remarks>
+    /// The same default the budget reservation uses, so one request is estimated the same way by
+    /// both. Too low and concurrent long answers overshoot a token limit before any of them settles;
+    /// too high and a caller that leaves <c>max_tokens</c> out is refused with budget to spare.
+    /// </remarks>
+    public int TokenReservationDefaultMaxTokens { get; set; } = 4096;
 }
 
 /// <summary>
@@ -261,13 +272,16 @@ public sealed class RateLimitTierOptions
     /// <summary>Concurrent streaming responses allowed per partition. Zero means unlimited.</summary>
     public int MaxConcurrentStreams { get; set; } = 50;
 
+    /// <summary>Tokens per minute allowed per partition, prompt and completion together. Zero means unlimited.</summary>
+    public int Tpm { get; set; }
+
     /// <summary>A tier that enforces nothing — the shape an unset optional scope takes.</summary>
     public static RateLimitTierOptions Unset() => new() { Rpm = 0, Burst = 0, MaxConcurrentStreams = 0 };
 
     /// <summary>
-    /// Neither control is on. Not serialised: this type is the admin API's tier shape, and a derived
+    /// No control is on. Not serialised: this type is the admin API's tier shape, and a derived
     /// flag on the wire is a field clients would start reading and the gateway would have to keep.
     /// </summary>
     [JsonIgnore]
-    public bool EnforcesNothing => Rpm <= 0 && MaxConcurrentStreams <= 0;
+    public bool EnforcesNothing => Rpm <= 0 && MaxConcurrentStreams <= 0 && Tpm <= 0;
 }

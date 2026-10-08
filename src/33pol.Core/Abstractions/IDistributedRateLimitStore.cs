@@ -94,6 +94,34 @@ public interface IDistributedRateLimitStore
         ReadOnlySpan<RateLimitRule> rules,
         out RateLimitSlotLease held);
 
+    /// <summary>
+    /// Reserves <paramref name="tokens"/> in every rule that limits tokens, handing back what was
+    /// taken if a later rule refuses.
+    /// </summary>
+    /// <remarks>
+    /// <para>The amount is an estimate: the real cost is only known when the response ends, and
+    /// <see cref="SettleTokens"/> corrects it then. Rules with no token limit are skipped.</para>
+    ///
+    /// <para>A reservation larger than a rule's whole budget is held to that budget, so a request
+    /// bigger than one minute's allowance is admitted when the bucket is full rather than never.
+    /// The settlement then puts the bucket in debt for the rest, which is refilled away before the
+    /// next request is admitted.</para>
+    /// </remarks>
+    RateLimitAcquireResult TryReserveTokens(ReadOnlySpan<RateLimitRule> rules, long tokens, DateTimeOffset now);
+
+    /// <summary>
+    /// Replaces a reservation made by <see cref="TryReserveTokens"/> with what the request actually
+    /// used: the unused part is handed back, an overrun is taken.
+    /// </summary>
+    /// <param name="reserved">The amount passed to <see cref="TryReserveTokens"/>.</param>
+    /// <param name="actual">Tokens the response used; zero for a request that was never served.</param>
+    /// <remarks>
+    /// An overrun is taken whether or not the bucket holds it, down to one full window of debt: the
+    /// tokens were already spent on the backend, so refusing to count them would let every caller
+    /// spend past its limit by under-declaring <c>max_tokens</c>.
+    /// </remarks>
+    void SettleTokens(ReadOnlySpan<RateLimitRule> rules, long reserved, long actual, DateTimeOffset now);
+
     void ReleaseStreamSlot(string partitionKey);
 
     /// <summary>Releases every slot taken by a successful <see cref="TryAcquireStreamSlots"/>.</summary>

@@ -301,7 +301,7 @@ public sealed class RateLimitConfigAdminService(
     }
 
     private static RateLimitPolicy ToPolicy(RateLimitTierOptions tier) =>
-        new(tier.Rpm, tier.Burst, tier.MaxConcurrentStreams);
+        new(tier.Rpm, tier.Burst, tier.MaxConcurrentStreams) { Tpm = tier.Tpm };
 
     private static RateLimitTierOptions ToTierOptions(RateLimitPolicy policy) =>
         new()
@@ -309,5 +309,6 @@ public sealed class RateLimitConfigAdminService(
             Rpm = policy.Rpm,
             Burst = policy.Burst,
             MaxConcurrentStreams = policy.MaxConcurrentStreams,
+            Tpm = policy.Tpm,
         };
 }

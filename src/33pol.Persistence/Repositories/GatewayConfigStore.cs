@@ -79,7 +79,7 @@ public sealed class GatewayConfigStore(
         var disabled = new Dictionary<string, RateLimitPolicy>(StringComparer.OrdinalIgnoreCase);
         foreach (var rule in rules)
         {
-            var policy = new RateLimitPolicy(rule.Rpm, rule.Burst, rule.MaxConcurrentStreams);
+            var policy = new RateLimitPolicy(rule.Rpm, rule.Burst, rule.MaxConcurrentStreams) { Tpm = rule.Tpm };
             var identity = RateLimitScheduleProjection.Identity(rule.Scope, rule.TargetKey);
 
             // A switched-off rule is kept out of the scope maps entirely, because presence in them is
@@ -130,10 +130,10 @@ public sealed class GatewayConfigStore(
             AdaptiveEnabled = defaults?.AdaptiveEnabled ?? false,
             Default = defaults is null
                 ? RateLimitPolicy.Default
-                : new RateLimitPolicy(defaults.Rpm, defaults.Burst, defaults.MaxConcurrentStreams),
+                : new RateLimitPolicy(defaults.Rpm, defaults.Burst, defaults.MaxConcurrentStreams) { Tpm = defaults.Tpm },
             Plans = plans.ToDictionary(
                 p => p.Slug,
-                p => new RateLimitPolicy(p.Rpm, p.Burst, p.MaxConcurrentStreams),
+                p => new RateLimitPolicy(p.Rpm, p.Burst, p.MaxConcurrentStreams) { Tpm = p.Tpm },
                 StringComparer.OrdinalIgnoreCase),
             TenantOverrides = Scope(byScope, RateLimitScopeNames.Tenant),
             Global = Single(byScope, RateLimitScopeNames.Global),

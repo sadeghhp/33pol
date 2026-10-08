@@ -484,6 +484,10 @@ public sealed class AdminOverviewRateLimitsIntegrationTests
 
         public RateLimitAcquireResult TryAcquireStreamSlots(ReadOnlySpan<RateLimitRule> rules, out RateLimitSlotLease held) => throw new NotSupportedException();
 
+        public RateLimitAcquireResult TryReserveTokens(ReadOnlySpan<RateLimitRule> rules, long tokens, DateTimeOffset now) => throw new NotSupportedException();
+
+        public void SettleTokens(ReadOnlySpan<RateLimitRule> rules, long reserved, long actual, DateTimeOffset now) => throw new NotSupportedException();
+
         public void ReleaseStreamSlot(string partitionKey) => throw new NotSupportedException();
 
         public void ReleaseStreamSlots(RateLimitSlotLease held) => throw new NotSupportedException();

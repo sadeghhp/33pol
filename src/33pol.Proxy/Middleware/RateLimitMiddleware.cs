@@ -10,6 +10,7 @@ using Pol33.Core.Models;
 using Pol33.Core.Observability;
 using Pol33.Core.RateLimiting;
 using Pol33.Core.Security;
+using Pol33.Core.Usage;
 using Pol33.Proxy.Diagnostics;
 using Pol33.Proxy.Errors;
 using Pol33.Proxy.Parsing;
@@ -45,6 +46,12 @@ namespace Pol33.Proxy.Middleware;
 /// its own request rate. Stage two is therefore skipped for a caller the model is not granted to;
 /// its identity scopes are still charged, so the attempts are not free, and the router still gives
 /// the 403.</para>
+///
+/// <para><b>Tokens are a third stage.</b> A tokens-per-minute limit needs the request's size and
+/// its <c>max_tokens</c>, so it is decided after the parse, and only when some tier sets one. It
+/// reserves an estimate — prompt bytes over four, plus <c>max_tokens</c> — and settles the
+/// difference when the response ends and its usage is known. A refusal here hands back the
+/// request tokens both earlier stages took, for the reason stage two does.</para>
 ///
 /// <para><b>The control plane is metered too.</b> The admin API and the model listing are requests
 /// the gateway answers itself rather than forwards, and nothing bounded them: a key could poll them
@@ -86,6 +93,9 @@ public sealed class RateLimitMiddleware
     /// </summary>
     private readonly RateLimitPolicy _controlPlanePolicy;
 
+    /// <summary>Completion tokens reserved for a request that sets no <c>max_tokens</c>.</summary>
+    private readonly int _defaultReservedOutputTokens;
+
     public RateLimitMiddleware(
         RequestDelegate next,
         IRateLimitPlanResolver planResolver,
@@ -117,6 +127,10 @@ public sealed class RateLimitMiddleware
             Math.Max(0, controlPlane.Rpm),
             Math.Max(0, controlPlane.Burst),
             MaxConcurrentStreams: 0);
+
+        _defaultReservedOutputTokens = Math.Max(
+            0,
+            options?.Value.TokenReservationDefaultMaxTokens ?? new RateLimitingOptions().TokenReservationDefaultMaxTokens);
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -178,12 +192,18 @@ public sealed class RateLimitMiddleware
 
         var modelId = (string?)null;
 
-        if (_planResolver.HasModelScopedRules())
+        // The plan a token reservation was made under, held until the response ends so the
+        // settlement goes to the very buckets the reservation came from.
+        RateLimitPlan? tokenPlan = null;
+        var reservedTokens = 0L;
+
+        var tokenRules = _planResolver.HasTokenRules();
+        if (tokenRules || _planResolver.HasModelScopedRules())
         {
             // The canonical id, not what the client typed: per-model rules are configured against
             // canonical ids, so matching on the raw name would let an alias walk straight past the
             // limit set for the model behind it.
-            var model = await ResolveCanonicalModelAsync(context).ConfigureAwait(false);
+            var (request, model) = await ResolveRequestAsync(context).ConfigureAwait(false);
             modelId = model?.Id;
 
             // Charged only for a model this caller may actually use. The grant is re-checked by the
@@ -191,8 +211,11 @@ public sealed class RateLimitMiddleware
             // cannot spend a bucket shared with every other tenant.
             if (model is not null && await IsModelChargeableAsync(context, model).ConfigureAwait(false))
             {
+                // Resolved once for both remaining stages, and held for the settlement.
+                var plan = _planResolver.Resolve(subject, model.Id);
+
                 // --- Stage two: the scopes that do. ---
-                var modelScopes = AcquireModelScopes(subject, model.Id, identityPlan, now);
+                var modelScopes = AcquireModelScopes(plan, identityPlan, now);
                 if (!modelScopes.IsAcquired)
                 {
                     RecordIdentityStage(identityPlan, RateLimitStageOutcome.RefundedByLaterStage);
@@ -201,23 +224,134 @@ public sealed class RateLimitMiddleware
                 }
 
                 tightest = Tighter(tightest, modelScopes);
+
+                // --- Stage three: tokens, in every scope that limits them. ---
+                if (tokenRules && plan.HasTokenRules)
+                {
+                    var estimate = EstimateTokens(context, request, model);
+                    var tokens = ReserveTokens(plan, identityPlan, estimate, now);
+                    if (!tokens.IsAcquired)
+                    {
+                        RecordIdentityStage(identityPlan, RateLimitStageOutcome.RefundedByLaterStage);
+                        RecordModelStage(plan, RateLimitStageOutcome.RefundedByLaterStage);
+                        await RejectAsync(context, subject, model.Id, tokens, now).ConfigureAwait(false);
+                        return;
+                    }
+
+                    tokenPlan = plan;
+                    reservedTokens = estimate;
+                }
+
+                RecordModelStage(plan, RateLimitStageOutcome.Charged);
             }
         }
 
-        RateLimitResponseHeaders.Write(context, tightest);
-        RecordIdentityStage(identityPlan, RateLimitStageOutcome.Charged);
-        RecordAdmission(context, subject, modelId, tightest);
-
-        // Answered here, after the debit, when the cached parse already says the router is going to
-        // refuse this body: it saves the rest of the pipeline for a request that cannot be served.
-        // The debit has to come first — answering ahead of it made an unroutable body a free request,
-        // so a tenant could send malformed 25 MB payloads at any rate it liked and never be limited.
-        if (await RejectUnroutableBodyAsync(context).ConfigureAwait(false))
+        try
         {
-            return;
+            RateLimitResponseHeaders.Write(context, tightest);
+            RecordIdentityStage(identityPlan, RateLimitStageOutcome.Charged);
+            RecordAdmission(context, subject, modelId, tightest);
+
+            // Answered here, after the debit, when the cached parse already says the router is going
+            // to refuse this body: it saves the rest of the pipeline for a request that cannot be
+            // served. The debit has to come first — answering ahead of it made an unroutable body a
+            // free request, so a tenant could send malformed 25 MB payloads at any rate it liked and
+            // never be limited.
+            if (await RejectUnroutableBodyAsync(context).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await _next(context).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (tokenPlan is not null)
+            {
+                SettleTokens(context, tokenPlan, reservedTokens);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a request is expected to cost in tokens, before anything is known about the answer.
+    /// </summary>
+    /// <remarks>
+    /// <para>The prompt is approximated from the body's size, at the same four bytes a token the
+    /// usage capture falls back on. The completion is what the client asked for in
+    /// <c>max_tokens</c>, or the configured default when it asked for nothing; an embeddings request
+    /// produces no completion, so it reserves none.</para>
+    ///
+    /// <para>Held to the model's context length where one is configured. A prompt and its completion
+    /// cannot together exceed it, and without the cap a request carrying an image — megabytes of
+    /// base64 that the model reads as a few hundred tokens — or an absurd <c>max_tokens</c> would
+    /// reserve far more than the backend can spend on it.</para>
+    /// </remarks>
+    private long EstimateTokens(HttpContext context, InferenceRequestInfo? request, ModelConfig model)
+    {
+        var body = context.Request.Body;
+        var bodyBytes = body.CanSeek ? body.Length : context.Request.ContentLength ?? 0;
+        var prompt = UsageEventFactory.EstimatePromptTokens(bodyBytes);
+
+        var completion = request?.MaxTokens is > 0
+            ? request.Value.MaxTokens!.Value
+            : IsEmbeddings(context) ? 0 : _defaultReservedOutputTokens;
+
+        var estimate = prompt + completion;
+        if (model.MaxContextLength > 0)
+        {
+            estimate = Math.Min(estimate, model.MaxContextLength);
         }
 
-        await _next(context).ConfigureAwait(false);
+        return Math.Max(1, estimate);
+    }
+
+    private static bool IsEmbeddings(HttpContext context) =>
+        context.Request.Path.Value?.EndsWith("/embeddings", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// Reserves the estimate in every scope that limits tokens, handing back the request tokens of
+    /// both earlier stages if one of them refuses.
+    /// </summary>
+    private RateLimitAcquireResult ReserveTokens(
+        RateLimitPlan plan,
+        RateLimitPlan identityPlan,
+        long estimate,
+        DateTimeOffset now)
+    {
+        var result = _rateLimitStore.TryReserveTokens(plan.Rules, estimate, now);
+        if (!result.IsAcquired)
+        {
+            _rateLimitStore.RefundAll(identityPlan.IdentityRules, now);
+            _rateLimitStore.RefundAll(plan.ModelRules, now);
+        }
+
+        return result;
+    }
+
+    /// <summary>Replaces the reservation with what the response used, once the router has returned.</summary>
+    private void SettleTokens(HttpContext context, RateLimitPlan plan, long reserved)
+    {
+        if (RateLimitTokenUsage.TryGetActual(context, out var actual))
+        {
+            _rateLimitStore.SettleTokens(plan.Rules, reserved, actual, _timeProvider.GetUtcNow());
+        }
+        else if (!RateLimitTokenUsage.WasServed(context))
+        {
+            // Refused further down the pipeline, or failed upstream: nothing was generated.
+            _rateLimitStore.SettleTokens(plan.Rules, reserved, actual: 0, _timeProvider.GetUtcNow());
+        }
+
+        // Served but not measured: the reservation stands as the charge.
+    }
+
+    /// <summary>Tells the per-limit report what became of the model-scoped request tokens.</summary>
+    private void RecordModelStage(RateLimitPlan plan, RateLimitStageOutcome outcome)
+    {
+        if (plan.ModelRules.Length > 0)
+        {
+            _usage?.RecordRateStage(plan.ModelRules, outcome);
+        }
     }
 
     /// <summary>Takes a token from every scope that can be decided without the request body.</summary>
@@ -316,12 +450,11 @@ public sealed class RateLimitMiddleware
     /// arriving during it refunded a different set of buckets than the ones stage one charged.
     /// </remarks>
     private RateLimitAcquireResult AcquireModelScopes(
-        in RateLimitSubject subject,
-        string modelId,
+        RateLimitPlan plan,
         RateLimitPlan identityPlan,
         DateTimeOffset now)
     {
-        var modelRules = _planResolver.Resolve(subject, modelId).ModelRules;
+        var modelRules = plan.ModelRules;
         if (modelRules.Length == 0)
         {
             return RateLimitAcquireResult.Unlimited;
@@ -335,13 +468,11 @@ public sealed class RateLimitMiddleware
             // budget on every attempt, so one throttled model would eventually rate-limit that tenant
             // everywhere.
             _rateLimitStore.RefundAll(identityPlan.IdentityRules, now);
-        }
 
-        // Stage two is the last rate stage, so its outcome is final for these limits either way.
-        _usage?.RecordRateStage(
-            modelRules,
-            result.IsAcquired ? RateLimitStageOutcome.Charged : RateLimitStageOutcome.Refused,
-            result.IsAcquired ? null : result.PartitionKey);
+            // A refusal is final for these limits. An admission is not: the token stage may still
+            // hand it back, so the caller records that outcome once it is known.
+            _usage?.RecordRateStage(modelRules, RateLimitStageOutcome.Refused, result.PartitionKey);
+        }
 
         return result;
     }
@@ -358,7 +489,7 @@ public sealed class RateLimitMiddleware
     /// against the scopes that do apply to it, which is the point: a caller cannot get free requests
     /// by naming a model that does not exist.
     /// </remarks>
-    private async Task<ModelConfig?> ResolveCanonicalModelAsync(HttpContext context)
+    private async Task<(InferenceRequestInfo? Request, ModelConfig? Model)> ResolveRequestAsync(HttpContext context)
     {
         if (!InferenceRequestParseCache.TryGet(context, out var cached))
         {
@@ -368,10 +499,10 @@ public sealed class RateLimitMiddleware
         var requested = cached?.Model;
         if (string.IsNullOrWhiteSpace(requested))
         {
-            return null;
+            return (cached, null);
         }
 
-        return _registry.TryGetModel(requested, out var model) ? model : null;
+        return (cached, _registry.TryGetModel(requested, out var model) ? model : null);
     }
 
     /// <summary>
@@ -514,9 +645,12 @@ public sealed class RateLimitMiddleware
         RateLimitResponseHeaders.Write(context, acquire, refused: true);
 
         var scope = acquire.Scope;
-        var reason = acquire.Control == RateLimitControl.Concurrency
-            ? "stream_concurrency:" + (scope?.ToLabel() ?? "tenant")
-            : "rate_limit:" + (scope?.ToLabel() ?? "tenant");
+        var reason = acquire.Control switch
+        {
+            RateLimitControl.Concurrency => "stream_concurrency:",
+            RateLimitControl.Tokens => "token_limit:",
+            _ => "rate_limit:",
+        } + (scope?.ToLabel() ?? "tenant");
 
         _metrics.RecordRateLimitRejection(reason, subject.PartitionKey, modelId);
         _metrics.RecordRateLimitDecision(CallerOf(context), modelId, scope, acquire.Control, admitted: false);
@@ -559,8 +693,16 @@ public sealed class RateLimitMiddleware
             retryAfter = _governor.GetRetryAfterSeconds(subject.PartitionKey, retryAfter, now);
         }
 
+        // The same 429 and error code as a request-rate refusal, so a client that already backs
+        // off on it needs no change; the message and the unit header say which budget ran out.
+        var response = acquire.Control == RateLimitControl.Tokens
+            ? _errors.Write(
+                code,
+                message: "Tokens-per-minute limit exceeded. Retry after the indicated delay, or send a smaller prompt or a lower max_tokens.")
+            : _errors.Write(code);
+
         await context.WriteGatewayErrorAsync(
-            _errors.Write(code),
+            response,
             context.RequestAborted,
             retryAfter).ConfigureAwait(false);
     }

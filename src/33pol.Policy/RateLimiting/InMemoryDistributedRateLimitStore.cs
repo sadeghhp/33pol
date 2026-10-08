@@ -260,6 +260,131 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
         }
     }
 
+    /// <inheritdoc />
+    public RateLimitAcquireResult TryReserveTokens(ReadOnlySpan<RateLimitRule> rules, long tokens, DateTimeOffset now)
+    {
+        if (tokens <= 0)
+        {
+            return RateLimitAcquireResult.Unlimited;
+        }
+
+        // The tightest admitting rule, as in TryAcquireAll: the client paces against the token
+        // budget nearest to refusing it.
+        RateLimitAcquireResult? tightest = null;
+        var tightestRatio = double.MaxValue;
+
+        for (var i = 0; i < rules.Length; i++)
+        {
+            ref readonly var rule = ref rules[i];
+            var capacity = rule.Policy.Tpm;
+            if (capacity <= 0)
+            {
+                continue;
+            }
+
+            var refill = TokenRefillPerSecond(capacity);
+            var amount = Math.Min(tokens, capacity);
+            var state = GetOrAddWindow(TokenKey(rule), now);
+            var reading = state.Apply(TokenOperation.TakeIfAvailable, now, capacity, refill, amount);
+
+            if (!reading.HasToken)
+            {
+                // The same all-or-nothing as the request buckets: a caller refused by its own
+                // token limit must not also hold tokens in the model's shared budget.
+                SettleRange(rules[..i], tokens, actual: 0, now);
+                return ToTokenResult(reading, capacity, refill, rule);
+            }
+
+            var ratio = reading.Tokens / capacity;
+            if (ratio < tightestRatio)
+            {
+                tightestRatio = ratio;
+                tightest = ToTokenResult(reading, capacity, refill, rule);
+            }
+        }
+
+        return tightest ?? RateLimitAcquireResult.Unlimited;
+    }
+
+    /// <inheritdoc />
+    public void SettleTokens(ReadOnlySpan<RateLimitRule> rules, long reserved, long actual, DateTimeOffset now) =>
+        SettleRange(rules, reserved, Math.Max(0, actual), now);
+
+    private void SettleRange(ReadOnlySpan<RateLimitRule> rules, long reserved, long actual, DateTimeOffset now)
+    {
+        foreach (ref readonly var rule in rules)
+        {
+            var capacity = rule.Policy.Tpm;
+            if (capacity <= 0)
+            {
+                continue;
+            }
+
+            // What this rule actually held: a reservation above the rule's budget was cut to it.
+            var held = Math.Min(reserved, capacity);
+            var difference = actual - held;
+            if (difference == 0)
+            {
+                continue;
+            }
+
+            var refill = TokenRefillPerSecond(capacity);
+            if (difference < 0)
+            {
+                // TryGetValue for the reason RefundRange gives: a bucket swept since the
+                // reservation starts full again anyway.
+                if (_requestWindows.TryGetValue(TokenKey(rule), out var state))
+                {
+                    state.Apply(TokenOperation.Refund, now, capacity, refill, -difference);
+                }
+            }
+            else
+            {
+                GetOrAddWindow(TokenKey(rule), now)
+                    .Apply(TokenOperation.ForceTake, now, capacity, refill, difference);
+            }
+        }
+    }
+
+    private static string TokenKey(in RateLimitRule rule) =>
+        rule.TokenPartitionKey ?? RateLimitKeys.Tokens(rule.PartitionKey);
+
+    private static double TokenRefillPerSecond(int tpm) => tpm / 60.0;
+
+    /// <summary>
+    /// A token-bucket reading as a result. The rpm fields stay zero for the reason they do on a
+    /// concurrency reading: a number of tokens is not a number of requests per minute.
+    /// </summary>
+    private static RateLimitAcquireResult ToTokenResult(
+        BucketReading reading,
+        int capacity,
+        double refillPerSecond,
+        in RateLimitRule rule)
+    {
+        var remaining = (int)Math.Floor(Math.Max(0, reading.Tokens));
+        var resetAfter = (int)Math.Ceiling(Math.Max(0, capacity - reading.Tokens) / refillPerSecond);
+
+        return reading.HasToken
+            ? new RateLimitAcquireResult(
+                true,
+                Limit: capacity,
+                Remaining: remaining,
+                ResetAfterSeconds: resetAfter,
+                Scope: rule.Scope,
+                PartitionKey: rule.PartitionKey,
+                AdaptiveFactor: rule.AdaptiveFactor)
+            : new RateLimitAcquireResult(
+                false,
+                GatewayRateLimitReason.TokenLimitExceeded,
+                Math.Max(1, (int)Math.Ceiling(reading.RetryAfter.TotalSeconds)),
+                Limit: capacity,
+                Remaining: remaining,
+                ResetAfterSeconds: resetAfter,
+                Scope: rule.Scope,
+                PartitionKey: rule.PartitionKey,
+                AdaptiveFactor: rule.AdaptiveFactor);
+    }
+
     public RateLimitAcquireResult TryAcquireStreamSlot(string partitionKey, RateLimitPolicy policy)
     {
         if (!policy.EnforcesConcurrency)
@@ -705,19 +830,19 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
 
     private enum TokenOperation
     {
-        /// <summary>Take one token if the bucket holds one; report whether it did.</summary>
+        /// <summary>Take the amount if the bucket holds it; report whether it did.</summary>
         TakeIfAvailable,
 
         /// <summary>Report the fill without changing it.</summary>
         Peek,
 
         /// <summary>
-        /// Take one token whether or not the bucket holds one, letting the bucket owe what it could
+        /// Take the amount whether or not the bucket holds it, letting the bucket owe what it could
         /// not pay.
         /// </summary>
         ForceTake,
 
-        /// <summary>Give one token back, for a request another scope went on to refuse.</summary>
+        /// <summary>Give the amount back, for a request another scope went on to refuse.</summary>
         Refund,
     }
 
@@ -816,11 +941,16 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
         /// <see cref="BucketReading.RetryAfter"/> is how long until the next one arrives at the
         /// current refill rate.
         /// </summary>
+        /// <param name="amount">
+        /// What the operation takes or gives back: one for a request bucket, the request's tokens
+        /// for a token bucket.
+        /// </param>
         public BucketReading Apply(
             TokenOperation operation,
             DateTimeOffset now,
             int capacity,
-            double refillPerSecond)
+            double refillPerSecond,
+            double amount = 1.0)
         {
             lock (_sync)
             {
@@ -857,14 +987,14 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
                 {
                     // Capped at capacity, so a refund that races a sweep — or an unmatched one from
                     // any future caller — can never inflate a partition past its tier.
-                    _tokens = Math.Min(capacity, _tokens + 1.0);
+                    _tokens = Math.Min(capacity, _tokens + amount);
                     return new BucketReading(true, _tokens, TimeSpan.Zero);
                 }
 
-                var hasToken = _tokens >= 1.0;
+                var hasToken = _tokens >= amount;
                 if (hasToken && operation != TokenOperation.Peek)
                 {
-                    _tokens -= 1.0;
+                    _tokens -= amount;
                 }
                 else if (!hasToken && operation == TokenOperation.ForceTake)
                 {
@@ -884,12 +1014,12 @@ public sealed class InMemoryDistributedRateLimitStore : IDistributedRateLimitSto
                     // burst is paid for rather than repeated. The floor bounds the penance at one full
                     // window, so a caller cannot be locked out for longer than its own budget takes to
                     // refill however far past it a single burst went.
-                    _tokens = Math.Max(-capacity, _tokens - 1.0);
+                    _tokens = Math.Max(-capacity, _tokens - amount);
                 }
 
                 var retryAfter = hasToken
                     ? TimeSpan.Zero
-                    : TimeSpan.FromSeconds((1.0 - _tokens) / refillPerSecond);
+                    : TimeSpan.FromSeconds((amount - _tokens) / refillPerSecond);
 
                 return new BucketReading(hasToken, _tokens, retryAfter);
             }

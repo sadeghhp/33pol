@@ -876,6 +876,9 @@ namespace Pol33.Persistence.Migrations
                     b.Property<long?>("RulesSeededAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Tpm")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("UpdatedAt")
                         .HasColumnType("INTEGER");
 
@@ -903,6 +906,9 @@ namespace Pol33.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("Tpm")
+                        .HasColumnType("INTEGER");
 
                     b.Property<long>("UpdatedAt")
                         .HasColumnType("INTEGER");
@@ -948,6 +954,9 @@ namespace Pol33.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("TEXT")
                         .UseCollation("NOCASE");
+
+                    b.Property<int>("Tpm")
+                        .HasColumnType("INTEGER");
 
                     b.Property<long>("UpdatedAt")
                         .HasColumnType("INTEGER");

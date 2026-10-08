@@ -85,6 +85,28 @@ public sealed record RateLimitsConfigSection
 
     public RateLimitPolicy Default { get; init; } = RateLimitPolicy.Default;
 
+    /// <summary>
+    /// Whether any tier in this section limits tokens per minute. Walks every map, so a caller on
+    /// the request path keeps the answer for as long as it holds the same section.
+    /// </summary>
+    public bool HasTokenLimits() =>
+        Default.EnforcesTokens || Global.EnforcesTokens || Anonymous.EnforcesTokens ||
+        AnyTokens(Plans) || AnyTokens(TenantOverrides) || AnyTokens(Models) || AnyTokens(ApiKeys) ||
+        AnyTokens(TenantModels) || AnyTokens(ApiKeyModels);
+
+    private static bool AnyTokens(IReadOnlyDictionary<string, RateLimitPolicy> tiers)
+    {
+        foreach (var tier in tiers.Values)
+        {
+            if (tier.EnforcesTokens)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public IReadOnlyDictionary<string, RateLimitPolicy> Plans { get; init; } = EmptyMap;
 
     public IReadOnlyDictionary<string, RateLimitPolicy> TenantOverrides { get; init; } = EmptyMap;

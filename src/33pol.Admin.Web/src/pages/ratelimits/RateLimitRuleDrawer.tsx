@@ -93,6 +93,15 @@ export function RateLimitRuleDrawer() {
                       drawers.updateRuleDrawerField('maxConcurrentStreams', Number(e.currentTarget.value) || 0)}
                   />
                 </Field>
+                <Field label="TPM" hint="Tokens per minute. 0 means no token limit.">
+                  <input
+                    type="number"
+                    min="0"
+                    value={rule.tpm}
+                    disabled={!store.editable()}
+                    onInput={(e) => drawers.updateRuleDrawerField('tpm', Number(e.currentTarget.value) || 0)}
+                  />
+                </Field>
               </Show>
             </div>
 
@@ -204,6 +213,15 @@ export function RateLimitRuleDrawer() {
                     disabled={!store.editable()}
                     onInput={(e) =>
                       drawers.updateWindowForm({ maxConcurrentStreams: Number(e.currentTarget.value) || 0 })}
+                  />
+                </Field>
+                <Field label="TPM">
+                  <input
+                    type="number"
+                    min="0"
+                    value={form.tpm ?? 0}
+                    disabled={!store.editable()}
+                    onInput={(e) => drawers.updateWindowForm({ tpm: Number(e.currentTarget.value) || 0 })}
                   />
                 </Field>
               </div>

@@ -108,7 +108,7 @@ public static class GatewayConfigSnapshotServiceCollectionExtensions
     }
 
     private static RateLimitPolicy ToPolicy(RateLimitTierOptions tier) =>
-        new(tier.Rpm, tier.Burst, tier.MaxConcurrentStreams);
+        new(tier.Rpm, tier.Burst, tier.MaxConcurrentStreams) { Tpm = tier.Tpm };
 
     private static IReadOnlyDictionary<string, RateLimitPolicy> ToPolicyMap(
         Dictionary<string, RateLimitTierOptions> tiers) =>

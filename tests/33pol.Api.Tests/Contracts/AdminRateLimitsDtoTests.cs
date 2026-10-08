@@ -130,6 +130,54 @@ public sealed class AdminRateLimitsDtoTests
         legacy.Rules[0].ToDefinition().Enabled.Should().BeTrue();
     }
 
+    /// <summary>
+    /// The token limit crosses the wire on a tier, a rule and a window, and an absent one means no
+    /// token limit — what every client written before the field sends.
+    /// </summary>
+    [Fact]
+    public void RoundTrip_CarriesTpm_AndTreatsAnAbsentOneAsUnlimited()
+    {
+        var dto = new AdminRateLimitsDto
+        {
+            Default = new() { Rpm = 300, Burst = 0, MaxConcurrentStreams = 0, Tpm = 500_000 },
+            Rules =
+            [
+                new AdminRateLimitRuleDto("tenant_model", "acme|gpt-4", 0, 0, 0)
+                {
+                    Tpm = 200_000,
+                    Schedule =
+                    [
+                        new AdminRateLimitWindowDto("night", "weekly", 0, 0, 0, Days: ["mon"], Start: "00:00", End: "06:00")
+                        {
+                            Tpm = 800_000,
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var json = JsonSerializer.Serialize(dto, JsonOptions);
+        json.Should().Contain("\"tpm\":500000").And.Contain("\"tpm\":200000").And.Contain("\"tpm\":800000");
+
+        var roundTrip = JsonSerializer.Deserialize<AdminRateLimitsDto>(json, JsonOptions)!;
+        roundTrip.Default.Tpm.Should().Be(500_000);
+        var rule = roundTrip.Rules![0].ToDefinition();
+        rule.Tpm.Should().Be(200_000);
+        rule.ToPolicy().Tpm.Should().Be(200_000);
+        rule.Windows[0].ToPolicy().Tpm.Should().Be(800_000);
+        AdminRateLimitRuleDto.FromDefinition(rule).Tpm.Should().Be(200_000);
+        AdminRateLimitRuleDto.FromDefinition(rule).Schedule![0].Tpm.Should().Be(800_000);
+
+        var legacy = JsonSerializer.Deserialize<AdminRateLimitsDto>(
+            """
+            { "default": { "rpm": 300, "burst": 0, "maxConcurrentStreams": 0 },
+              "rules": [ { "scope": "model", "target": "gpt-4", "rpm": 600, "burst": 60, "maxConcurrentStreams": 0 } ] }
+            """,
+            JsonOptions)!;
+        legacy.Default.Tpm.Should().Be(0);
+        legacy.Rules![0].ToDefinition().Tpm.Should().Be(0);
+    }
+
     /// <summary>The singleton scopes travel as ordinary rules with target <c>*</c>.</summary>
     [Fact]
     public void RoundTrip_CarriesSingletonRules()

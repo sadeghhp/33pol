@@ -26,6 +26,17 @@ public sealed record RateLimitPolicy(int Rpm, int Burst, int MaxConcurrentStream
 {
     public static RateLimitPolicy Default { get; } = new(60, 10, 5);
 
+    /// <summary>
+    /// Sustained tokens per minute, prompt and completion together. <b>Zero means this rule does not
+    /// limit tokens</b>, which is what every tier written before the control existed reads as.
+    /// </summary>
+    /// <remarks>
+    /// The token bucket holds one minute's worth and refills at <c>Tpm / 60</c> per second. A request
+    /// reserves an estimate on admission and the difference is settled once the response's usage is
+    /// known, so a 40,000-token chat turn and a 1-token probe stop costing the same.
+    /// </remarks>
+    public int Tpm { get; init; }
+
     /// <summary>A rule that enforces neither control. Emitted for a scope the operator left unset.</summary>
     public static RateLimitPolicy Unlimited { get; } = new(0, 0, 0);
 
@@ -44,7 +55,9 @@ public sealed record RateLimitPolicy(int Rpm, int Burst, int MaxConcurrentStream
 
     public bool EnforcesConcurrency => MaxConcurrentStreams > 0;
 
-    public bool EnforcesNothing => !EnforcesRate && !EnforcesConcurrency;
+    public bool EnforcesTokens => Tpm > 0;
+
+    public bool EnforcesNothing => !EnforcesRate && !EnforcesConcurrency && !EnforcesTokens;
 
     /// <summary>
     /// This tier reduced to <paramref name="factor"/> of its configured rate, for adaptive
@@ -62,10 +75,14 @@ public sealed record RateLimitPolicy(int Rpm, int Burst, int MaxConcurrentStream
     /// reduced tier still admits traffic rather than becoming a total outage. Concurrency is left
     /// alone: it is a bound on simultaneous work, and the load signals that drive adaptation are
     /// already derived from it.</para>
+    ///
+    /// <para>The token rate scales with the request rate, for the same reason burst does: a
+    /// saturated model sheds nothing if its callers may still send the same tokens in fewer
+    /// requests.</para>
     /// </remarks>
     public RateLimitPolicy Scale(double factor)
     {
-        if (factor >= 1.0 || !EnforcesRate)
+        if (factor >= 1.0 || (!EnforcesRate && !EnforcesTokens))
         {
             return this;
         }
@@ -73,8 +90,9 @@ public sealed record RateLimitPolicy(int Rpm, int Burst, int MaxConcurrentStream
         var clamped = Math.Clamp(factor, 0.0, 1.0);
         return this with
         {
-            Rpm = Math.Max(1, (int)Math.Round(Rpm * clamped)),
-            Burst = Math.Max(0, (int)Math.Round(Burst * clamped)),
+            Rpm = EnforcesRate ? Math.Max(1, (int)Math.Round(Rpm * clamped)) : Rpm,
+            Burst = EnforcesRate ? Math.Max(0, (int)Math.Round(Burst * clamped)) : Burst,
+            Tpm = EnforcesTokens ? Math.Max(1, (int)Math.Round(Tpm * clamped)) : Tpm,
         };
     }
 }

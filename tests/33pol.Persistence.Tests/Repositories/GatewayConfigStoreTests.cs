@@ -65,6 +65,35 @@ public sealed class GatewayConfigStoreTests
         snapshot.Version.Should().Be(1); // save bumped the config version
     }
 
+    /// <summary>The token limit is stored on the default tier, on a plan and on a scoped rule.</summary>
+    [Fact]
+    public async Task RateLimits_SaveThenLoad_RoundTripsTheTokenLimit()
+    {
+        await using var db = PersistenceTestDbContextFactory.CreateInMemory(
+            nameof(RateLimits_SaveThenLoad_RoundTripsTheTokenLimit));
+
+        await new RateLimitSettingsRepository(db).SaveAsync(
+            enabled: true,
+            adaptiveEnabled: false,
+            new RateLimitPolicy(55, 5, 4) { Tpm = 500_000 },
+            new Dictionary<string, RateLimitPolicy>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["pro"] = new(200, 20, 15) { Tpm = 2_000_000 },
+            },
+            [
+                new RateLimitRuleDefinition(RateLimitScopeNames.Model, "gpt-4", 0, 0, 0) { Tpm = 900_000 },
+                new RateLimitRuleDefinition(RateLimitScopeNames.ApiKey, "key-off", 60, 0, 0) { Tpm = 1000, Enabled = false },
+            ]);
+
+        var rateLimits = (await new GatewayConfigStore(db).LoadSnapshotAsync()).RateLimits;
+
+        rateLimits.Default.Tpm.Should().Be(500_000);
+        rateLimits.Plans["pro"].Tpm.Should().Be(2_000_000);
+        rateLimits.Models["gpt-4"].Should().Be(new RateLimitPolicy(0, 0, 0) { Tpm = 900_000 });
+        rateLimits.ApiKeys.Should().BeEmpty("a switched-off rule enforces nothing");
+        rateLimits.HasTokenLimits().Should().BeTrue();
+    }
+
     private static Task<long> SaveRateLimitsAsync(Pol33.Persistence.GatewayDbContext db, int rpm, long? expectedVersion) =>
         new RateLimitSettingsRepository(db).SaveAsync(
             enabled: true,

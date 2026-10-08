@@ -37,6 +37,7 @@ export const RATE_LIMIT_LIMITS = {
   maxRpm: 1_000_000,
   maxBurst: 1_000_000,
   maxStreams: 10_000,
+  maxTpm: 1_000_000_000,
   maxPlanSlugLength: 64,
   maxTargetLength: 256,
 } as const;
@@ -47,7 +48,8 @@ export function tierText(t: RateLimitTier | undefined, suspended = false): strin
   if (!t) return '—';
   if (suspended) return 'paused';
   const streams = Number(t.maxConcurrentStreams) > 0 ? formatNum(t.maxConcurrentStreams) : '∞';
-  return `${formatNum(t.rpm)} rpm · burst ${formatNum(t.burst)} · streams ${streams}`;
+  const tokens = Number(t.tpm) > 0 ? ` · ${formatNum(t.tpm)} tpm` : '';
+  return `${formatNum(t.rpm)} rpm · burst ${formatNum(t.burst)} · streams ${streams}${tokens}`;
 }
 
 export function tierChangeText(b: RateLimitTier, a: RateLimitTier): string {
@@ -57,6 +59,9 @@ export function tierChangeText(b: RateLimitTier, a: RateLimitTier): string {
   if ((b.burst || 0) !== (a.burst || 0)) parts.push(`burst ${formatNum(b.burst)} → ${formatNum(a.burst)}`);
   if ((b.maxConcurrentStreams || 0) !== (a.maxConcurrentStreams || 0)) {
     parts.push(`streams ${streams(b.maxConcurrentStreams)} → ${streams(a.maxConcurrentStreams)}`);
+  }
+  if ((b.tpm || 0) !== (a.tpm || 0)) {
+    parts.push(`tpm ${streams(b.tpm || 0)} → ${streams(a.tpm || 0)}`);
   }
   return parts.join(' · ');
 }
@@ -81,7 +86,7 @@ export function validatePlanSlug(
 }
 
 export function validateTierFields(
-  tier: { rpm: number | null; burst: number | null; maxConcurrentStreams: number | null },
+  tier: { rpm: number | null; burst: number | null; maxConcurrentStreams: number | null; tpm?: number | null },
   opts?: { floorRpm?: boolean; scope?: string },
 ): string {
   const floorRpm = opts?.floorRpm === true;
@@ -94,9 +99,13 @@ export function validateTierFields(
   const rpm = tier.rpm as number;
   const burst = tier.burst as number;
   const streams = tier.maxConcurrentStreams as number;
+  if (tier.tpm === null) {
+    return 'TPM is empty. Enter a number — 0 if you mean no token limit; an empty field is not read as one.';
+  }
+  const tpm = tier.tpm ?? 0;
   const info = scopeInfo(scope);
-  if (!floorRpm && rpm === 0 && streams === 0) {
-    return 'A rule must limit something: set rpm or streams above zero.';
+  if (!floorRpm && rpm === 0 && streams === 0 && tpm === 0) {
+    return 'A rule must limit something: set rpm, streams or tpm above zero.';
   }
   const minRpm = floorRpm ? 1 : 0;
   const max = RATE_LIMIT_LIMITS;
@@ -109,6 +118,9 @@ export function validateTierFields(
   if (!Number.isInteger(streams) || streams < 0 || streams > max.maxStreams) {
     return `Streams must be a whole number between 0 and ${formatNum(max.maxStreams)}.`;
   }
+  if (!Number.isInteger(tpm) || tpm < 0 || tpm > max.maxTpm) {
+    return `TPM must be a whole number between 0 and ${formatNum(max.maxTpm)}.`;
+  }
   if (floorRpm && rpm < 1) {
     return 'A plan tier needs at least 1 rpm.';
   }
@@ -120,6 +132,7 @@ export function validateTierFields(
   if (info.rateOnly) {
     if (rpm === 0) return `${info.name} limits the request rate only; set rpm above zero.`;
     if (streams !== 0) return `${info.name} limits the request rate only; streams has no effect there and must be 0.`;
+    if (tpm !== 0) return `${info.name} limits the request rate only; tpm has no effect there and must be 0.`;
   }
   return '';
 }
@@ -132,6 +145,7 @@ export function windowPayload(w: RateLimitWindow): RateLimitWindow {
     rpm: w.suspend ? 0 : Number(w.rpm) || 0,
     burst: w.suspend ? 0 : Number(w.burst) || 0,
     maxConcurrentStreams: w.suspend ? 0 : Number(w.maxConcurrentStreams) || 0,
+    tpm: w.suspend ? 0 : Number(w.tpm) || 0,
     suspend: !!w.suspend,
     priority: w.priority == null ? null : Number(w.priority),
     from: isOnce ? w.from : null,
@@ -145,13 +159,15 @@ export function windowPayload(w: RateLimitWindow): RateLimitWindow {
   };
 }
 
-export function blankWindow(fromRule?: Pick<RateLimitRule, 'rpm' | 'burst' | 'maxConcurrentStreams'>): RateLimitWindow {
+export function blankWindow(fromRule?: Pick<RateLimitRule, 'rpm' | 'burst' | 'maxConcurrentStreams' | 'tpm'>): RateLimitWindow {
   return {
     name: '',
     kind: 'weekly',
     rpm: fromRule?.rpm ?? 60,
     burst: fromRule?.burst ?? 0,
     maxConcurrentStreams: fromRule?.maxConcurrentStreams ?? 0,
+    // A window is the whole tier for its span, so it starts from the rule's token limit too.
+    tpm: fromRule?.tpm ?? 0,
     suspend: false,
     priority: null,
     from: null,
@@ -375,6 +391,8 @@ export interface ScheduleTierDto {
   Burst?: number;
   maxConcurrentStreams?: number;
   MaxConcurrentStreams?: number;
+  tpm?: number;
+  Tpm?: number;
   suspended?: boolean;
   Suspended?: boolean;
 }
@@ -392,12 +410,13 @@ export interface ScheduleRuleStatusDto {
   ActiveUntil?: string | null;
 }
 
-export function scheduleTierFromRaw(t: ScheduleTierDto | undefined): { rpm: number; burst: number; maxConcurrentStreams: number; suspended: boolean } {
+export function scheduleTierFromRaw(t: ScheduleTierDto | undefined): { rpm: number; burst: number; maxConcurrentStreams: number; tpm: number; suspended: boolean } {
   const raw = t ?? {};
   return {
     rpm: Number(raw.rpm ?? raw.Rpm ?? 0),
     burst: Number(raw.burst ?? raw.Burst ?? 0),
     maxConcurrentStreams: Number(raw.maxConcurrentStreams ?? raw.MaxConcurrentStreams ?? 0),
+    tpm: Number(raw.tpm ?? raw.Tpm ?? 0),
     suspended: !!(raw.suspended ?? raw.Suspended),
   };
 }
@@ -409,6 +428,7 @@ export function formatEnforcingNow(status: ScheduleRuleStatusDto | null | undefi
   if (eff.suspended) return { text: 'paused', tags: ['window'] };
   const parts = [`${formatNum(eff.rpm)} rpm`, `burst ${formatNum(eff.burst)}`];
   if (eff.maxConcurrentStreams > 0) parts.push(`streams ${formatNum(eff.maxConcurrentStreams)}`);
+  if (eff.tpm > 0) parts.push(`${formatNum(eff.tpm)} tpm`);
   const tags: string[] = [];
   const active = status.activeWindow ?? status.ActiveWindow;
   if (active) tags.push(String(active));

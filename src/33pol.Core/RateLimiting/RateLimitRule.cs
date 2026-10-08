@@ -2,14 +2,28 @@ using System.Runtime.CompilerServices;
 
 namespace Pol33.Core.RateLimiting;
 
-/// <summary>Which of the two controls a decision came from.</summary>
+/// <summary>Which control a decision came from.</summary>
 public enum RateLimitControl
 {
-    /// <summary>The token bucket: how many requests per minute a partition may start.</summary>
+    /// <summary>The request bucket: how many requests per minute a partition may start.</summary>
     Rate = 0,
 
     /// <summary>The slot count: how many streaming responses a partition may hold open at once.</summary>
     Concurrency = 1,
+
+    /// <summary>The token bucket: how many prompt and completion tokens per minute a partition may spend.</summary>
+    Tokens = 2,
+}
+
+public static class RateLimitControlExtensions
+{
+    /// <summary>The control as metrics and reports label it.</summary>
+    public static string ToLabel(this RateLimitControl control) => control switch
+    {
+        RateLimitControl.Concurrency => "concurrency",
+        RateLimitControl.Tokens => "tokens",
+        _ => "rate",
+    };
 }
 
 /// <summary>
@@ -78,6 +92,14 @@ public readonly record struct RateLimitRule(
     /// control, different bucket, so it is reported as its own row.
     /// </summary>
     public bool AnonymousBucket { get; init; }
+
+    /// <summary>
+    /// The bucket this rule's token limit counts against. Separate from <see cref="PartitionKey"/>
+    /// because the two buckets hold different units for the same partition. Set when the plan is
+    /// built, which is cached, so the request path does not build the key again; null on a rule
+    /// built by hand, where <see cref="RateLimitKeys.Tokens"/> stands in.
+    /// </summary>
+    public string? TokenPartitionKey { get; init; }
 }
 
 /// <summary>

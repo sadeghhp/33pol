@@ -213,7 +213,7 @@ public sealed class RateLimitUsageTracker : IRateLimitUsageTracker
             .Select(pair => new RateLimitViolationRow(
                 pair.Key.Scope.ToLabel(),
                 pair.Key.Subject,
-                pair.Key.Control == RateLimitControl.Concurrency ? "concurrency" : "rate",
+                pair.Key.Control.ToLabel(),
                 pair.Value.Value))
             .Where(static row => row.Hits > 0)
             .OrderByDescending(static row => row.Hits)

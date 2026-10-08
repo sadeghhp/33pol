@@ -74,7 +74,7 @@ public sealed class GatewayMetricsCollector(
                 { "key", resolved.Key },
                 { "model", string.IsNullOrWhiteSpace(modelId) ? UnknownModel : modelId },
                 { "scope", admitted ? NoScope : scope?.ToLabel() ?? RateLimitScopeNames.Tenant },
-                { "control", control == RateLimitControl.Concurrency ? "concurrency" : "rate" },
+                { "control", control.ToLabel() },
                 { "outcome", admitted ? "admitted" : "refused" },
             });
     }

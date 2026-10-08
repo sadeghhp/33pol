@@ -159,6 +159,7 @@ public sealed class GatewayDbBootstrap
                 Rpm = tier.Rpm,
                 Burst = tier.Burst,
                 MaxConcurrentStreams = tier.MaxConcurrentStreams,
+                Tpm = tier.Tpm,
                 // Carried across for the same reason as everything else here: the governor reads the
                 // live snapshot, which is loaded from this row, so leaving it false made
                 // RateLimiting:Adaptive:Enabled a setting with no effect.
@@ -176,6 +177,7 @@ public sealed class GatewayDbBootstrap
                     Rpm = planTier.Rpm,
                     Burst = planTier.Burst,
                     MaxConcurrentStreams = planTier.MaxConcurrentStreams,
+                    Tpm = planTier.Tpm,
                     UpdatedAt = now,
                 });
             }
@@ -200,6 +202,7 @@ public sealed class GatewayDbBootstrap
                     Rpm = rule.Rpm,
                     Burst = rule.Burst,
                     MaxConcurrentStreams = rule.MaxConcurrentStreams,
+                    Tpm = rule.Tpm,
                     // Configuration has no way to express a switched-off rule, so this is always
                     // true today; written from the definition rather than left to the column default
                     // so it stays correct if it ever gains one.
@@ -326,7 +329,10 @@ public sealed class GatewayDbBootstrap
                 target,
                 tier.Rpm,
                 tier.Burst,
-                tier.MaxConcurrentStreams);
+                tier.MaxConcurrentStreams)
+            {
+                Tpm = tier.Tpm,
+            };
 
             if (!RateLimitConfigValidation.TryValidateRules([definition], out var error))
             {

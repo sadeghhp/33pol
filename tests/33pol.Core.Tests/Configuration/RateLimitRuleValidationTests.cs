@@ -31,6 +31,39 @@ public sealed class RateLimitRuleValidationTests
         RateLimitConfigValidation.TryValidateRules(rules, out var error).Should().BeTrue(error);
     }
 
+    /// <summary>A rule may limit tokens alone, with no request rate and no stream cap.</summary>
+    [Fact]
+    public void TryValidateRules_TokenOnlyRule_IsAccepted()
+    {
+        var rules = new[] { new RateLimitRuleDefinition(RateLimitScopeNames.TenantModel, "acme|gpt-4", 0, 0, 0) { Tpm = 200_000 } };
+
+        RateLimitConfigValidation.TryValidateRules(rules, out var error).Should().BeTrue(error);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(RateLimitConfigValidation.MaxTpm + 1)]
+    public void TryValidateRules_TpmOutOfRange_IsRejected(int tpm)
+    {
+        var rules = new[] { new RateLimitRuleDefinition(RateLimitScopeNames.Model, "gpt-4", 60, 0, 0) { Tpm = tpm } };
+
+        RateLimitConfigValidation.TryValidateRules(rules, out var error).Should().BeFalse();
+        error.Should().Contain("tpm");
+    }
+
+    /// <summary>
+    /// The auth-failure limiter only ever debits a request bucket, so a token limit there would be
+    /// stored, shown and never enforced.
+    /// </summary>
+    [Fact]
+    public void TryValidateRules_TpmOnARateOnlyScope_IsRejected()
+    {
+        var rules = new[] { new RateLimitRuleDefinition(RateLimitScopeNames.AuthFailure, "*", 60, 0, 0) { Tpm = 1000 } };
+
+        RateLimitConfigValidation.TryValidateRules(rules, out var error).Should().BeFalse();
+        error.Should().Contain("tpm has no effect");
+    }
+
     /// <summary>
     /// A rule with no rate and no concurrency cap enforces nothing. Accepting it would let an
     /// operator believe a limit is in place while every request walks past it.

@@ -44,6 +44,11 @@ public static class RateLimitResponseHeaders
             headers[GatewayHeaders.StandardRateLimitReset] = reset;
         }
 
+        if (refused && acquire.Control == RateLimitControl.Tokens)
+        {
+            headers[GatewayHeaders.RateLimitUnit] = "tokens";
+        }
+
         if (acquire.Scope is { } scope)
         {
             // Several limits apply at once, so a bare remaining-count is ambiguous: this says which

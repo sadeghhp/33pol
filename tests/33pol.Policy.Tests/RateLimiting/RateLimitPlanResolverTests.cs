@@ -141,6 +141,41 @@ public sealed class RateLimitPlanResolverTests
     }
 
     /// <summary>
+    /// A token limit needs the body, so the request path asks this before reading it. Any tier can
+    /// carry one, the default included.
+    /// </summary>
+    [Fact]
+    public void HasTokenRules_IsFalseUntilSomeTierLimitsTokens()
+    {
+        Create(new RateLimitsConfigSection { Models = Map(("gpt-4", new RateLimitPolicy(1, 0, 0))) })
+            .HasTokenRules().Should().BeFalse();
+
+        Create(new RateLimitsConfigSection { Default = new RateLimitPolicy(60, 0, 0) { Tpm = 1000 } })
+            .HasTokenRules().Should().BeTrue();
+
+        Create(new RateLimitsConfigSection { ApiKeys = Map(("key-1", new RateLimitPolicy(0, 0, 0) { Tpm = 1000 })) })
+            .HasTokenRules().Should().BeTrue();
+    }
+
+    /// <summary>A rule that limits only tokens is still a rule, and names its own token bucket.</summary>
+    [Fact]
+    public void Resolve_ATokenOnlyRule_IsInThePlanWithATokenBucketOfItsOwn()
+    {
+        var plan = Create(new RateLimitsConfigSection
+            {
+                Default = new RateLimitPolicy(60, 10, 5),
+                TenantModels = Map(("acme|gpt-4", new RateLimitPolicy(0, 0, 0) { Tpm = 200_000 })),
+            })
+            .Resolve(Acme, "gpt-4");
+
+        plan.HasTokenRules.Should().BeTrue();
+        var rule = plan.ModelRules.ToArray().Should().ContainSingle().Subject;
+        rule.Scope.Should().Be(RateLimitScope.TenantModel);
+        rule.TokenPartitionKey.Should().Be(RateLimitKeys.Tokens(rule.PartitionKey));
+        plan.IdentityRules.ToArray().Should().OnlyContain(r => r.TokenPartitionKey == null);
+    }
+
+    /// <summary>
     /// The request path uses this to decide whether it needs to parse the body at all, so a gateway
     /// with no per-model rules must answer false and pay nothing for the feature.
     /// </summary>

@@ -224,6 +224,7 @@ public static class AdminRateLimitEndpoints
             request.MaxConcurrentStreams)
         {
             Schedule = request.Windows.Where(static w => w is not null).Select(static w => w.ToDefinition()).ToArray(),
+            Tpm = request.Tpm,
         };
 
         return Results.Json(service.PreviewWindow(rule, request.Candidate?.Trim() ?? string.Empty));
@@ -484,6 +485,7 @@ public static class AdminRateLimitEndpoints
                     request.Default.Rpm,
                     request.Default.Burst,
                     request.Default.MaxConcurrentStreams,
+                    request.Default.Tpm,
                     PlanCount = request.Plans.Count,
                     RuleCount = rules?.Length,
                     WindowCount = rules?.Sum(static r => r.Windows.Count),
@@ -576,11 +578,13 @@ public static class AdminRateLimitEndpoints
 
     private static bool SameTier(RateLimitRuleDefinition a, RateLimitRuleDefinition b) =>
         a.Rpm == b.Rpm && a.Burst == b.Burst && a.MaxConcurrentStreams == b.MaxConcurrentStreams
+        && a.Tpm == b.Tpm
         // Switching a rule off stops it being enforced, which is as much a change as any number.
         && a.Enabled == b.Enabled;
 
     private static string Describe(RateLimitRuleDefinition rule) =>
         $"{rule.Rpm}rpm+{rule.Burst}burst/{rule.MaxConcurrentStreams}streams"
+        + (rule.Tpm > 0 ? $"/{rule.Tpm}tpm" : string.Empty)
         + (rule.Windows.Count > 0 ? $" +{rule.Windows.Count}w" : string.Empty)
         + (rule.Enabled ? string.Empty : " off");
 
@@ -595,6 +599,7 @@ public static class AdminRateLimitEndpoints
                 Rpm = config.Default.Rpm,
                 Burst = config.Default.Burst,
                 MaxConcurrentStreams = config.Default.MaxConcurrentStreams,
+                Tpm = config.Default.Tpm,
             },
             Plans = config.Plans.ToDictionary(
                 static p => p.Key,
@@ -603,6 +608,7 @@ public static class AdminRateLimitEndpoints
                     Rpm = p.Value.Rpm,
                     Burst = p.Value.Burst,
                     MaxConcurrentStreams = p.Value.MaxConcurrentStreams,
+                    Tpm = p.Value.Tpm,
                 },
                 StringComparer.OrdinalIgnoreCase),
             Rules = [.. config.Rules.Select(AdminRateLimitRuleDto.FromDefinition)],

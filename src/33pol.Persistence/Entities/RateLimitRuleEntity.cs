@@ -38,6 +38,9 @@ public sealed class RateLimitRuleEntity
 
     public int MaxConcurrentStreams { get; set; }
 
+    /// <summary>Tokens per minute; zero means no token limit, which is what rows that predate the column read as.</summary>
+    public int Tpm { get; set; }
+
     /// <summary>
     /// Whether the rule is enforced. A disabled rule keeps its tier and its windows and stays in the
     /// admin's list; it simply never reaches the maps the request path reads. That is the difference

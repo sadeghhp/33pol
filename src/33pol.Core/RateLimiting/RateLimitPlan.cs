@@ -38,6 +38,23 @@ public sealed class RateLimitPlan
 
     public bool IsEmpty => Rules.Length == 0;
 
+    /// <summary>Whether any rule in the set limits tokens, so a caller can skip the reservation entirely.</summary>
+    public bool HasTokenRules
+    {
+        get
+        {
+            foreach (var rule in Rules)
+            {
+                if (rule.Policy.EnforcesTokens)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>Whether any rule in the set caps concurrency, so the router can skip the call entirely.</summary>
     public bool HasConcurrencyRules
     {

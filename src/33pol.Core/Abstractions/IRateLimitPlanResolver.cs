@@ -35,4 +35,14 @@ public interface IRateLimitPlanResolver
     /// first keeps the added cost of the feature at zero for anyone not using it.
     /// </remarks>
     bool HasModelScopedRules();
+
+    /// <summary>
+    /// Whether any tier anywhere limits tokens per minute.
+    /// </summary>
+    /// <remarks>
+    /// Asked for the same reason as <see cref="HasModelScopedRules"/>: a token limit needs the
+    /// request's size and its <c>max_tokens</c>, which means reading the body. A gateway with no
+    /// token limit configured must not pay for that.
+    /// </remarks>
+    bool HasTokenRules() => false;
 }

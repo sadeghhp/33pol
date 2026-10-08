@@ -165,12 +165,17 @@ public sealed class RateLimitPolicyResolver(
     /// burst together, because a burst without a rate to refill it is not a meaningful budget, and
     /// validation requires it to be zero — and contributes only its stream cap, so "cap this
     /// tenant's streams, leave its rate to the plan" is expressible without restating the plan's
-    /// numbers in every override.
+    /// numbers in every override. The token limit follows the same idea: an override that sets one
+    /// replaces the base tier's, and one that leaves it at zero beside a zero rpm keeps it.
     /// </remarks>
     internal static RateLimitPolicy Compose(RateLimitPolicy baseTier, RateLimitPolicy overrideTier) =>
         overrideTier.Rpm > 0
             ? Clamp(overrideTier)
-            : baseTier with { MaxConcurrentStreams = Math.Max(0, overrideTier.MaxConcurrentStreams) };
+            : baseTier with
+            {
+                MaxConcurrentStreams = Math.Max(0, overrideTier.MaxConcurrentStreams),
+                Tpm = overrideTier.Tpm > 0 ? overrideTier.Tpm : baseTier.Tpm,
+            };
 
     /// <summary>
     /// Floors the default and plan tiers at 1 rpm. Zero is the "this scope does not limit the
@@ -182,5 +187,8 @@ public sealed class RateLimitPolicyResolver(
         new(
             Math.Max(1, tier.Rpm),
             Math.Max(0, tier.Burst),
-            Math.Max(0, tier.MaxConcurrentStreams));
+            Math.Max(0, tier.MaxConcurrentStreams))
+        {
+            Tpm = Math.Max(0, tier.Tpm),
+        };
 }

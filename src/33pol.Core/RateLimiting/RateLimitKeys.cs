@@ -45,6 +45,12 @@ public static class RateLimitKeys
     public static string Model(string modelId) => "m:" + modelId;
 
     /// <summary>
+    /// The token bucket beside a partition's request bucket. A prefix no scope uses, so a token
+    /// bucket can never be read as a request bucket for some other partition.
+    /// </summary>
+    public static string Tokens(string partitionKey) => "tok:" + partitionKey;
+
+    /// <summary>
     /// The model bucket anonymous callers are counted against, separate from the one authenticated
     /// tenants share.
     /// </summary>

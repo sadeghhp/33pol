@@ -127,7 +127,7 @@ The peak resets with the process, so read it only after the gateway has been up 
 | Metric | Type | Labels |
 |--------|------|--------|
 | `gateway_rate_limit_rejections_total` | Counter | `reason` |
-| `gateway_rate_limit_decisions_total` | Counter | `tenant`, `key`, `model`, `scope`, `control` (`rate`/`concurrency`), `outcome` (`admitted`/`refused`) |
+| `gateway_rate_limit_decisions_total` | Counter | `tenant`, `key`, `model`, `scope`, `control` (`rate`/`tokens`/`concurrency`), `outcome` (`admitted`/`refused`) |
 | `gateway_quota_rejections_total` | Counter | — |
 | `gateway_backend_health` | ObservableGauge | `model` |
 | `gateway_models_configured` | ObservableGauge | — (serving routes; 0 when nothing is configured) |
@@ -142,7 +142,7 @@ The peak resets with the process, so read it only after the gateway has been up 
 | `gateway_build_info` | ObservableGauge | `version` (always 1) |
 | `gateway_config_version` | ObservableGauge | `section` (`general`) |
 
-`gateway_rate_limit_decisions_total` counts every decision of the inference limiter against the caller it was made for. A request that passes the rate stage is one `admitted`; a refusal is one `refused` with the `scope` that refused (`global`, `tenant`, `api_key`, `model`, `tenant_model`, `api_key_model`). An admission has `scope="none"`. A stream cap is checked after the rate stage, so a streaming request it refuses is counted twice: `admitted` with `control="rate"`, then `refused` with `control="concurrency"`. The two outcomes therefore sum to decisions, not to requests. A caller's refusal ratio:
+`gateway_rate_limit_decisions_total` counts every decision of the inference limiter against the caller it was made for. A request that passes the rate stage is one `admitted`; a refusal is one `refused` with the `scope` that refused (`global`, `tenant`, `api_key`, `model`, `tenant_model`, `api_key_model`). An admission has `scope="none"`. A tokens-per-minute limit refuses with `control="tokens"`, once, in place of the admission. A stream cap is checked after the rate stage, so a streaming request it refuses is counted twice: `admitted` with `control="rate"`, then `refused` with `control="concurrency"`. The two outcomes therefore sum to decisions, not to requests. A caller's refusal ratio:
 
 ```promql
 sum by (tenant, key) (rate(gateway_rate_limit_decisions_total{outcome="refused"}[5m]))

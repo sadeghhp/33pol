@@ -4,6 +4,23 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Rate limiting — a tokens-per-minute limit
+
+- **Every tier takes a `tpm`: tokens per minute, prompt and completion together.** It sits on the
+  default tier, a plan or any scoped rule except `auth_failure`, alone or beside `rpm` and a stream
+  cap. A request reserves an estimate on admission — body size over four, plus `max_tokens` — and
+  the difference from the usage the response reports is settled when it ends. Zero, the default,
+  means no token limit, and nothing changes for a gateway that sets none.
+- **A token refusal is a `429 rate_limit_exceeded` with `X-33pol-RateLimit-Unit: tokens`**, so the
+  limit and remaining headers are read as tokens. It is counted as `token_limit:<scope>` in
+  `gateway_rate_limit_rejections_total` and `control="tokens"` in
+  `gateway_rate_limit_decisions_total`; `GatewayRateLimitRefusing` and `GatewayTenantThrottled`
+  both see it.
+- **Database migration `AddRateLimitTpm`** adds the column to the three rate-limit tables.
+- **Anything that writes `PUT /admin/api/rate-limits` must send `tpm` back.** The PUT replaces the
+  whole configuration, so a client that drops the field removes the limit. The console carries it.
+- A request with no `max_tokens` reserves `RateLimiting:TokenReservationDefaultMaxTokens` (4096).
+
 ### Operations — a tenant per team in one step, and a prune that no longer fails
 
 - **`scripts/tenant-assign-keys.py` gives each team its own tenant.** It sorts the operator

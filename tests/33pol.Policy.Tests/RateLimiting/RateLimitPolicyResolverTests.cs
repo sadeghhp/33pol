@@ -242,6 +242,46 @@ public sealed class RateLimitPolicyResolverTests
         resolver.Resolve(null, "tenant-a", null).Should().Be(new RateLimitPolicy(3000, 500, 256));
     }
 
+    /// <summary>The default tier's token limit reaches a tenant with nothing more specific.</summary>
+    [Fact]
+    public void Resolve_CarriesTheTokenLimitOfTheTierInForce()
+    {
+        var resolver = CreateResolver(new RateLimitsConfigSection
+        {
+            Default = new RateLimitPolicy(300, 0, 0) { Tpm = 500_000 },
+            Plans = new Dictionary<string, RateLimitPolicy>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["pro"] = new(600, 0, 0) { Tpm = 2_000_000 },
+            },
+        });
+
+        resolver.Resolve(null, "tenant-a", null).Tpm.Should().Be(500_000);
+        resolver.Resolve("pro", "tenant-a", null).Tpm.Should().Be(2_000_000);
+    }
+
+    /// <summary>
+    /// An override that only sets a token limit keeps the plan's rate, the same way one that only
+    /// caps streams does; one with a rate of its own is the whole tier, token limit included.
+    /// </summary>
+    [Fact]
+    public void Resolve_TenantOverride_ComposesTheTokenLimit()
+    {
+        var resolver = CreateResolver(new RateLimitsConfigSection
+        {
+            Default = new RateLimitPolicy(300, 30, 10) { Tpm = 500_000 },
+            TenantOverrides = new Dictionary<string, RateLimitPolicy>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["tokens-only"] = new(0, 0, 0) { Tpm = 100_000 },
+                ["streams-only"] = new(0, 0, 4),
+                ["whole-tier"] = new(60, 0, 0),
+            },
+        });
+
+        resolver.Resolve(null, "tokens-only", null).Should().Be(new RateLimitPolicy(300, 30, 0) { Tpm = 100_000 });
+        resolver.Resolve(null, "streams-only", null).Should().Be(new RateLimitPolicy(300, 30, 4) { Tpm = 500_000 });
+        resolver.Resolve(null, "whole-tier", null).Should().Be(new RateLimitPolicy(60, 0, 0));
+    }
+
     private static RateLimitPolicyResolver CreateResolver(RateLimitsConfigSection rateLimits) =>
         new(new StubConfigProvider(new GatewayConfigSnapshot { RateLimits = rateLimits }));
 

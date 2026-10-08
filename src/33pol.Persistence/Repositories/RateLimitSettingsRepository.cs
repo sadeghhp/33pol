@@ -82,6 +82,7 @@ public sealed class RateLimitSettingsRepository(GatewayDbContext dbContext) : IR
         defaults.Rpm = defaultTier.Rpm;
         defaults.Burst = defaultTier.Burst;
         defaults.MaxConcurrentStreams = defaultTier.MaxConcurrentStreams;
+        defaults.Tpm = defaultTier.Tpm;
         defaults.UpdatedAt = now;
 
         // An admin write is itself a definitive rule set, so it closes the one-shot seed window even
@@ -105,6 +106,7 @@ public sealed class RateLimitSettingsRepository(GatewayDbContext dbContext) : IR
                 Rpm = tier.Rpm,
                 Burst = tier.Burst,
                 MaxConcurrentStreams = tier.MaxConcurrentStreams,
+                Tpm = tier.Tpm,
                 UpdatedAt = now,
             });
         }
@@ -126,6 +128,7 @@ public sealed class RateLimitSettingsRepository(GatewayDbContext dbContext) : IR
                 Rpm = rule.Rpm,
                 Burst = rule.Burst,
                 MaxConcurrentStreams = rule.MaxConcurrentStreams,
+                Tpm = rule.Tpm,
                 Enabled = rule.Enabled,
                 ScheduleJson = RateLimitScheduleJson.Serialize(rule.Schedule),
                 UpdatedAt = now,

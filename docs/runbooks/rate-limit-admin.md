@@ -40,6 +40,7 @@ Evaluation runs in **two stages**. The scopes that need no request body — glob
 | `rpm` | Sustained requests per minute. The token bucket refills at `rpm / 60` per second. |
 | `burst` | Extra tokens above `rpm`, so bucket capacity is `rpm + burst`. This is what an idle partition may spend at once. |
 | `maxConcurrentStreams` | Streaming responses open at once. **`0` means unlimited, not "streaming denied".** |
+| `tpm` | Tokens per minute, prompt and completion together. **`0` means no token limit**, which is what every tier written before the field existed has. See [Token limits](#token-limits). |
 
 A tier is a **per-partition** budget. In the tenant scope a partition is a *tenant* — every API key a tenant holds draws on the same bucket unless you add an `api_key` rule to bound one of them separately. Unauthenticated callers (only possible while some model is `publicAccess`) partition by client **address block** instead: the full address for IPv4, the `/64` prefix for IPv6. Each such address is held to the **`anonymous`** tier (a rule with scope `anonymous` and target `*`; 60 rpm + 20 burst + 2 streams on a fresh install), never to the default tier, unless no `anonymous` rule exists — then it falls back to the default tier, which is what deployments upgraded from before the tier existed get, and the gateway logs a warning at startup while a public model is registered. An `anonymous` rule with `rpm: 0` keeps the default rate and applies only its stream cap. The tier applies only where a caller *could* have presented a key: on a gateway with authentication off (no database, no keys), every caller is metered by the default tier as before. IPv6 is collapsed because a single subscriber is routinely handed a `/64` or shorter, and keying on the full 128-bit address would let one client mint 2^64 buckets — the limit would never bind, and the churn would walk the partition table into its ceiling. See [`ForwardedHeaders`](../integrations.md) for making that address the caller's rather than your ingress's.
 
@@ -61,9 +62,47 @@ X-33pol-RateLimit-Scope: model       # which scope the numbers above describe
 X-33pol-RateLimit-Adaptive: 420/600  # only while load-aware enforcement is holding it down
 ```
 
+A refusal by a token limit carries one more header, and its `Limit` and `Remaining` then count tokens:
+
+```
+X-33pol-RateLimit-Unit: tokens
+```
+
 They are vendor-prefixed on purpose — the upstream provider's own `X-RateLimit-*` headers are copied onto the response after the gateway's, and would otherwise silently replace these.
 
 `Scope` matters once more than one limit can apply: a bare `Remaining: 4` is ambiguous, because a client cannot tell whether it is its own key, its whole organisation, or the model it chose that is nearly exhausted — and those call for three different responses. On a rejection the header names the scope that refused; on a success, the one closest to refusing. `Adaptive` is present **only** while the load-aware governor is holding that scope below its configured rate, so its absence is the answer to "am I being enforced as configured?".
+
+## Token limits
+
+`tpm` limits what a partition spends in tokens per minute, prompt and completion together. It can sit on the default tier, a plan, or any scoped rule except `auth_failure`, alone or beside `rpm` and a stream cap. A request needs room in every scope that sets one, the same way it needs a request token from every scope.
+
+```json
+{ "scope": "model",        "target": "gpt-4",      "rpm": 0,  "burst": 0, "maxConcurrentStreams": 0, "tpm": 900000 },
+{ "scope": "tenant_model", "target": "acme|gpt-4", "rpm": 60, "burst": 0, "maxConcurrentStreams": 0, "tpm": 200000 }
+```
+
+How a request is charged:
+
+1. **On admission it reserves an estimate:** the request body's size divided by four, plus `max_tokens`. A request with no `max_tokens` reserves `RateLimiting:TokenReservationDefaultMaxTokens` (4096) for the completion; an embeddings request reserves none. The estimate is held to the model's context length where the route sets one, so an image in the body or a very large `max_tokens` does not reserve more than the backend can spend.
+2. **When the response ends it is settled** from the usage the gateway reads off the response: the unused part comes back, an overrun is taken. A stream the client cut off settles from the same frame estimate it is billed from.
+3. **A request that was never served** — refused further down, or failed upstream — gets the whole reservation back. A response that was served but whose usage could not be read keeps the reservation as its charge.
+
+What follows from that:
+
+- The bucket holds one minute's worth (`tpm`) and refills continuously. `Retry-After` on a refusal is the time until *this* request fits, not until the next token.
+- A request larger than a whole minute's allowance is admitted only when the bucket is full. It then leaves the bucket in debt, bounded at one minute, which is refilled away before anything else is admitted.
+- An overrun also goes into debt. A caller that sends a 30,000-token prompt with `max_tokens: 1` is charged what the backend reports, not what it declared.
+- A refusal by a token limit hands back the request tokens the same request took, so it does not also count against `rpm`.
+- The body is read for this only when some tier sets a `tpm`. With none configured the limiter does what it did before.
+- A tenant rule with `rpm: 0` and a `tpm` keeps its plan's rate and replaces only the token limit. One with an `rpm` of its own is the whole tier, so its `tpm` — zero included — is the tenant's.
+- A schedule window is the whole tier for its span: a window that leaves `tpm` at zero lifts the rule's token limit while it is active.
+- Token buckets are written to the bucket snapshot like request buckets, so a restart does not refill them.
+
+The refusal is a `429` with code `rate_limit_exceeded`, the same as a request-rate refusal, so a client that already backs off needs no change. The message and `X-33pol-RateLimit-Unit: tokens` say which budget ran out; waiting helps, and so does a smaller prompt or a lower `max_tokens`.
+
+Clients should **set `max_tokens` on every request**. Without it each request reserves the 4096-token default until it finishes, and a team running many long requests at once is refused with budget it never uses.
+
+The PUT replaces the whole configuration. A script or client that reads the rules and writes them back must carry `tpm`, or the write removes the limit.
 
 ## Scheduled windows
 
@@ -145,6 +184,7 @@ Validation (HTTP 400, `{ "message": "…" }`):
 - `rpm`: 1 … 1_000_000 — there is no "unlimited" value; use `enabled: false`
 - `burst`: 0 … 1_000_000
 - `maxConcurrentStreams`: 0 … 10_000, where `0` is unlimited
+- `tpm`: 0 … 1_000_000_000, where `0` is unlimited; not allowed on an `auth_failure` rule
 - Plan slugs: non-empty, start with a letter, alphanumeric/`_`/`-`, max 64 chars
 - Rule `scope`: one of `global`, `tenant`, `api_key`, `model`, `tenant_model`, `api_key_model`, `auth_failure`, `anonymous`
 - Rule `target`: non-empty, no surrounding whitespace, max 256 chars; exactly one `|` for the pair scopes and none for the others; `*` for `global`, `auth_failure` and `anonymous`
@@ -153,7 +193,7 @@ Validation (HTTP 400, `{ "message": "…" }`):
 - A `tenant` or `anonymous` rule with `rpm: 0` inherits its rate from the plan or default tier and contributes only its stream cap
 - An `auth_failure` rule needs `rpm` above zero and `maxConcurrentStreams: 0`: the scope limits the request rate only
 - Scope names are case-insensitive and stored canonically, so `Anonymous` and `anonymous` are the same rule and both are held to that scope's target shape
-- A rule must enforce something — `rpm` and `maxConcurrentStreams` both zero is rejected rather than accepted as a limit that never fires
+- A rule must enforce something — `rpm`, `maxConcurrentStreams` and `tpm` all zero is rejected rather than accepted as a limit that never fires
 - No two rules may share a (scope, target); duplicates are rejected rather than last-one-wins, so the applied configuration never depends on serialisation order
 - At most 2 000 rules
 
@@ -267,7 +307,7 @@ The counters are **in-memory and bounded** — three hours of per-minute rings p
 
 | Metric | Type | Labels |
 |--------|------|--------|
-| `gateway_rate_limit_rejections_total` | counter | `reason` = `rate_limit:<scope>` / `stream_concurrency:<scope>` / `auth_failure` |
+| `gateway_rate_limit_rejections_total` | counter | `reason` = `rate_limit:<scope>` / `token_limit:<scope>` / `stream_concurrency:<scope>` / `auth_failure` |
 | `gateway_rate_limit_decisions_total` | counter | `tenant`, `key`, `model`, `scope`, `control`, `outcome` |
 | `gateway_key_open_streams` | gauge | `tenant`, `key` |
 | `gateway_key_open_streams_peak` | gauge | `tenant`, `key` |
@@ -317,7 +357,8 @@ unsaved work.
 `GatewayRateLimitRefusing` fires when at least 10% of rate-limit decisions over 5 minutes were refused
 (20 decisions minimum, held 5 minutes). There is one alert per `reason`, and the reason names the
 scope that refused: `rate_limit:tenant`, `rate_limit:api_key`, `rate_limit:model`,
-`rate_limit:global`, or the same with `stream_concurrency:` for a stream cap.
+`rate_limit:global`, or the same with `stream_concurrency:` for a stream cap and `token_limit:`
+for a tokens-per-minute limit.
 
 Read the reason first, because it says whose problem this is.
 

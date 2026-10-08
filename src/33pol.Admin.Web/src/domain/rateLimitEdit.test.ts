@@ -49,6 +49,19 @@ describe('validateTierFields', () => {
   it('acceptsValidRuleTier', () => {
     expect(validateTierFields({ rpm: 60, burst: 0, maxConcurrentStreams: 0 }, { scope: 'model' })).toBe('');
   });
+
+  it('acceptsARuleThatLimitsOnlyTokens', () => {
+    expect(validateTierFields({ rpm: 0, burst: 0, maxConcurrentStreams: 0, tpm: 200000 }, { scope: 'tenant_model' })).toBe('');
+    expect(validateTierFields({ rpm: 0, burst: 0, maxConcurrentStreams: 0, tpm: 0 }, { scope: 'tenant_model' })).toMatch(
+      /must limit something/,
+    );
+  });
+
+  it('refusesATokenLimitOnARateOnlyScope', () => {
+    expect(validateTierFields({ rpm: 60, burst: 0, maxConcurrentStreams: 0, tpm: 1000 }, { scope: 'auth_failure' })).toMatch(
+      /tpm has no effect/,
+    );
+  });
 });
 
 describe('windowPayload', () => {

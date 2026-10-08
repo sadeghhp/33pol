@@ -17,6 +17,8 @@ export interface RateLimitTier {
   rpm: number;
   burst: number;
   maxConcurrentStreams: number;
+  /** Tokens per minute, prompt and completion together; 0 or absent means no token limit. */
+  tpm?: number;
 }
 
 export interface RateLimitWindow {
@@ -25,6 +27,7 @@ export interface RateLimitWindow {
   rpm: number;
   burst: number;
   maxConcurrentStreams: number;
+  tpm?: number;
   suspend: boolean;
   priority: number | null;
   from: string | null;
@@ -43,6 +46,7 @@ export interface RateLimitRule {
   rpm: number;
   burst: number;
   maxConcurrentStreams: number;
+  tpm?: number;
   enabled: boolean;
   schedule: RateLimitWindow[];
 }
@@ -108,6 +112,7 @@ function tierFromRaw(t: Record<string, unknown> | RateLimitTier | undefined): Ra
     rpm: Number(raw.rpm ?? raw.Rpm ?? 60),
     burst: Number(raw.burst ?? raw.Burst ?? 0),
     maxConcurrentStreams: Number(raw.maxConcurrentStreams ?? raw.MaxConcurrentStreams ?? 0),
+    tpm: Number(raw.tpm ?? raw.Tpm ?? 0),
   };
 }
 
@@ -121,6 +126,7 @@ function windowFromRaw(w: Record<string, unknown>): RateLimitWindow {
     rpm: Number(w.rpm ?? w.Rpm ?? 0),
     burst: Number(w.burst ?? w.Burst ?? 0),
     maxConcurrentStreams: Number(w.maxConcurrentStreams ?? w.MaxConcurrentStreams ?? 0),
+    tpm: Number(w.tpm ?? w.Tpm ?? 0),
     suspend: !!(w.suspend ?? w.Suspend),
     priority: (w.priority ?? w.Priority) == null ? null : Number(w.priority ?? w.Priority),
     from: iso(w.from ?? w.From),
@@ -170,6 +176,9 @@ export function tierPayload(t: RateLimitTier | undefined): RateLimitTier {
     rpm: Number(t?.rpm) || 0,
     burst: Number(t?.burst) || 0,
     maxConcurrentStreams: Number(t?.maxConcurrentStreams) || 0,
+    // Always written: the PUT replaces the whole configuration, so a tier sent without it loses
+    // its token limit.
+    tpm: Number(t?.tpm) || 0,
   };
 }
 
@@ -179,7 +188,7 @@ export function rulePayload(row: RateLimitRule): RateLimitRule {
     target: String(row.target ?? '').trim(),
     ...tierPayload(row),
     enabled: row.enabled !== false,
-    schedule: (row.schedule || []).map((w) => ({ ...w })),
+    schedule: (row.schedule || []).map((w) => ({ ...w, tpm: Number(w.tpm) || 0 })),
   };
 }
 
@@ -753,7 +762,7 @@ export function findDraftRule(rules: RateLimitRule[], identity: string): RateLim
   return rules.find((r) => rateLimitRuleIdentity(r.scope, r.target) === identity);
 }
 
-export function ruleFormSnapshot(rule: Pick<RateLimitRule, 'rpm' | 'burst' | 'maxConcurrentStreams' | 'enabled' | 'schedule'>): string {
+export function ruleFormSnapshot(rule: Pick<RateLimitRule, 'rpm' | 'burst' | 'maxConcurrentStreams' | 'tpm' | 'enabled' | 'schedule'>): string {
   return JSON.stringify([
     tierPayload(rule),
     rule.enabled !== false,
@@ -791,11 +800,11 @@ export function undoRateLimitChange(
 }
 
 export function buildWindowPreviewBody(
-  rule: Pick<RateLimitRule, 'scope' | 'target' | 'rpm' | 'burst' | 'maxConcurrentStreams'>,
+  rule: Pick<RateLimitRule, 'scope' | 'target' | 'rpm' | 'burst' | 'maxConcurrentStreams' | 'tpm'>,
   schedule: RateLimitWindow[],
   candidate: RateLimitWindow,
   editIndex: number,
-): { scope: string; target: string; rpm: number; burst: number; maxConcurrentStreams: number; windows: RateLimitWindow[]; candidate: string } {
+): { scope: string; target: string; rpm: number; burst: number; maxConcurrentStreams: number; tpm?: number; windows: RateLimitWindow[]; candidate: string } {
   const others = schedule.filter((_, i) => i !== editIndex);
   return {
     scope: rule.scope,
@@ -818,6 +827,7 @@ export interface TierDrawerState {
   rpm: number;
   burst: number;
   maxConcurrentStreams: number;
+  tpm: number;
 }
 
 export interface RuleDrawerState {
@@ -827,6 +837,7 @@ export interface RuleDrawerState {
   rpm: number;
   burst: number;
   maxConcurrentStreams: number;
+  tpm: number;
   enabled: boolean;
   schedule: RateLimitWindow[];
 }
@@ -1010,6 +1021,7 @@ export function openTierDrawer(kind: 'default' | 'plan', slug = ''): void {
     rpm: tier.rpm,
     burst: tier.burst,
     maxConcurrentStreams: tier.maxConcurrentStreams,
+    tpm: tier.tpm ?? 0,
   });
   setTierDrawerError('');
   setTierDrawerOpen(true);
@@ -1025,7 +1037,7 @@ export function applyTierDrawer(): boolean {
   const cfg = draft();
   if (!t || !cfg || !editable()) return false;
   const err = validateTierFields(
-    { rpm: t.rpm, burst: t.burst, maxConcurrentStreams: t.maxConcurrentStreams },
+    { rpm: t.rpm, burst: t.burst, maxConcurrentStreams: t.maxConcurrentStreams, tpm: t.tpm },
     { floorRpm: true },
   );
   if (err) {
@@ -1075,6 +1087,7 @@ export function openRuleDrawer(identity: string): void {
     rpm: rule.rpm,
     burst: rule.burst,
     maxConcurrentStreams: rule.maxConcurrentStreams,
+    tpm: rule.tpm ?? 0,
     enabled: rule.enabled !== false,
     schedule: cloneRateLimitsConfig(rule.schedule || []),
   });
@@ -1095,7 +1108,7 @@ export function applyRuleDrawer(): boolean {
   const cfg = draft();
   if (!form || !cfg || !editable()) return false;
   const err = validateTierFields(
-    { rpm: form.rpm, burst: form.burst, maxConcurrentStreams: form.maxConcurrentStreams },
+    { rpm: form.rpm, burst: form.burst, maxConcurrentStreams: form.maxConcurrentStreams, tpm: form.tpm },
     { scope: form.scope },
   );
   if (err) {
@@ -1193,7 +1206,7 @@ export function updateTierDrawerSlug(slug: string): void {
 }
 
 export function updateRuleDrawerField(
-  field: keyof Pick<RuleDrawerState, 'rpm' | 'burst' | 'maxConcurrentStreams' | 'enabled' | 'target'>,
+  field: keyof Pick<RuleDrawerState, 'rpm' | 'burst' | 'maxConcurrentStreams' | 'tpm' | 'enabled' | 'target'>,
   value: number | boolean | string,
 ): void {
   const r = ruleDrawer();

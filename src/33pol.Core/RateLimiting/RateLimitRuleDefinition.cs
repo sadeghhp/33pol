@@ -36,16 +36,22 @@ public sealed record RateLimitRuleDefinition(
     /// </remarks>
     public bool Enabled { get; init; } = true;
 
+    /// <summary>
+    /// Tokens per minute, prompt and completion together; zero means this rule does not limit
+    /// tokens, which is what a client that predates the field sends.
+    /// </summary>
+    public int Tpm { get; init; }
+
     /// <summary>The windows to evaluate: the schedule, or none.</summary>
     public IReadOnlyList<RateLimitWindowDefinition> Windows => Schedule ?? [];
 
     public bool HasWindows => Schedule is { Count: > 0 };
 
     /// <summary>The base tier: what applies whenever no window is active.</summary>
-    public RateLimitPolicy ToPolicy() => new(Rpm, Burst, MaxConcurrentStreams);
+    public RateLimitPolicy ToPolicy() => new(Rpm, Burst, MaxConcurrentStreams) { Tpm = Tpm };
 
     public static RateLimitRuleDefinition FromPolicy(string scope, string targetKey, RateLimitPolicy policy) =>
-        new(scope, targetKey, policy.Rpm, policy.Burst, policy.MaxConcurrentStreams);
+        new(scope, targetKey, policy.Rpm, policy.Burst, policy.MaxConcurrentStreams) { Tpm = policy.Tpm };
 
     /// <summary>Identity for de-duplication: two rules with the same scope and target are the same rule.</summary>
     public string Identity => Scope + ":" + TargetKey;

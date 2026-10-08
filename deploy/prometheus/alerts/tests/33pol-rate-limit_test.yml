@@ -30,9 +30,36 @@ tests:
               summary: Rate limits are refusing at least 10% of inference requests
               description: >-
                 rate_limit:tenant accounts for 100% of all rate-limit decisions over the last 5
-                minutes. The reason names the scope that refused: `rate_limit:tenant` is a tenant
-                bucket, which every key of that tenant shares, so one busy key can be refusing all
-                the others. The series carries no caller label; the admin API names the keys. See
+                minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
+                tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
+                that tenant shares both, so one busy key can be refusing all the others. The series
+                carries no caller label; the admin API names the keys. See
+                docs/runbooks/rate-limit-admin.md#refusals
+
+  # A tokens-per-minute limit refuses before the router too, so it is counted the same way: in
+  # the numerator under its own reason, and added back to the denominator.
+  - name: a token limit refusing is reported under its own reason
+    interval: 1m
+    input_series:
+      - series: 'gateway_inference_requests_total{model="m",status="success"}'
+        values: '0+80x30'
+      - series: 'gateway_rate_limit_rejections_total{reason="token_limit:tenant"}'
+        values: '0+20x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GatewayRateLimitRefusing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: token_limit:tenant
+            exp_annotations:
+              summary: Rate limits are refusing at least 10% of inference requests
+              description: >-
+                token_limit:tenant accounts for 20% of all rate-limit decisions over the last 5
+                minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
+                tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
+                that tenant shares both, so one busy key can be refusing all the others. The series
+                carries no caller label; the admin API names the keys. See
                 docs/runbooks/rate-limit-admin.md#refusals
 
   # 5 refused for every 95 admitted: below the threshold.
@@ -70,9 +97,10 @@ tests:
               summary: Rate limits are refusing at least 10% of inference requests
               description: >-
                 rate_limit:tenant accounts for 6% of all rate-limit decisions over the last 5
-                minutes. The reason names the scope that refused: `rate_limit:tenant` is a tenant
-                bucket, which every key of that tenant shares, so one busy key can be refusing all
-                the others. The series carries no caller label; the admin API names the keys. See
+                minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
+                tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
+                that tenant shares both, so one busy key can be refusing all the others. The series
+                carries no caller label; the admin API names the keys. See
                 docs/runbooks/rate-limit-admin.md#refusals
           - exp_labels:
               severity: warning
@@ -81,9 +109,10 @@ tests:
               summary: Rate limits are refusing at least 10% of inference requests
               description: >-
                 rate_limit:model accounts for 6% of all rate-limit decisions over the last 5
-                minutes. The reason names the scope that refused: `rate_limit:tenant` is a tenant
-                bucket, which every key of that tenant shares, so one busy key can be refusing all
-                the others. The series carries no caller label; the admin API names the keys. See
+                minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
+                tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
+                that tenant shares both, so one busy key can be refusing all the others. The series
+                carries no caller label; the admin API names the keys. See
                 docs/runbooks/rate-limit-admin.md#refusals
 
   # All refused, but three decisions in five minutes is not a condition.
@@ -135,7 +164,8 @@ tests:
               summary: Rate limits are refusing at least 10% of inference requests
               description: >-
                 stream_concurrency:tenant accounts for 11% of all rate-limit decisions over the last 5
-                minutes. The reason names the scope that refused: `rate_limit:tenant` is a tenant
-                bucket, which every key of that tenant shares, so one busy key can be refusing all
-                the others. The series carries no caller label; the admin API names the keys. See
+                minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
+                tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
+                that tenant shares both, so one busy key can be refusing all the others. The series
+                carries no caller label; the admin API names the keys. See
                 docs/runbooks/rate-limit-admin.md#refusals

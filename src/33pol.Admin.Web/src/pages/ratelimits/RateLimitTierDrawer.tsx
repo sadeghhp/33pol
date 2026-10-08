@@ -67,6 +67,15 @@ export function RateLimitTierDrawer() {
                     drawers.updateTierDrawerField('maxConcurrentStreams', Number(e.currentTarget.value) || 0)}
                 />
               </Field>
+              <Field label="TPM" hint="Tokens per minute, prompt and completion together. 0 means no token limit.">
+                <input
+                  type="number"
+                  min="0"
+                  value={t().tpm}
+                  disabled={!store.editable()}
+                  onInput={(e) => drawers.updateTierDrawerField('tpm', Number(e.currentTarget.value) || 0)}
+                />
+              </Field>
             </div>
             <div class="drawer-actions">
               <Show when={t().kind === 'plan' && t().originalSlug && store.editable()}>

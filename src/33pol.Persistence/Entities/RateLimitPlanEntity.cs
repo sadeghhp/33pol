@@ -17,5 +17,8 @@ public sealed class RateLimitPlanEntity
 
     public int MaxConcurrentStreams { get; set; }
 
+    /// <summary>Tokens per minute; zero means no token limit, which is what rows that predate the column read as.</summary>
+    public int Tpm { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 }

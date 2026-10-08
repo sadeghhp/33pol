@@ -66,7 +66,13 @@ public sealed record RateLimitWindowDefinition(
 
     /// <summary>The tier this window puts in force; <see cref="RateLimitPolicy.Unlimited"/> when it suspends the rule.</summary>
     public RateLimitPolicy ToPolicy() =>
-        Suspend ? RateLimitPolicy.Unlimited : new RateLimitPolicy(Rpm, Burst, MaxConcurrentStreams);
+        Suspend ? RateLimitPolicy.Unlimited : new RateLimitPolicy(Rpm, Burst, MaxConcurrentStreams) { Tpm = Tpm };
+
+    /// <summary>
+    /// Tokens per minute while active; zero means the window does not limit tokens. A window is the
+    /// whole tier for its span, so one that leaves this at zero lifts the rule's token limit too.
+    /// </summary>
+    public int Tpm { get; init; }
 
     /// <summary>
     /// Where this window stands when several are active at once. Higher wins. An explicit priority

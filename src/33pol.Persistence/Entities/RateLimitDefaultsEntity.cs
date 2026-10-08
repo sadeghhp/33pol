@@ -19,6 +19,9 @@ public sealed class RateLimitDefaultsEntity
 
     public int MaxConcurrentStreams { get; set; }
 
+    /// <summary>Tokens per minute; zero means no token limit, which is what rows that predate the column read as.</summary>
+    public int Tpm { get; set; }
+
     /// <summary>
     /// Whether load-aware adaptation may reduce the configured tiers. Separate from
     /// <see cref="Enabled"/> so an operator can switch off the clever half without switching off

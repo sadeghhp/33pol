@@ -57,6 +57,10 @@ public sealed class RateLimitPlanResolver(
     // their own counters.
     private int _cacheCount;
 
+    private TokenRulesFlag? _tokenRules;
+
+    private sealed record TokenRulesFlag(RateLimitsConfigSection Section, bool Value);
+
     public bool IsEnabled() => configProvider.Current.RateLimits.Enabled;
 
     public bool HasModelScopedRules()
@@ -65,6 +69,21 @@ public sealed class RateLimitPlanResolver(
         return rateLimits.Models.Count > 0 ||
                rateLimits.TenantModels.Count > 0 ||
                rateLimits.ApiKeyModels.Count > 0;
+    }
+
+    public bool HasTokenRules()
+    {
+        // Kept for as long as the snapshot hands back the same section: the answer needs a walk
+        // over every tier, and this is asked on every inference request.
+        var rateLimits = configProvider.Current.RateLimits;
+        var cached = Volatile.Read(ref _tokenRules);
+        if (cached is null || !ReferenceEquals(cached.Section, rateLimits))
+        {
+            cached = new TokenRulesFlag(rateLimits, rateLimits.HasTokenLimits());
+            Volatile.Write(ref _tokenRules, cached);
+        }
+
+        return cached.Value;
     }
 
     public RateLimitPlan Resolve(in RateLimitSubject subject, string? modelId)
@@ -233,6 +252,14 @@ public sealed class RateLimitPlanResolver(
                     RateLimitLimitIds.Rule(
                         RateLimitScopeNames.ApiKeyModel,
                         RateLimitKeys.Pair(subject.ApiKeyId, modelId))));
+            }
+        }
+
+        for (var i = 0; i < rules.Count; i++)
+        {
+            if (rules[i].Policy.EnforcesTokens)
+            {
+                rules[i] = rules[i] with { TokenPartitionKey = RateLimitKeys.Tokens(rules[i].PartitionKey) };
             }
         }
 

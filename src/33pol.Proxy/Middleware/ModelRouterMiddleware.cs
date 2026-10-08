@@ -504,6 +504,10 @@ public sealed class ModelRouterMiddleware
             // full TTL, and any request outliving the TTL had its reservation swept while still
             // in flight, which is exactly the overshoot the ledger exists to prevent.
             var settledByUsage = false;
+
+            // Whether the upstream answered with a success status, for the token limit: a served
+            // response that could not be measured keeps its reservation as the charge.
+            var servedByUpstream = false;
             try
             {
             var transformer = new StreamingHttpTransformer(
@@ -548,6 +552,7 @@ public sealed class ModelRouterMiddleware
                 // whether an event was actually enqueued. If it was not (unparseable or absent usage)
                 // nothing downstream will settle the reservation, so the finally must release it.
                 settledByUsage = usageCapture.HasEnqueuedUsage;
+                servedByUpstream = upstreamStatus < StatusCodes.Status400BadRequest;
 
                 // "Forwarded" is not "succeeded". The forwarder reports None for any proxied status
                 // code, and a backend that degrades into fast 5xx responses is exactly as unhealthy
@@ -822,6 +827,11 @@ public sealed class ModelRouterMiddleware
             }
             finally
             {
+                // Read by RateLimitMiddleware once this returns, to settle a token reservation
+                // against what the request really used. A stream the client cut off reports its
+                // estimate here, the same one it is billed from.
+                RateLimitTokenUsage.Report(context, usageCapture.CapturedUsage, servedByUpstream);
+
                 if (!settledByUsage)
                 {
                     // Idempotent: releasing a request id the ledger no longer holds is a no-op, so

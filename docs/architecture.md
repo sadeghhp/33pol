@@ -61,6 +61,7 @@ What *bounds* concurrency is admission control, applied in this order and each a
 |-------|-------|---------|---------|-----------|
 | Request rate | per partition (tenant, or remote address when anonymous) | Admin → Rate limits: `Rpm`, `Burst` (token bucket, capacity `Rpm + Burst`, refill `Rpm`/min) | 3000 / 500 | `rate_limit_exceeded`, `Retry-After ≈ 1 s` |
 | Model bulkhead | per model | `Gateway:Resilience:MaxConcurrentForwardsPerModel` + `MaxQueuedForwardsPerModel` (bounded FIFO wait, `BulkheadQueueTimeoutSeconds`) | 256 in flight + 256 queued, 30 s | `concurrency_limit_exceeded` once queue is full or the wait times out |
+| Token rate | per partition | Admin → Rate limits: `Tpm` (0 = unlimited; reserve prompt bytes / 4 + `max_tokens`, settle from usage) | unlimited | `rate_limit_exceeded`, `X-33pol-RateLimit-Unit: tokens` |
 | Stream slots | per partition | Admin → Rate limits: `MaxConcurrentStreams` (0 = unlimited) | 256 | `concurrency_limit_exceeded` |
 | Circuit breaker | per model | `Gateway:Resilience:CircuitBreaker*` | 5 failures / 50 % in 30 s | `circuit_open` |
 
