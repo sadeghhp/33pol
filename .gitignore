@@ -45,6 +45,7 @@ deploy/docker/config/upstream-secrets.enc
 deploy/docker/config/upstream-secrets.enc.local
 # Alert receivers (webhook URLs carry tokens), team routes and backend scrape targets
 deploy/docker/config/alertmanager-receivers/*.url
+deploy/docker/config/alertmanager-receivers/*.token
 deploy/docker/config/alertmanager.local.yml
 deploy/docker/config/prometheus-targets/*.yml
 # An operator's own log destination (see deploy/alloy/splunk.alloy.example)

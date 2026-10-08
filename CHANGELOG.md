@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Operations — a tenant per team in one step, and a prune that no longer fails
+
+- **`scripts/tenant-assign-keys.py` gives each team its own tenant.** It sorts the operator
+  tenant's keys into teams by label, plans by default, and on `--apply` creates the missing
+  tenants and moves the keys. Keys no team claims go to a shared `personal-keys` tenant.
+- **`33pol-deploy.sh prune` no longer exits 1 on a host with fewer backups than it keeps.** The
+  nightly backup timer ran the backup and then reported the unit as failed.
+
 ### Admin console — layout and data restored after the Solid rewrite
 
 - **Logs, Errors, API keys, Routing, Usage & cost and Settings → Runtime are back on the original

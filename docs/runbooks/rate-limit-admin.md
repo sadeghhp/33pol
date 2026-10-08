@@ -376,6 +376,11 @@ curl -sS -X POST "$GATEWAY/admin/api/tenants/$TENANT_ID/keys/move" -H "Authoriza
 
 Read `skipped` in the second response: a key listed there did not move, and its `code` says why.
 
+To separate every team at once, `scripts/tenant-assign-keys.py` sorts the operator tenant's keys
+into teams by their label (the `TEAMS` table at the top of the script), sends a key no team
+claims to a shared `personal-keys` tenant, and leaves admin, revoked and archived keys alone. It
+prints the plan and changes nothing until told to apply the plan file it wrote.
+
 Before moving keys, check three things:
 
 - **The new tenant's limit.** It gets the default tier unless it has a `planSlug` or a `tenant`
