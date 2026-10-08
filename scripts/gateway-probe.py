@@ -102,7 +102,11 @@ def build_request(model_id: str, kind: str) -> dict:
 
 
 def body_is_valid(kind: str, body: object) -> bool:
-    """Whether a 200 carried an answer of the right shape. A tool call and plain text both count."""
+    """Whether a 200 carried an answer of the right shape.
+
+    A tool call and plain text both count, and so does reasoning alone: a reasoning model spends
+    the probe's 32 tokens thinking and stops with `content` null, which is the backend working.
+    """
     if not isinstance(body, dict):
         return False
     if kind == EMBEDDINGS:
@@ -115,7 +119,10 @@ def body_is_valid(kind: str, body: object) -> bool:
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         return False
     message = choices[0].get("message")
-    return isinstance(message, dict) and (message.get("content") is not None or bool(message.get("tool_calls")))
+    if not isinstance(message, dict):
+        return False
+    reasoning = message.get("reasoning") or message.get("reasoning_content")
+    return message.get("content") is not None or bool(message.get("tool_calls")) or bool(reasoning)
 
 
 def classify(kind: str, status: int | None, raw: bytes | None) -> str:

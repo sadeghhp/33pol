@@ -74,6 +74,20 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(probe.classify(probe.CHAT, 200, json.dumps(CHAT_OK).encode()), probe.OK)
         self.assertEqual(probe.classify(probe.CHAT, 200, json.dumps(text).encode()), probe.OK)
 
+    def test_reasoning_cut_off_before_any_text_is_an_answer(self):
+        # What Qwen3.8-27B answers: finish_reason "length", every other field null.
+        for field in ("reasoning", "reasoning_content"):
+            body = {"choices": [{"finish_reason": "length",
+                                 "message": {"role": "assistant", "content": None, "tool_calls": None,
+                                             field: "The user is asking for the weather"}}]}
+
+            self.assertEqual(probe.classify(probe.CHAT, 200, json.dumps(body).encode()), probe.OK)
+
+    def test_a_message_with_nothing_in_it_is_a_failure(self):
+        body = {"choices": [{"message": {"role": "assistant", "content": None, "reasoning": None}}]}
+
+        self.assertEqual(probe.classify(probe.CHAT, 200, json.dumps(body).encode()), probe.BAD_BODY)
+
     def test_the_failure_this_exists_for_is_a_failure(self):
         # What the backend answered to every strict-tool request for five days.
         self.assertEqual(probe.classify(probe.CHAT, 500, b'{"error":"Internal Server Error"}'), probe.HTTP_ERROR)

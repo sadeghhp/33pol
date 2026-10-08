@@ -9,6 +9,8 @@ All notable changes to this project are documented here. Version tags follow [Se
 - **`scripts/tenant-assign-keys.py` gives each team its own tenant.** It sorts the operator
   tenant's keys into teams by label, plans by default, and on `--apply` creates the missing
   tenants and moves the keys. Keys no team claims go to a shared `personal-keys` tenant.
+- **The synthetic probe no longer reports a reasoning model as failing.** A model that spends the
+  probe's 32 tokens reasoning answers 200 with `content` null; that now counts as an answer.
 - **`33pol-deploy.sh prune` no longer exits 1 on a host with fewer backups than it keeps.** The
   nightly backup timer ran the backup and then reported the unit as failed.
 
