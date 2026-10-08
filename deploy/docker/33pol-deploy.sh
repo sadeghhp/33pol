@@ -865,7 +865,10 @@ cmd_prune() {
   if compgen -G "${BACKUP_DIR}/db-*" >/dev/null; then
     local n=0
     ls -1dt "${BACKUP_DIR}"/db-* | while read -r d; do
-      n=$((n + 1)); (( n > KEEP )) && { rm -rf "${d}"; log "Removed old backup $(basename "${d}")"; }
+      # An `if`, not `(( )) &&`: the bare form leaves the loop, and so the pipeline, with status 1
+      # whenever the oldest backup is kept, and `set -e` then fails every prune of a young host.
+      n=$((n + 1))
+      if (( n > KEEP )); then rm -rf "${d}"; log "Removed old backup $(basename "${d}")"; fi
     done
   fi
   ok "Prune complete."
