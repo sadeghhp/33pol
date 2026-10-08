@@ -508,16 +508,29 @@ edge_reload_if_changed() {
   state_set EDGE_CONFIG_SUM "${sum}"
 }
 
-# Prometheus and Alertmanager read their configuration, and Prometheus its rule files, when they
-# start. Compose does not recreate a container because a bind-mounted file changed, so a release
-# that adds a scrape job or an alert rule would otherwise sit unread on disk. SIGHUP makes each
-# reload in place, and one that cannot parse its new files keeps running the old ones.
+# Prometheus, Alertmanager and the probe read files this checkout mounts into them, and compose
+# does not recreate a container because a mounted file changed, so a release that adds a scrape
+# job, an alert rule or a probe fix would otherwise sit unread on disk.
+#
+# A file mounted by itself is the harder case. `git checkout` replaces the file, the container
+# keeps the one it was started with, and SIGHUP re-reads that old copy. So each service's
+# single-file mount is compared with the file on disk: a difference means the container must be
+# restarted to see it. Otherwise SIGHUP is enough for the two that reload on it (the rule files
+# and target lists are directory mounts, which do follow the checkout).
 monitoring_reload() {
-  local version="$1" service id
+  local version="$1" entry service host_file container_file id
   if [[ "${DRY_RUN}" == true ]]; then return 0; fi
-  for service in prometheus alertmanager; do
+  local alertmanager_config; alertmanager_config="$(env_get ALERTMANAGER_CONFIG)"
+  for entry in \
+    "prometheus|config/prometheus.yml|/etc/prometheus/prometheus.yml" \
+    "alertmanager|${alertmanager_config:-config/alertmanager.yml}|/etc/alertmanager/alertmanager.yml" \
+    "probe|../../scripts/gateway-probe.py|/probe/gateway-probe.py"; do
+    IFS='|' read -r service host_file container_file <<<"${entry}"
     id="$(dc "${version}" ps -q --status running "${service}" 2>/dev/null | head -1 || true)"
-    if [[ -n "${id}" ]] && docker kill -s HUP "${id}" >/dev/null 2>&1; then
+    if [[ -z "${id}" || ! -f "${SCRIPT_DIR}/${host_file}" ]]; then continue; fi
+    if [[ "$(docker exec "${id}" cat "${container_file}" 2>/dev/null | cksum)" != "$(cksum <"${SCRIPT_DIR}/${host_file}")" ]]; then
+      if docker restart "${id}" >/dev/null 2>&1; then log "Restarted ${service}: this release changed ${host_file##*/}."; fi
+    elif [[ "${service}" != probe ]] && docker kill -s HUP "${id}" >/dev/null 2>&1; then
       log "Told ${service} to reload its configuration."
     fi
   done
