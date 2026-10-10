@@ -2725,6 +2725,64 @@ td.row-actions > .action + .action { margin-left: 2px; }
 .rl-help-toolbar { display: flex; gap: var(--space-1); margin-bottom: var(--space-3); }
 .rl-help-nav { display: flex; flex-wrap: wrap; gap: 0.1rem var(--space-3); margin-bottom: var(--space-4); }
 
+/* ================================================================
+   Overview: detail cards
+   ================================================================ */
+
+/* The sparkline sits on the tile's bottom edge. Without room of its own it was drawn through
+   the footer text, and a footer that wrapped to two lines lost the second one entirely. */
+.vital:has(.vital-spark) { padding-bottom: calc(34px + var(--space-2)); }
+html.wallboard .vital:has(.vital-spark) { padding-bottom: calc(3.2rem + var(--space-2)); }
+
+/* The subtitle is a long sentence. Left at its natural width it took the whole row and pushed
+   the window picker and buttons onto a line of their own on a laptop. */
+.overview-page .page-header { flex-wrap: nowrap; align-items: flex-end; }
+.overview-page .page-header .titles { flex: 1 1 0; }
+.overview-page .page-header .page-actions { flex: 0 0 auto; justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .overview-page .page-header { flex-wrap: wrap; }
+  .overview-page .page-header .titles { flex-basis: 100%; }
+}
+
+/* Two columns of cards. A column that holds two shorter cards stacks them, so a tall card
+   (backends, spend) has a full-height neighbour instead of a gap under a short one. */
+.ov-row { grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); align-items: start; margin-bottom: var(--space-4); }
+.ov-row > .card, .ov-stack > .card { margin-top: 0; min-width: 0; }
+.ov-stack { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+@media (max-width: 720px) { .ov-row { grid-template-columns: 1fr; } }
+
+.backends-card .backend-rows { max-height: 26rem; overflow-y: auto; }
+.ov-cp-stats { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+.finops-card .policy-columns { margin-bottom: var(--space-3); }
+.finops-card .finops-line { margin-bottom: 0; }
+.hbar { width: 100%; }
+/* The fill is a span: without a box of its own its width is ignored and every bar reads empty. */
+.hbar-fill { display: block; }
+.backend-row .tag { white-space: nowrap; }
+/* In a narrow card the seven-track row crushed the circuit tag to one letter. Keep the model,
+   its circuit, error rate and latency; drop the load meter and the probe age. */
+.backends-card { container-type: inline-size; }
+@container (max-width: 34rem) {
+  .backend-row { grid-template-columns: 10px minmax(6rem, 1fr) auto 3.5rem 4rem; }
+  .backend-row .backend-load, .backend-row .backend-checked { display: none; }
+}
+.quota-rows .budget-row, .finops-budgets .budget-row, .rl-ov-limit { cursor: default; }
+
+.model-perf-table col:nth-child(1) { width: 26%; }
+.model-perf-table col:nth-child(2) { width: 10%; }
+.model-perf-table col:nth-child(3) { width: 18%; }
+.model-perf-table col:nth-child(4) { width: 9%; }
+.model-perf-table col:nth-child(5) { width: 9%; }
+.model-perf-table col:nth-child(6) { width: 9%; }
+.model-perf-table col:nth-child(7) { width: 11%; }
+.model-perf-table col:nth-child(8) { width: 8%; }
+.model-perf-table .hbar-track { display: block; }
+
+.t-activity col:nth-child(1) { width: 14%; }
+.t-activity col:nth-child(2) { width: 30%; }
+.t-activity col:nth-child(3) { width: 22%; }
+.t-activity col:nth-child(4) { width: 34%; }
+
 /* Spacing utilities. They replace style attributes, which the console's CSP refuses, so they
    keep the precedence an attribute had. */
 .flush { margin: 0 !important; }

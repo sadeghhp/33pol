@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — the Overview has its detail cards back
+
+- **Backends & health, policy pressure, rate limits, spend, errors by model, the per-model table,
+  recent activity and tenants & keys are on the Overview again**, in place of the six small cards
+  the Solid rewrite left there. Rejections name a tenant by its slug, the audit trail is a table
+  with readable details instead of raw JSON, and an errors-by-model bar opens the Errors tab
+  filtered to that model.
+- A new control-plane card shows database size, the last backup, the last config reload, uptime
+  and memory.
+- The sparkline in a vital tile no longer runs through the footer text, and the window picker and
+  buttons stay on the title row at laptop width.
+
 ### Admin console — an operator sees every tenant's API keys again
 
 - **The API keys page lists the keys of every tenant for an Operator key**, with a Tenant column

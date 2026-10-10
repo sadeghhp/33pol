@@ -1,20 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
-import { ActivityCard } from '../../components/overview/ActivityCard';
-import { ControlPlaneCard } from '../../components/overview/ControlPlaneCard';
-import { FinOpsCard } from '../../components/overview/FinOpsCard';
-import { PolicyCard } from '../../components/overview/PolicyCard';
-import { RateLimitsGlanceCard } from '../../components/overview/RateLimitsGlanceCard';
-import { TenantsCard } from '../../components/overview/TenantsCard';
+import { OverviewDetail } from '../../components/overview/OverviewDetail';
 import { Button } from '../../components/primitives';
-import {
-  parseActivity,
-  parseControlPlane,
-  parseFinOps,
-  parsePolicy,
-  parseRateLimitsGlance,
-  parseTenants,
-} from '../../domain/overviewCards';
 import { Sparkline } from '../../components/Sparkline';
 import {
   IconAlertTriangle,
@@ -473,33 +460,19 @@ export default function OverviewPage() {
       </Show>
 
       <Show when={showOverviewBody()}>
-        <div class="glance-grid wb-hide">
-          <FinOpsCard
-            data={parseFinOps(sections.finops() as Record<string, unknown> | null)}
-            error={sections.sectionErrors.finops}
-          />
-          <PolicyCard
-            data={parsePolicy(sections.policy() as Record<string, unknown> | null)}
-            error={sections.sectionErrors.policy}
-          />
-          <ControlPlaneCard
-            data={parseControlPlane(sections.controlPlane() as Record<string, unknown> | null)}
-            error={sections.sectionErrors.controlPlane}
-          />
-          <ActivityCard
-            data={parseActivity(sections.activity() as Record<string, unknown> | null)}
-            error={sections.sectionErrors.activity}
-          />
-          <TenantsCard
-            data={parseTenants(sections.tenants() as Record<string, unknown> | null)}
-            error={sections.sectionErrors.tenants}
-          />
-          <RateLimitsGlanceCard
-            data={parseRateLimitsGlance(sections.rateLimits() as Record<string, unknown> | null)}
-            error={sections.sectionErrors.rateLimits}
-            onOpen={() => navigate('/settings?sub=ratelimits')}
-          />
-        </div>
+        <OverviewDetail
+          summary={s()}
+          window={hasTrailingWindows(s()) ? window() : ''}
+          windowLabel={windowLabel()}
+          finops={sections.finops() as Record<string, unknown> | null}
+          policy={sections.policy() as Record<string, unknown> | null}
+          controlPlane={sections.controlPlane() as Record<string, unknown> | null}
+          activity={sections.activity() as Record<string, unknown> | null}
+          tenants={sections.tenants() as Record<string, unknown> | null}
+          rateLimits={sections.rateLimits() as Record<string, unknown> | null}
+          errors={sections.sectionErrors}
+          navigate={navigate}
+        />
 
         <div class="section-header">
           <div><span class="eyebrow">Live tail</span><h3>Recent requests</h3></div>
