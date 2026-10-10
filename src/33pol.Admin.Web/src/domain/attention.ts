@@ -27,6 +27,8 @@ export function attentionLinkPath(link: AttentionLink | undefined): string | nul
     usage: '/usage',
     routing: '/routing',
     keys: '/keys',
+    tenants: '/tenants',
+    ratelimits: '/ratelimits',
     logs: '/logs',
     errors: '/errors',
     settings: '/settings',

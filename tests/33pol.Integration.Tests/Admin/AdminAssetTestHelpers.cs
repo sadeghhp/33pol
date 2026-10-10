@@ -18,6 +18,10 @@ internal static class AdminAssetTestHelpers
         @"<link[^>]+rel=""modulepreload""[^>]+href=""(?<path>/admin/assets/ratelimits-[^""]+\.js)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex AccessChunkPath = new(
+        @"<link[^>]+rel=""modulepreload""[^>]+href=""(?<path>/admin/assets/access-[^""]+\.js)""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static readonly Regex VendorVersionPattern = new(
         @"-\d+\.\d+\.\d+(\.min)?\.(js|css)$",
         RegexOptions.CultureInvariant);
@@ -37,6 +41,19 @@ internal static class AdminAssetTestHelpers
 
     public static string ExtractRatelimitsChunkPath(string html) =>
         ExtractPath(html, RatelimitsChunkPath, "ratelimits chunk");
+
+    public static string ExtractAccessChunkPath(string html) =>
+        ExtractPath(html, AccessChunkPath, "access chunk");
+
+    /// <summary>
+    /// The key and tenant stores, which the API keys, Tenants and Rate limits pages share. The
+    /// start page preloads the chunk, like the ratelimits one.
+    /// </summary>
+    public static async Task<string> GetAccessChunkAsync(HttpClient client)
+    {
+        var html = await GetIndexHtmlAsync(client);
+        return await GetAssetTextAsync(client, ExtractAccessChunkPath(html));
+    }
 
     public static async Task<string> GetMainBundleAsync(HttpClient client)
     {

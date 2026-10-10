@@ -4,6 +4,31 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — Tenants page, and Rate limits out of Settings
+
+- **New Tenants page.** An Operator key sees one row per tenant: active keys, the shared limit in
+  force and where it comes from (default tier, plan, or the tenant's own rule), how many of its keys
+  carry a rule of their own, and requests and refusals from the live usage tracker. A tenant opens
+  to its **Keys** (create a key, move keys to another tenant, limit one key, per-key model access),
+  its **Limits** (the shared limit plus every rule that names the tenant or one of its keys) and
+  its **Model access**. Tenants can be created and edited (name, plan, cost center) from the
+  console; until now that needed the API or `scripts/tenant-assign-keys.py`.
+- **Model access can be set for any tenant.** The old Settings tab edited only the tenant of the
+  key signed in. A tenant's own admin key still edits its own tenant, now under Tenants.
+- **Rate limits is its own menu item** (`#/ratelimits`). Rules name a key by its label and tenant
+  and a tenant by its name instead of showing ids; the same goes for the activity tables and the
+  rule drawer's title. The new-rule form picks the tenant, key and model from lists, the Limit
+  column carries its units, and a filter appears above a long rule list.
+- **Settings keeps the gateway-wide tabs**: Runtime, CORS, Observability. Old links
+  (`#/settings?sub=ratelimits`, `?sub=access`) redirect.
+- **Fixed: saving rate limits emptied the page until a reload.** The save answers with a message
+  and a version; the console read that as a configuration, so the default tier showed 60 rpm and
+  the plans and rules disappeared. A second save from that state would have sent the empty
+  configuration to the gateway.
+- **Fixed: a dropdown opened on a value other than its first option showed the first option**
+  (the Scope of an open rule always read "Everyone on one model").
+- The tenant pages' styles load with those pages, not with the console's first stylesheet.
+
 ### Admin console — the Overview has its detail cards back
 
 - **Backends & health, policy pressure, rate limits, spend, errors by model, the per-model table,

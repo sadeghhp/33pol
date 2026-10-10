@@ -6,10 +6,9 @@ test.beforeEach(async ({ page }) => {
   await openPrimaryTab(page, 'Settings', '#panel-settings');
 });
 
-test('loads tenant model access tab', async ({ page }) => {
-  await page.getByRole('tab', { name: 'Model access' }).click();
-  await expect(page.getByText('Tenant model access')).toBeVisible();
-  await expect(page.getByText('Restrict model access')).toBeVisible();
+test('keeps only gateway-wide tabs', async ({ page }) => {
+  const tabs = page.locator('#panel-settings .sub-nav').getByRole('tab');
+  await expect(tabs).toHaveText(['Runtime', 'CORS', 'Observability']);
 });
 
 test('confirms config reload from disk', async ({ page }) => {

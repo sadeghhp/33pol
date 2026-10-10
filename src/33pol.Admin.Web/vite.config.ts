@@ -11,6 +11,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('/pages/ratelimits/')) return 'ratelimits';
+          // Named, so the rate-limit chunk does not swallow what its table reads names from.
+          if (/\/stores\/(keys|tenants|modelOptions)\.ts$/.test(id)) return 'access';
         },
       },
     },

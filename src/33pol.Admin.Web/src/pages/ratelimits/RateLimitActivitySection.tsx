@@ -2,8 +2,9 @@ import { For, Show, createMemo } from 'solid-js';
 import { Button } from '../../components/primitives';
 import { IconRefresh } from '../../components/icons';
 import { formatNum } from '../../domain/format';
-import { sparkFill, sparkLine } from '../../domain/rateLimitEdit';
+import { scopeInfo, sparkFill, sparkLine } from '../../domain/rateLimitEdit';
 import { useRateLimitActivityStore } from '../../stores/rateLimits';
+import { useSubjectNamer } from './RateLimitRulesTable';
 
 const WINDOW_OPTIONS = [
   { minutes: 15, label: '15 m' },
@@ -28,6 +29,7 @@ function peakMinuteTitle(peakMinuteUtc: string | null): string | undefined {
 
 export function RateLimitActivitySection() {
   const activity = useRateLimitActivityStore();
+  const nameOf = useSubjectNamer();
 
   const report = () => activity.usageReport();
   const series = () => activity.usageSeries();
@@ -186,7 +188,7 @@ export function RateLimitActivitySection() {
                       <For each={subjectRows().slice(0, 50)}>
                         {(row) => (
                           <tr>
-                            <td><span class="rl-subject">{row.key}</span></td>
+                            <td><span class="rl-subject" title={row.key}>{nameOf(row.key)}</span></td>
                             <td class="num">{formatNum(row.requests)}</td>
                             <td class="num">{formatNum(row.rejected)}</td>
                             <td class="num">{row.requestsPerMinute.toFixed(2)}</td>
@@ -224,7 +226,7 @@ export function RateLimitActivitySection() {
                         <For each={r().violations.slice(0, 50)}>
                           {(v) => (
                             <tr>
-                              <td>{v.scope}:{v.key}</td>
+                              <td title={`${v.scope}:${v.key}`}>{scopeInfo(v.scope).short}: {nameOf(v.key)}</td>
                               <td>{v.control}</td>
                               <td class="num">{formatNum(v.hits)}</td>
                             </tr>

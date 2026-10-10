@@ -145,6 +145,8 @@ export function useKeysStore() {
     tenantFilter,
     setTenantFilter,
     filteredRows,
+    allRows,
+    keyById: (id: string): Record<string, unknown> | undefined => byId[id],
     totalMatches,
     capped,
     phase: () => resource.snapshot().phase,

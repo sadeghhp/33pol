@@ -444,10 +444,18 @@ export async function saveRateLimits(): Promise<void> {
       headers,
       body: JSON.stringify(payload),
     });
-    if (data) {
-      applyLoaded(data, etag, false);
-      pushToast('Rate limits saved.');
-    }
+    // The save answers with a message and the new version, not with the configuration. Reading
+    // that answer as a configuration emptied the page (default tier 60 rpm, no plans, no rules)
+    // until a reload, and a second save from that state would have written the emptiness back.
+    // What was sent is what is now saved; the reload below picks up anything the server changed.
+    const version = resolveMatchVersion(etag, data?.version ?? data?.Version);
+    const stored = { ...cloneRateLimitsConfig(currentDraft), version: version ?? currentDraft.version };
+    fetchSeq += 1;
+    setSaved(stored);
+    setDraft(cloneRateLimitsConfig(stored));
+    setMatchVersion(version);
+    pushToast('Rate limits saved.');
+    void loadRateLimits({ force: true });
   } catch (e) {
     handleApiError(e, 'ratelimits');
     throw e;

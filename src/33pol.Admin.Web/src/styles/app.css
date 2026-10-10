@@ -2044,7 +2044,7 @@ html.wallboard .page-content { animation: wallboard-shift 900s steps(1) infinite
 }
 
 /* ================================================================
-   20. RATE LIMITS (Settings → Rate limits)
+   20. RATE LIMITS (the Rate limits page, and a tenant's Limits tab)
    Read first, edit on demand: a summary page with drawers for editing.
    Every class here is rl-prefixed so it cannot collide with the
    timeline bars or the status band in a shared stylesheet.
@@ -2782,6 +2782,10 @@ html.wallboard .vital:has(.vital-spark) { padding-bottom: calc(3.2rem + var(--sp
 .t-activity col:nth-child(2) { width: 30%; }
 .t-activity col:nth-child(3) { width: 22%; }
 .t-activity col:nth-child(4) { width: 34%; }
+
+/* A cell that links to another page of the console. */
+a.cell-link { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--border-strong); }
+a.cell-link:hover { color: var(--accent-text); border-bottom-color: var(--accent-text); }
 
 /* Spacing utilities. They replace style attributes, which the console's CSP refuses, so they
    keep the precedence an attribute had. */

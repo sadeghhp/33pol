@@ -49,9 +49,11 @@ assets are self-hosted fonts only (Alpine is not published).
 | Usage | `#/usage` | Date presets, cost center / API key filters, rollups, enriched billing events, forecast, export |
 | Routing | `#/routing` | **Models** (registry, quick-add drawer) and **Backends** (health table) |
 | API keys | `#/keys` | List (assignee, MTD usage, last used), create/edit metadata, per-key model access, revoke, archive/restore, permanently delete a never-used key, view usage. An Operator key sees every tenant's keys, with a Tenant column and filter (one `GET /admin/api/keys` per tenant, each with `X-33pol-Tenant`); any other admin key sees its own tenant's |
+| Tenants | `#/tenants`, `#/tenants/<id>` | One row per tenant: active keys, the shared limit in force and where it comes from (default tier, plan, or the tenant's own rule), how many of its keys carry a rule of their own, and traffic and refusals from the live usage tracker. A tenant opens to three tabs: **Keys** (create, move to another tenant, limit one key, per-key model access), **Limits** (the shared limit, and every rule that names the tenant or one of its keys, edited in the same drawers as on Rate limits) and **Model access**. Operator only; any other admin key sees its own tenant's model access here |
+| Rate limits | `#/ratelimits` | Every limit on the gateway: enforcement and adaptive switches, all scoped rules with scheduled windows, live activity, and the default and plan tiers. Keys and tenants are shown by label and name; the stored target is the tooltip |
 | Logs | `#/logs` | In-memory diagnostic tail (warning and above), severity and search filters, expandable detail with hint and request ID, clear buffer |
 | Errors | `#/errors` | Persisted, grouped failures: time-range presets, model / status / code facets, occurrence drill-down with stack trace, request-ID cross-link, JSON+CSV export, clear all |
-| Settings | `#/settings` | Config status, rate limits (tiers, scoped rules, scheduled windows, calendar), tenant model allowlist, observability links |
+| Settings | `#/settings` | Gateway-wide only: config status and reload, CORS origins, observability links. `#/settings?sub=ratelimits` and `?sub=access` redirect to Rate limits and Tenants |
 
 ### Monitoring panels (Grafana, Prometheus)
 
@@ -242,7 +244,9 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 
 **Usage filters:** Usage tab supports **Cost center** and **API key** filters on rollups (cost center) and billing events (both). Use **Usage** on a key row to jump here filtered to that key.
 | Monitoring panels | `GET /admin/api/panels` (configured panels and whether each answers), `POST` / `DELETE /admin/api/panels/session` (all Operator); the panels themselves at `/admin/grafana/*` and `/admin/prometheus/*` |
-| Settings | `GET /admin/api/config/status`, `POST /admin/api/config/reload`, `GET/PUT /admin/api/rate-limits`, `GET /admin/api/rate-limits/schedule`, `POST /admin/api/rate-limits/schedule/preview`, `POST /admin/api/rate-limits/windows/preview`, `GET /admin/api/rate-limits/usage` |
+| Tenants | `GET` / `POST /admin/api/tenants`, `PUT /admin/api/tenants/{id}`, `POST /admin/api/tenants/{id}/keys/move` (all Operator); `GET` / `PUT /admin/api/tenant/model-grants` and the key endpoints with `X-33pol-Tenant: <tenant id>`; `GET /admin/api/rate-limits` and `/usage` for the limits and traffic shown |
+| Settings | `GET /admin/api/config/status`, `POST /admin/api/config/reload` |
+| Rate limits | `GET/PUT /admin/api/rate-limits`, `GET /admin/api/rate-limits/schedule`, `POST /admin/api/rate-limits/schedule/preview`, `POST /admin/api/rate-limits/windows/preview`, `GET /admin/api/rate-limits/usage` |
 
 **Errors query parameters** (shared by groups, occurrences and export): `from`, `to` (ISO-8601),
 `level`, `modelId`, `status`, `code`, `tenantId`, `requestId`, `fingerprint`, `search`,
@@ -384,7 +388,16 @@ When the gateway runs in Docker, upstream URLs must use `http://host.docker.inte
 - [ ] **API keys:** revoke a key that has never been used → **Delete** appears; the dialog's confirm
       button stays disabled until the key's prefix is typed exactly; after deleting, the row is gone
       and the toast reads "Its history is kept"
-- [ ] **Settings:** config status; reload with confirm
+- [ ] **Settings:** config status; reload with confirm; only Runtime, CORS and Observability tabs
+- [ ] **Tenants:** the list shows each tenant's shared limit and its source; **New tenant** opens
+      the tenant it created; on a tenant, tick two keys → **Move to another tenant** → they appear
+      under the other tenant and both key counts change
+- [ ] **Tenants → Limits:** **Give this tenant its own limit** stages a tenant rule and opens it;
+      after **Save** the shared limit reads "its own tenant rule" and the rule is in the list on
+      the Rate limits page too
+- [ ] **Tenants → Model access:** *Only chosen models* with nothing ticked cannot be saved; with
+      models ticked and saved, reopening the tab shows the same ticks
+- [ ] **Rate limits:** after **Save** the rules and tiers stay on screen (they used to empty until Reload)
 - [ ] **Rate limits:** **New rule** → *Failed sign-ins* seeds 20/10 and *Anonymous callers* 30/10/2,
       not the generic 600/60; *Whole gateway* leaves RPM blank and **Create rule** refuses until it
       is named
@@ -489,7 +502,7 @@ The **Rate limits** card sits beside Policy → Pressure, with a matching tile i
 - **Two clocks.** Headline figures are the last **hour**. The last **5 minutes** is shown under the lists and is what the `rate_limit_refusing` Attention rule judges. Neither is durable history.
 - **Process-local, about 3 hours.** The counters come from the in-memory usage tracker: per-minute rings holding 180 minutes, in this gateway process only. They restart with the process (or a stats reset) and are not shared between replicas. The card says when counting began.
 - **Refusing and near-limit limits.** A limit is listed when it refused in the last hour, or when it refused nothing but its busiest minute reached 80 % of its rate. A near-limit row is tagged **near limit · 0 refused** and is not counted in "Limits refusing". Attribution is the tracker's own: only the first limit to refuse a request is counted. A **percentage is shown only when the gateway sends `peakUtilization`**, which it does only for a limit that drains a single bucket (a rule naming one key, model, tenant or pair, or the global rule). Plan tiers and the default tier give every caller its own bucket, so they carry a refused count and no percentage. The console never computes a percentage itself, and never uses the per-subject `utilization`, which only reflects whichever limit was tightest on that subject's latest request.
-- **Opening a limit.** A rule row opens **Settings → Rate limits** with that rule's drawer, found by its stable `scope:target` identity (`limitId`), never by the name shown. A plan-tier or default-tier row opens the Baselines section. If the rule has since been deleted, the list is filtered to its target.
+- **Opening a limit.** A rule row opens **Rate limits** with that rule's drawer, found by its stable `scope:target` identity (`limitId`), never by the name shown. A plan-tier or default-tier row opens the Baselines section. If the rule has since been deleted, the list is filtered to its target.
 - **Refused subjects.** The tenants and API keys with at least one refusal in the last hour, top five each. Tenants are shown by slug and keys by label (or public prefix). A subject the gateway cannot resolve is shown as "unknown tenant" or "unknown key", never by its id. Anonymous callers are shown as "anonymous"; their client address block is not included in this section. A key-scoped limit is named the same way (key label or prefix, then the model). A count followed by `+` means the report hit its row cap, so it is a lower bound.
 - **Tracker saturation.** The tracker holds at most `RateLimiting:UsageReportMaxKeys` keys per dimension (default 500). Once a decision about a new key is dropped, the card raises "Activity is incomplete" with the gateway's own count. Totals stay exact, but a missing row is unknown, not zero. Enforcement is unaffected.
 - **Adaptive shedding, store, protective budgets.** One line each: how many models the governor is holding below their configured rate (and the lowest factor); the partition table's fill against its ceiling, calculated exactly as the Prometheus alert calculates it; and refusals by the failed-credential and anonymous budgets.
@@ -540,7 +553,7 @@ A gateway that has never routed a request shows a curl snippet (with **Copy curl
 - Trigger a critical attention item on a wallboard: the screen gains a red border and the banner is expanded even if it was collapsed — and stays visible even if that item was dismissed this session.
 - On a wallboard, `/admin/api/overview/{finops,activity,tenants,control-plane}` stop being requested and `/policy` and `/rate-limits` continue; leaving re-requests all six.
 - A fresh database shows the onboarding curl; **Copy curl** copies; one request replaces it with the dashboard.
-- Hammer a key past its RPM: within 30s the Rate limits card lists that rule with its refused count (and a peak % because it is a single bucket), the key appears under "Refused API keys" by label, the glance tile turns amber, and after 5 minutes at ≥ 10 % refused (≥ 20 decisions) `rate_limit_refusing` appears under Attention. **Open** on the item, or clicking the row, lands on Settings → Rate limits. Clicking the row also opens that rule's drawer.
+- Hammer a key past its RPM: within 30s the Rate limits card lists that rule with its refused count (and a peak % because it is a single bucket), the key appears under "Refused API keys" by label, the glance tile turns amber, and after 5 minutes at ≥ 10 % refused (≥ 20 decisions) `rate_limit_refusing` appears under Attention. **Open** on the item, or clicking the row, lands on Rate limits. Clicking the row also opens that rule's drawer.
 - A plan tier refusing is listed with a count and no percentage. Clicking it lands on Baselines.
 - Switch enforcement off with rules configured: the card title reads "Not enforced — N rules configured" and, after 60s, `rate_limit_not_enforced` is listed. Switch it back on and both clear.
 - Restart the gateway: the Rate limits card starts from zero, with "Counted in this gateway process since …" showing the new start time.

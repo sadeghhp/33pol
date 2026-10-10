@@ -40,8 +40,9 @@ public sealed class AdminUiIntegrationTests
         js.Should().Contain("/admin/api/live");
         js.Should().Contain("/admin/api/config/status");
 
-        var keysPage = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "KeysPage");
-        keysPage.Should().Contain("/admin/api/keys");
+        var accessStores = await AdminAssetTestHelpers.GetAccessChunkAsync(client);
+        accessStores.Should().Contain("/admin/api/keys");
+        accessStores.Should().Contain("/admin/api/tenants");
         js.Should().Contain("33pol control plane");
         js.Should().Contain("gate-apiKey");
     }

@@ -1,6 +1,6 @@
 # Rate limits, explained
 
-> Generated from `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` by `scripts/render-rate-limit-help.mjs`. Edit the source, not this file. The same text opens in the admin console under Settings → Rate limits → Help.
+> Generated from `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` by `scripts/render-rate-limit-help.mjs`. Edit the source, not this file. The same text opens in the admin console under Rate limits → Rate limits, explained.
 >
 > Persian version: [rate-limit-guide.fa.md](./rate-limit-guide.fa.md)
 

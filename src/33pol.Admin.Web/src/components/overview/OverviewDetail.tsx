@@ -225,7 +225,7 @@ export function OverviewDetail(props: OverviewDetailProps) {
                 </div>
                 <For each={rl().hints}>{(h) => <p class="hint wb-hide">{h}</p>}</For>
                 <div class="card-foot-actions wb-hide">
-                  <Button variant="secondary" onClick={() => props.navigate('/settings?sub=ratelimits')}>
+                  <Button variant="secondary" onClick={() => props.navigate('/ratelimits')}>
                     <span class="icon"><IconSettings /></span> Rate limits
                   </Button>
                 </div>

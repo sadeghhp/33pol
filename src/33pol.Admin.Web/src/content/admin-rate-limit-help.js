@@ -1,5 +1,5 @@
 /*
- * Rate-limit help: the bilingual (English / Persian) explanations the Settings → Rate limits page
+ * Rate-limit help: the bilingual (English / Persian) explanations the Rate limits page
  * and its drawers show, plus the full guide that opens in the help drawer.
  *
  * Content only — no behaviour. `admin-app.js` reads `window.RateLimitHelp[lang]` and turns it into

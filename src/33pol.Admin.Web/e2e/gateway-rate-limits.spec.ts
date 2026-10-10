@@ -3,8 +3,7 @@ import { openPrimaryTab, signInThroughGate } from './fixtures/gateway-auth';
 
 test.beforeEach(async ({ page }) => {
   await signInThroughGate(page);
-  await openPrimaryTab(page, 'Settings', '#panel-settings');
-  await page.getByRole('tab', { name: 'Rate limits' }).click();
+  await openPrimaryTab(page, 'Rate limits', '#panel-ratelimits');
 });
 
 test('loads rate limits panel and saves default tier change', async ({ page }) => {

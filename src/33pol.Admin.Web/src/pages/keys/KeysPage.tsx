@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import { useNavigate } from '@solidjs/router';
+import { A, useNavigate, useSearchParams } from '@solidjs/router';
 import { Button, Dialog, Drawer, Field, Select } from '../../components/primitives';
 import {
   IconArchive,
@@ -66,6 +66,7 @@ export default function KeysPage() {
   const store = useKeysStore();
   const grants = useKeyGrantsStore();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [createOpen, setCreateOpen] = createSignal(false);
   const [draft, setDraft] = createSignal<NewKeyDraft>({ ...DEFAULT_NEW_KEY });
   const [editDraft, setEditDraft] = createSignal<KeyEditDraft>({ ...DEFAULT_KEY_EDIT });
@@ -80,7 +81,12 @@ export default function KeysPage() {
 
   onMount(() => {
     activateKeysPage();
-    void store.load();
+    // A link from a tenant's page arrives with that tenant chosen. Set after the load, which
+    // clears a filter naming a tenant it does not know yet.
+    const wanted = typeof params.tenant === 'string' ? params.tenant : '';
+    void store.load().then(() => {
+      if (wanted && store.tenants().some((t) => t.id === wanted)) store.setTenantFilter(wanted);
+    });
   });
   onCleanup(() => disposeKeysPage());
 
@@ -185,7 +191,7 @@ export default function KeysPage() {
   const goUsage = (id: string) => navigate(`/usage?key=${encodeURIComponent(id)}`);
   const goRateLimit = (id: string) => {
     queueAddRuleIntent('api_key', id);
-    navigate('/settings?sub=ratelimits');
+    navigate('/ratelimits');
   };
 
   return (
@@ -290,7 +296,9 @@ export default function KeysPage() {
                       <span class="cell-code-inner"><code title={String(row.keyPrefix ?? '')}>{String(row.keyPrefix ?? '')}</code></span>
                     </td>
                     <Show when={multiTenant()}>
-                      <td class="col-truncate" title={String(row.tenantName ?? '')}>{String(row.tenantSlug ?? '—')}</td>
+                      <td class="col-truncate" title={String(row.tenantName ?? '')}>
+                        <A class="cell-link" href={`/tenants/${encodeURIComponent(String(row.tenantId ?? ''))}`}>{String(row.tenantSlug ?? '—')}</A>
+                      </td>
                     </Show>
                     <td><span class="tag role-tag" classList={{ admin: row.role === 'Admin' }}>{String(row.role ?? '—')}</span></td>
                     <td class="col-truncate" title={String(row.label ?? '')}>{String(row.label ?? '—')}</td>

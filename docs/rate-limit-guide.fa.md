@@ -2,7 +2,7 @@
 
 <div dir="rtl" lang="fa">
 
-> این فایل از `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` با `scripts/render-rate-limit-help.mjs` تولید شده است. منبع را ویرایش کنید، نه این فایل را. همین متن در کنسول مدیریت زیر تنظیمات ← محدودیت نرخ ← راهنما باز می‌شود.
+> این فایل از `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` با `scripts/render-rate-limit-help.mjs` تولید شده است. منبع را ویرایش کنید، نه این فایل را. همین متن در کنسول مدیریت در صفحهٔ محدودیت نرخ ← راهنما باز می‌شود.
 >
 > نسخهٴ انگلیسی: [rate-limit-guide.en.md](./rate-limit-guide.en.md)
 

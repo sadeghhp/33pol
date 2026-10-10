@@ -1,11 +1,15 @@
 import { createSignal } from 'solid-js';
 import { apiClient, handleApiError, pushToast } from './auth';
+import { tenantHeaders } from './keys';
 
 const [restricted, setRestricted] = createSignal(false);
 const [selected, setSelected] = createSignal<string[]>([]);
 const [registryModels, setRegistryModels] = createSignal<Array<{ id: string }>>([]);
 const [loading, setLoading] = createSignal(false);
 const [saving, setSaving] = createSignal(false);
+// The tenant the grants on screen belong to. Empty is the caller's own tenant.
+let currentTenantId = '';
+let loadSeq = 0;
 
 export function useTenantGrantsStore() {
   return { restricted, selected, registryModels, loading, saving, toggleRestricted, toggleModel, saveGrants: saveTenantGrants };
@@ -24,20 +28,25 @@ async function loadRegistryModels(): Promise<void> {
   );
 }
 
-export async function loadTenantGrants(): Promise<void> {
+/** Loads one tenant's model access. Without a tenant id it is the caller's own tenant. */
+export async function loadTenantGrants(tenantId = ''): Promise<void> {
+  currentTenantId = tenantId;
+  const seq = ++loadSeq;
   setLoading(true);
   try {
     if (!registryModels().length) await loadRegistryModels();
     const body = await apiClient.apiJson<{ modelIds?: string[]; usesDefaultAccess?: boolean }>(
       '/admin/api/tenant/model-grants',
+      { headers: tenantHeaders(tenantId) },
     );
+    if (seq !== loadSeq) return;
     const ids = body?.modelIds ?? [];
     setRestricted(!(body?.usesDefaultAccess ?? ids.length === 0));
     setSelected([...ids]);
   } catch (e) {
-    handleApiError(e, 'settings');
+    if (seq === loadSeq) handleApiError(e, 'settings');
   } finally {
-    setLoading(false);
+    if (seq === loadSeq) setLoading(false);
   }
 }
 
@@ -61,6 +70,7 @@ export async function saveTenantGrants(): Promise<boolean> {
       : { modelIds: [], allowAllModels: true };
     await apiClient.apiJson('/admin/api/tenant/model-grants', {
       method: 'PUT',
+      headers: tenantHeaders(currentTenantId),
       body: JSON.stringify(payload),
     });
     pushToast('Tenant model access updated.');

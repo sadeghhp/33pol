@@ -2,11 +2,10 @@ import { createSignal } from 'solid-js';
 import { createResource, RESOURCE_FRESH_MS } from '../realtime/resources';
 import { apiClient, handleApiError, pushToast } from './auth';
 
-export type SettingsSubTab = 'runtime' | 'access' | 'ratelimits' | 'cors' | 'observability';
+export type SettingsSubTab = 'runtime' | 'cors' | 'observability';
 
 const [subTab, setSubTab] = createSignal<SettingsSubTab>('runtime');
 const [configStatus, setConfigStatus] = createSignal<Record<string, unknown> | null>(null);
-const [rateLimitsVisible, setRateLimitsVisible] = createSignal(false);
 
 const resource = createResource<Record<string, unknown>>({
   freshMs: RESOURCE_FRESH_MS.settings,
@@ -21,8 +20,6 @@ export function useSettingsStore() {
     subTab,
     setSubTab,
     configStatus,
-    rateLimitsVisible,
-    setRateLimitsVisible,
     phase: () => resource.snapshot().phase,
     load: (opts?: { force?: boolean }) => loadSettings(opts),
   };
@@ -44,7 +41,6 @@ export function activateSettingsPage(): void {
 
 export function disposeSettingsPage(): void {
   resource.abort();
-  setRateLimitsVisible(false);
 }
 
 export async function reloadConfigFromDisk(): Promise<void> {

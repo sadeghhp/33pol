@@ -8,6 +8,7 @@ import {
   useRateLimitDrawersStore,
   useRateLimitsStore,
 } from '../../stores/rateLimits';
+import { useRuleSubjectLabel } from './RateLimitRulesTable';
 
 const DAY_LABELS = [
   ['mon', 'Mon'],
@@ -23,13 +24,22 @@ export function RateLimitRuleDrawer() {
   const store = useRateLimitsStore();
   const drawers = useRateLimitDrawersStore();
   const info = () => scopeInfo(drawers.ruleDrawer()?.scope ?? '');
+  const subjectLabel = useRuleSubjectLabel();
+  // A key by its label and a tenant by its name; the stored target stays in the Target field.
+  const title = () => {
+    const rule = drawers.ruleDrawer();
+    if (!rule || info().singleton) return info().name;
+    const model = rule.scope === 'model' ? rule.target : rule.target.split('|')[1];
+    const who = info().id === 'model' ? '' : subjectLabel(rule).name;
+    return `${info().short} “${[who, model].filter(Boolean).join(' on ')}”`;
+  };
 
   const previewValid = () => drawers.windowPreview()?.valid ?? drawers.windowPreview()?.Valid;
 
   return (
     <Drawer
       open={drawers.ruleDrawerOpen()}
-      title={info().singleton ? info().name : `${info().short} “${drawers.ruleDrawer()?.target ?? ''}”`}
+      title={title()}
       onClose={() => drawers.closeRuleDrawer()}
     >
       <Show when={!drawers.windowOpen() && drawers.ruleDrawerError()}>

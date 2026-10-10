@@ -15,6 +15,8 @@ import {
   IconMoon,
   IconSettings,
   IconSun,
+  IconTimer,
+  IconUsers,
   IconZap,
 } from '../components/icons';
 import { tabFromPath } from './router';
@@ -34,6 +36,7 @@ import { setActiveTab, setErrorsAutoRefresh, setLogsAutoRefresh, useConnectionLi
 import { subscribeHealthPolling, useHealthSignals } from '../stores/health';
 import { useSummary } from '../stores/summary';
 import { clearPanels, closePanelSession, loadPanels, openPanel, usePanels } from '../stores/panels';
+import { resetTenants } from '../stores/tenants';
 import { liveBadgeView } from './liveBadge';
 import { formatNum } from '../domain/format';
 
@@ -41,7 +44,9 @@ const NAV = [
   { key: 'dashboard', label: 'Overview', path: '/dashboard', Icon: IconGauge },
   { key: 'usage', label: 'Usage & cost', path: '/usage', Icon: IconBarChart },
   { key: 'routing', label: 'Routing', path: '/routing', Icon: IconGitBranch },
+  { key: 'tenants', label: 'Tenants', path: '/tenants', Icon: IconUsers },
   { key: 'keys', label: 'API keys', path: '/keys', Icon: IconKey },
+  { key: 'ratelimits', label: 'Rate limits', path: '/ratelimits', Icon: IconTimer },
   { key: 'logs', label: 'Logs', path: '/logs', Icon: IconFileText },
   { key: 'errors', label: 'Errors', path: '/errors', Icon: IconBug },
   { key: 'settings', label: 'Settings', path: '/settings', Icon: IconSettings },
@@ -88,6 +93,8 @@ export function Shell(props: { children: unknown }) {
   createEffect(() => {
     if (apiKey()) void loadPanels();
     else clearPanels();
+    // Another key may be an operator where this one was not, or the other way round.
+    resetTenants();
   });
 
   const setThemeMode = (mode: ThemeMode) => {

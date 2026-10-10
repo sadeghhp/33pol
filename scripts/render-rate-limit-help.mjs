@@ -19,7 +19,7 @@ const docs = path.join(here, '..', 'docs');
 const chrome = {
   en: {
     title: 'Rate limits, explained',
-    generated: 'Generated from `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` by `scripts/render-rate-limit-help.mjs`. Edit the source, not this file. The same text opens in the admin console under Settings → Rate limits → Help.',
+    generated: 'Generated from `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` by `scripts/render-rate-limit-help.mjs`. Edit the source, not this file. The same text opens in the admin console under Rate limits → Rate limits, explained.',
     otherFile: 'Persian version: [rate-limit-guide.fa.md](./rate-limit-guide.fa.md)',
     contents: 'Contents',
     scopesTitle: 'The eight scopes at a glance',
@@ -32,7 +32,7 @@ const chrome = {
   },
   fa: {
     title: 'محدودیت نرخ به زبان ساده',
-    generated: 'این فایل از `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` با `scripts/render-rate-limit-help.mjs` تولید شده است. منبع را ویرایش کنید، نه این فایل را. همین متن در کنسول مدیریت زیر تنظیمات ← محدودیت نرخ ← راهنما باز می‌شود.',
+    generated: 'این فایل از `src/33pol.App/wwwroot/admin/admin-rate-limit-help.js` با `scripts/render-rate-limit-help.mjs` تولید شده است. منبع را ویرایش کنید، نه این فایل را. همین متن در کنسول مدیریت در صفحهٔ محدودیت نرخ ← راهنما باز می‌شود.',
     otherFile: 'نسخهٴ انگلیسی: [rate-limit-guide.en.md](./rate-limit-guide.en.md)',
     contents: 'فهرست',
     scopesTitle: 'هشت دامنه در یک نگاه',

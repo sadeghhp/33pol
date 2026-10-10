@@ -1,5 +1,5 @@
-import { For, Show, createEffect, createSignal, lazy, onCleanup, onMount } from 'solid-js';
-import { useSearchParams } from '@solidjs/router';
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { useNavigate, useSearchParams } from '@solidjs/router';
 import { Button, Dialog, Tabs } from '../../components/primitives';
 import { IconActivity, IconCheckCircle, IconRefresh } from '../../components/icons';
 import { formatTime } from '../../domain/format';
@@ -11,24 +11,24 @@ import {
   useSettingsStore,
   type SettingsSubTab,
 } from '../../stores/settings';
-import { loadTenantGrants, saveTenantGrants, toggleModel, toggleRestricted, useTenantGrantsStore } from '../../stores/tenantGrants';
-
-const RateLimitsPage = lazy(() => import('../ratelimits/RateLimitsPage'));
 
 export default function SettingsPage() {
   const store = useSettingsStore();
   const cors = useCorsStore();
-  const tenant = useTenantGrantsStore();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const [reloadConfirm, setReloadConfirm] = createSignal(false);
   const [reloadBusy, setReloadBusy] = createSignal(false);
 
   // Before the tabs are created, not in onMount: Tabs reads its starting tab once, so a
-  // `?sub=ratelimits` link applied after the first render would still open on Runtime.
-  const sub = params.sub as SettingsSubTab | undefined;
-  if (sub === 'ratelimits' || sub === 'cors' || sub === 'observability' || sub === 'runtime' || sub === 'access') {
+  // `?sub=cors` link applied after the first render would still open on Runtime.
+  const sub = params.sub as string | undefined;
+  if (sub === 'cors' || sub === 'observability' || sub === 'runtime') {
     store.setSubTab(sub);
   }
+  // Rate limits and model access were tabs here once; links to them still land on the right page.
+  if (sub === 'ratelimits') navigate('/ratelimits', { replace: true });
+  if (sub === 'access') navigate('/tenants', { replace: true });
 
   onMount(() => activateSettingsPage());
   onCleanup(() => {
@@ -41,10 +41,8 @@ export default function SettingsPage() {
   });
 
   createEffect(() => {
-    store.setRateLimitsVisible(store.subTab() === 'ratelimits');
     if (store.subTab() === 'cors') activateCorsPanel();
     else disposeCorsPanel();
-    if (store.subTab() === 'access') void loadTenantGrants();
   });
 
   const status = () => store.configStatus();
@@ -65,6 +63,9 @@ export default function SettingsPage() {
         <div class="titles">
           <span class="eyebrow">Configuration</span>
           <h2>Settings</h2>
+          <p class="page-sub">
+            Gateway-wide settings. Limits are under Rate limits; a team's keys, limits and model access are under Tenants.
+          </p>
         </div>
         <Button variant="secondary" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
           <span class="icon"><IconRefresh /></span> Reload all
@@ -103,45 +104,6 @@ export default function SettingsPage() {
                 </div>
               </div>
             ),
-          },
-          {
-            id: 'access',
-            label: 'Model access',
-            content: () => (
-              <div class="card">
-                <h3>Tenant model access</h3>
-                <p class="hint">Restrict which models this tenant may use. When unrestricted, all registry models are allowed.</p>
-                <Show when={tenant.loading()}><p class="loading-hint">Loading…</p></Show>
-                <Show when={!tenant.loading()}>
-                  <label class="checkbox-row">
-                    <input type="checkbox" checked={tenant.restricted()} onChange={(e) => toggleRestricted(e.currentTarget.checked)} />
-                    Restrict model access
-                  </label>
-                  <Show when={tenant.restricted()}>
-                    <For each={tenant.registryModels()}>
-                      {(m) => (
-                        <label class="checkbox-row">
-                          <input
-                            type="checkbox"
-                            checked={tenant.selected().includes(m.id)}
-                            onChange={() => toggleModel(m.id)}
-                          />
-                          {m.id}
-                        </label>
-                      )}
-                    </For>
-                  </Show>
-                  <Button onClick={() => void saveTenantGrants()} disabled={tenant.saving()}>
-                    {tenant.saving() ? 'Saving…' : 'Save tenant access'}
-                  </Button>
-                </Show>
-              </div>
-            ),
-          },
-          {
-            id: 'ratelimits',
-            label: 'Rate limits',
-            content: () => <RateLimitsPage visible={store.rateLimitsVisible()} />,
           },
           {
             id: 'cors',
