@@ -1,10 +1,12 @@
 import { createSignal } from 'solid-js';
 import { buildReplaceGrantsPayload, type ModelGrantsResponse } from '../domain/keyGrants';
 import { apiClient, handleApiError, pushToast } from './auth';
+import { tenantHeaders } from './keys';
 
 const [drawerOpen, setDrawerOpen] = createSignal(false);
 const [keyId, setKeyId] = createSignal('');
 const [keyLabel, setKeyLabel] = createSignal('');
+const [keyTenantId, setKeyTenantId] = createSignal('');
 const [selected, setSelected] = createSignal<string[]>([]);
 const [registryModels, setRegistryModels] = createSignal<Array<{ id: string; label: string }>>([]);
 const [loading, setLoading] = createSignal(false);
@@ -47,6 +49,7 @@ export async function openKeyAccessDrawer(key: Record<string, unknown>): Promise
   if (!id) return;
   setKeyId(id);
   setKeyLabel(String(key.label ?? key.keyPrefix ?? id));
+  setKeyTenantId(typeof key.tenantId === 'string' ? key.tenantId : '');
   setSelected([]);
   setDrawerOpen(true);
   setLoading(true);
@@ -54,6 +57,7 @@ export async function openKeyAccessDrawer(key: Record<string, unknown>): Promise
     if (!registryModels().length) await loadRegistryModels();
     const body = await apiClient.apiJson<ModelGrantsResponse>(
       `/admin/api/keys/${encodeURIComponent(id)}/model-grants`,
+      { headers: tenantHeaders(keyTenantId()) },
     );
     setSelected([...(body?.modelIds ?? [])]);
   } catch (e) {
@@ -67,6 +71,7 @@ export function closeDrawer(): void {
   setDrawerOpen(false);
   setKeyId('');
   setKeyLabel('');
+  setKeyTenantId('');
   setSelected([]);
 }
 
@@ -84,6 +89,7 @@ export async function saveGrants(): Promise<boolean> {
   try {
     await apiClient.apiJson(`/admin/api/keys/${encodeURIComponent(id)}/model-grants`, {
       method: 'PUT',
+      headers: tenantHeaders(keyTenantId()),
       body: JSON.stringify(buildReplaceGrantsPayload(selected())),
     });
     pushToast('Model access updated.');

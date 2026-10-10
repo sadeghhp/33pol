@@ -142,6 +142,7 @@ public static class GatewayHostBuilderExtensions
         // rate limiter proper runs behind authentication and never sees a rejected credential.
         app.UseAuthFailureRateLimiting();
         app.UseGatewaySecurity(app.Configuration);
+        app.UseAdminTenantOverride();
         // /metrics is an anonymous path to the authentication handler (probes and scrapers do not
         // carry gateway keys), so its gate lives here: scrape token, Operator key, or explicit opt-in.
         app.UseMetricsScrapeAuthorization();

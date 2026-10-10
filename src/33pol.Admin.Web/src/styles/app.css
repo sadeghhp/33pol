@@ -977,6 +977,90 @@ table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); table
 .t-logs          { min-width: 46rem; }
 .t-errors        { min-width: 62rem; }
 
+/* Column widths live here, not in a style attribute on <col>: the console is served with
+   `style-src 'self'`, and Solid writes a static style into the template HTML, where the
+   browser refuses it. Every column then fell back to an equal share. */
+.t-errors col:nth-child(1) { width: 13%; }
+.t-errors col:nth-child(2) { width: 9%; }
+.t-errors col:nth-child(3) { width: 8%; }
+.t-errors col:nth-child(4) { width: 28%; }
+.t-errors col:nth-child(5) { width: 14%; }
+.t-errors col:nth-child(6) { width: 7%; }
+.t-errors col:nth-child(7) { width: 11%; }
+.t-errors col:nth-child(8) { width: 10%; }
+/* An operator sees a Tenant column after the prefix, which shifts every later column by one,
+   so that layout is spelled out on its own. */
+.t-keys.has-tenant { min-width: 80rem; }
+.t-keys.has-tenant col:nth-child(1) { width: 3.5%; }
+.t-keys.has-tenant col:nth-child(2) { width: 11%; }
+.t-keys.has-tenant col:nth-child(3) { width: 9%; }
+.t-keys.has-tenant col:nth-child(4) { width: 7%; }
+.t-keys.has-tenant col:nth-child(5) { width: 10%; }
+.t-keys.has-tenant col:nth-child(6) { width: 8%; }
+.t-keys.has-tenant col:nth-child(7) { width: 9.5%; }
+.t-keys.has-tenant col:nth-child(8) { width: 6%; }
+.t-keys.has-tenant col:nth-child(9) { width: 6.5%; }
+.t-keys.has-tenant col:nth-child(10) { width: 9%; }
+.t-keys.has-tenant col:nth-child(11) { width: 9.5%; }
+.t-keys.has-tenant col:nth-child(12) { width: 11%; }
+.t-keys col:nth-child(1) { width: 3.5%; }
+.t-keys col:nth-child(2) { width: 12%; }
+.t-keys col:nth-child(3) { width: 7%; }
+.t-keys col:nth-child(4) { width: 11%; }
+.t-keys col:nth-child(5) { width: 10%; }
+.t-keys col:nth-child(6) { width: 10%; }
+.t-keys col:nth-child(7) { width: 7%; }
+.t-keys col:nth-child(8) { width: 7%; }
+.t-keys col:nth-child(9) { width: 10%; }
+.t-keys col:nth-child(10) { width: 11%; }
+.t-keys col:nth-child(11) { width: 11.5%; }
+.t-logs col:nth-child(1) { width: 13%; }
+.t-logs col:nth-child(2) { width: 12%; }
+.t-logs col:nth-child(3) { width: 20%; }
+.t-logs col:nth-child(4) { width: 43%; }
+.t-logs col:nth-child(5) { width: 12%; }
+.t-requests col:nth-child(1) { width: 3%; }
+.t-requests col:nth-child(2) { width: 6%; }
+.t-requests col:nth-child(3) { width: 9%; }
+.t-requests col:nth-child(4) { width: 14%; }
+.t-requests col:nth-child(5) { width: 11%; }
+.t-requests col:nth-child(6) { width: 9%; }
+.t-requests col:nth-child(7) { width: 11%; }
+.t-requests col:nth-child(8) { width: 9%; }
+.t-requests col:nth-child(9) { width: 9%; }
+.t-requests col:nth-child(10) { width: 6%; }
+.t-requests col:nth-child(11) { width: 5%; }
+.t-requests col:nth-child(12) { width: 8%; }
+.t-models col:nth-child(1) { width: 14%; }
+.t-models col:nth-child(2) { width: 17%; }
+.t-models col:nth-child(3) { width: 9%; }
+.t-models col:nth-child(4) { width: 9%; }
+.t-models col:nth-child(5) { width: 6%; }
+.t-models col:nth-child(6) { width: 10%; }
+.t-models col:nth-child(7) { width: 8%; }
+.t-models col:nth-child(8) { width: 7%; }
+.t-models col:nth-child(9) { width: 8%; }
+.t-models col:nth-child(10) { width: 12%; }
+.t-backends col:nth-child(1) { width: 25%; }
+.t-backends col:nth-child(2) { width: 33%; }
+.t-backends col:nth-child(3) { width: 16%; }
+.t-backends col:nth-child(4) { width: 12%; }
+.t-backends col:nth-child(5) { width: 14%; }
+.t-usage-rollups col:nth-child(1) { width: 12%; }
+.t-usage-rollups col:nth-child(2) { width: 24%; }
+.t-usage-rollups col:nth-child(3) { width: 20%; }
+.t-usage-rollups col:nth-child(4) { width: 11%; }
+.t-usage-rollups col:nth-child(5) { width: 11%; }
+.t-usage-rollups col:nth-child(6) { width: 11%; }
+.t-usage-rollups col:nth-child(7) { width: 11%; }
+.t-usage-events col:nth-child(1) { width: 17%; }
+.t-usage-events col:nth-child(2) { width: 12%; }
+.t-usage-events col:nth-child(3) { width: 16%; }
+.t-usage-events col:nth-child(4) { width: 19%; }
+.t-usage-events col:nth-child(5) { width: 12%; }
+.t-usage-events col:nth-child(6) { width: 12%; }
+.t-usage-events col:nth-child(7) { width: 12%; }
+
 thead th {
   position: sticky; top: 0; z-index: 1;
   background: var(--bg-sunken);
@@ -2640,3 +2724,11 @@ td.row-actions > .action + .action { margin-left: 2px; }
 .rl-window-row .hint { flex: 1; margin: 0; }
 .rl-help-toolbar { display: flex; gap: var(--space-1); margin-bottom: var(--space-3); }
 .rl-help-nav { display: flex; flex-wrap: wrap; gap: 0.1rem var(--space-3); margin-bottom: var(--space-4); }
+
+/* Spacing utilities. They replace style attributes, which the console's CSP refuses, so they
+   keep the precedence an attribute had. */
+.flush { margin: 0 !important; }
+.mb-0 { margin-bottom: 0 !important; }
+.mt-2 { margin-top: var(--space-2) !important; }
+.mt-3 { margin-top: var(--space-3) !important; }
+.mt-4 { margin-top: var(--space-4) !important; }

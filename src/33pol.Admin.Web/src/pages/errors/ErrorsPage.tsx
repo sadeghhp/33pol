@@ -247,9 +247,9 @@ export default function ErrorsPage() {
         <Show when={hasGroups()}>
           <table class="data-table t-errors">
             <colgroup>
-              <col style={{ width: '13%' }} /><col style={{ width: '9%' }} /><col style={{ width: '8%' }} />
-              <col style={{ width: '28%' }} /><col style={{ width: '14%' }} /><col style={{ width: '7%' }} />
-              <col style={{ width: '11%' }} /><col style={{ width: '10%' }} />
+              <col /><col /><col />
+              <col /><col /><col />
+              <col /><col />
             </colgroup>
             <thead>
               <tr>
@@ -340,7 +340,7 @@ export default function ErrorsPage() {
                           </div>
 
                           <Show when={row().stackTrace}>
-                            <p style={{ 'margin-bottom': 0 }}><strong>Stack trace</strong></p>
+                            <p class="mb-0"><strong>Stack trace</strong></p>
                             <pre class="model-test-content stack-trace">{String(row().stackTrace)}</pre>
                           </Show>
 

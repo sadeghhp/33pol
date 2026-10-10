@@ -248,6 +248,84 @@ public sealed class AdminTenantEndpointTests
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>
+    /// Once keys are sorted into a tenant per team, the operator still has to see and manage them.
+    /// The key endpoints stay scoped to one tenant; the operator names which with a header.
+    /// </summary>
+    [Fact]
+    public async Task TenantHeader_FromTheOperator_ScopesKeyEndpointsToThatTenant()
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase(OperatorAdminKey);
+        var tenantBId = await SeedSecondTenantAdminAsync(factory);
+        var operatorClient = CreateClient(factory, OperatorAdminKey);
+        var tenantBClient = CreateClient(factory, TenantBAdminKey);
+        var ownKeyIds = await ListKeyIdsAsync(operatorClient);
+        var tenantBKeyIds = await ListKeyIdsAsync(tenantBClient);
+
+        var asTenantB = CreateClient(factory, OperatorAdminKey);
+        asTenantB.DefaultRequestHeaders.Add("X-33pol-Tenant", tenantBId.ToString());
+
+        (await ListKeyIdsAsync(asTenantB)).Should().BeEquivalentTo(tenantBKeyIds);
+        (await ListKeyIdsAsync(operatorClient)).Should().BeEquivalentTo(ownKeyIds);
+
+        var create = await asTenantB.PostAsJsonAsync("/admin/api/keys", new { role = "Inference", label = "made-by-operator" });
+        var createBody = await create.Content.ReadAsStringAsync();
+        create.StatusCode.Should().Be(HttpStatusCode.Created, because: createBody);
+        using var created = JsonDocument.Parse(createBody);
+        var createdId = created.RootElement.GetProperty("id").GetGuid();
+
+        (await ListKeyIdsAsync(tenantBClient)).Should().Contain(createdId);
+        (await ListKeyIdsAsync(operatorClient)).Should().NotContain(createdId);
+
+        (await asTenantB.PostAsync($"/admin/api/keys/{createdId}/revoke", content: null))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        // Without the header the same key is outside the operator's own tenant.
+        (await operatorClient.PostAsync($"/admin/api/keys/{createdId}/archive", content: null))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task TenantHeader_FromATenantAdmin_IsRefused_NotIgnored()
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase(OperatorAdminKey);
+        await SeedSecondTenantAdminAsync(factory);
+        var operatorTenantId = await OperatorTenantIdAsync(CreateClient(factory, OperatorAdminKey));
+
+        var client = CreateClient(factory, TenantBAdminKey);
+        client.DefaultRequestHeaders.Add("X-33pol-Tenant", operatorTenantId.ToString());
+
+        var response = await client.GetAsync("/admin/api/keys");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("code").GetString().Should().Be("operator_required");
+    }
+
+    [Theory]
+    [InlineData("not-a-guid", HttpStatusCode.BadRequest, "invalid_tenant_header")]
+    [InlineData("11111111-2222-3333-4444-555555555555", HttpStatusCode.NotFound, "tenant_not_found")]
+    public async Task TenantHeader_ThatNamesNoTenant_IsRefused(string header, HttpStatusCode status, string code)
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase(OperatorAdminKey);
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        var client = CreateClient(factory, OperatorAdminKey);
+        client.DefaultRequestHeaders.Add("X-33pol-Tenant", header);
+
+        var response = await client.GetAsync("/admin/api/keys");
+
+        response.StatusCode.Should().Be(status);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("code").GetString().Should().Be(code);
+    }
+
+    private static async Task<Guid> OperatorTenantIdAsync(HttpClient operatorClient)
+    {
+        using var json = JsonDocument.Parse(await operatorClient.GetStringAsync("/admin/api/tenants"));
+        return json.RootElement.EnumerateArray()
+            .Single(t => t.GetProperty("isOperatorTenant").GetBoolean())
+            .GetProperty("id").GetGuid();
+    }
+
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory, string apiKey)
     {
         var client = factory.CreateClient();

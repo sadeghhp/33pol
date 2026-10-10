@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import { Button, Dialog, Drawer, Field, Select } from '../../components/primitives';
 import {
@@ -86,8 +86,19 @@ export default function KeysPage() {
 
   const keyId = (row: Record<string, unknown>) => String(row.id ?? row.keyId ?? '');
 
+  // Only an operator is given more than one tenant; everyone else keeps the single-tenant page.
+  const multiTenant = () => store.tenants().length > 1;
+  const tenantFilterOptions = createMemo(() => [
+    { value: '', label: 'All tenants' },
+    ...store.tenants().map((t) => ({ value: t.id, label: t.name || t.slug })),
+  ]);
+  const tenantCreateOptions = createMemo(() => [
+    { value: '', label: 'My own tenant' },
+    ...store.tenants().map((t) => ({ value: t.id, label: t.name || t.slug })),
+  ]);
+
   const openCreate = () => {
-    setDraft({ ...DEFAULT_NEW_KEY });
+    setDraft({ ...DEFAULT_NEW_KEY, tenantId: store.tenantFilter() });
     setCreatedSecret('');
     setCreatedAck(false);
     setCreateOpen(true);
@@ -200,6 +211,16 @@ export default function KeysPage() {
           value={store.statusFilter()}
           onChange={(v) => store.setStatusFilter(v as KeyStatusFilter)}
         />
+        <Show when={multiTenant()}>
+          <Select
+            id="keys-tenant-filter"
+            aria-label="Tenant"
+            class="inline-select"
+            options={tenantFilterOptions()}
+            value={store.tenantFilter()}
+            onChange={(v) => store.setTenantFilter(v)}
+          />
+        </Show>
         <label class="filter-field">
           <span class="icon"><IconSearch /></span>
           <input
@@ -223,17 +244,20 @@ export default function KeysPage() {
       </Show>
 
       <div class="table-wrap">
-        <table class="data-table t-keys">
+        <table class="data-table t-keys" classList={{ 'has-tenant': multiTenant() }}>
           <colgroup>
-            <col style={{ width: '3.5%' }} /><col style={{ width: '12%' }} /><col style={{ width: '7%' }} />
-            <col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} />
-            <col style={{ width: '11%' }} /><col style={{ width: '11.5%' }} />
+            <col /><col /><Show when={multiTenant()}><col /></Show><col />
+            <col /><col /><col />
+            <col /><col /><col />
+            <col /><col />
           </colgroup>
           <thead>
             <tr>
               <th class="cell-select" />
               <SortHeader label="Prefix" sortKey="keyPrefix" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
+              <Show when={multiTenant()}>
+                <SortHeader label="Tenant" sortKey="tenantSlug" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
+              </Show>
               <SortHeader label="Role" sortKey="role" current={store.sortSpec().key} dir={store.sortSpec().dir} onSort={store.toggleSort} />
               <th>Label</th>
               <th>Status</th>
@@ -265,6 +289,9 @@ export default function KeysPage() {
                     <td class="cell-code">
                       <span class="cell-code-inner"><code title={String(row.keyPrefix ?? '')}>{String(row.keyPrefix ?? '')}</code></span>
                     </td>
+                    <Show when={multiTenant()}>
+                      <td class="col-truncate" title={String(row.tenantName ?? '')}>{String(row.tenantSlug ?? '—')}</td>
+                    </Show>
                     <td><span class="tag role-tag" classList={{ admin: row.role === 'Admin' }}>{String(row.role ?? '—')}</span></td>
                     <td class="col-truncate" title={String(row.label ?? '')}>{String(row.label ?? '—')}</td>
                     <td>
@@ -321,6 +348,11 @@ export default function KeysPage() {
             </label>
           </div>
         }>
+          <Show when={multiTenant()}>
+            <Field label="Tenant">
+              <Select options={tenantCreateOptions()} value={draft().tenantId} onChange={(v) => setDraft((d) => ({ ...d, tenantId: v }))} />
+            </Field>
+          </Show>
           <Field label="Role">
             <Select options={ROLES} value={draft().role} onChange={(v) => setDraft((d) => ({ ...d, role: v }))} />
           </Field>

@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — an operator sees every tenant's API keys again
+
+- **The API keys page lists the keys of every tenant for an Operator key**, with a Tenant column
+  and a tenant filter. The list is scoped to the caller's tenant, so after
+  `scripts/tenant-assign-keys.py` gave each team a tenant of its own the page showed only the
+  few keys left in the operator tenant. Edit, model access, revoke, archive, restore and delete
+  work on a key in any tenant, and "Create key" can pick the tenant.
+- **`X-33pol-Tenant: <tenant id>` names the tenant an admin request acts on.** It applies to the
+  key, model-grant and usage endpoints and is honoured only for an Operator key; any other caller
+  that sends it gets `403 operator_required`, an unknown id `404 tenant_not_found`. Without the
+  header every endpoint behaves as before.
+- Table column widths and three spacing overrides moved from `style` attributes into the
+  stylesheet. The console's `style-src 'self'` policy logged a violation for each one, and
+  `build/check-admin-assets.mjs` now fails a build that has one.
+
 ### Rate limiting — a tokens-per-minute limit
 
 - **Every tier takes a `tpm`: tokens per minute, prompt and completion together.** It sits on the

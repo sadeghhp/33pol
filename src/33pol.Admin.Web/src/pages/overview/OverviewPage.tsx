@@ -528,9 +528,9 @@ export default function OverviewPage() {
                   model) absorb the space, the rest stay at their natural size. The wallboard
                   hides columns by position, so the order here is part of that contract. */}
               <colgroup>
-                <col style={{ width: '3%' }} /><col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '14%' }} />
-                <col style={{ width: '11%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
-                <col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} /><col style={{ width: '5%' }} /><col style={{ width: '8%' }} />
+                <col /><col /><col /><col />
+                <col /><col /><col />
+                <col /><col /><col /><col /><col />
               </colgroup>
               <thead>
                 <tr>

@@ -128,8 +128,8 @@ export default function LogsPage() {
         <Show when={hasLogs()}>
           <table class="t-logs">
             <colgroup>
-              <col style={{ width: '13%' }} /><col style={{ width: '12%' }} /><col style={{ width: '20%' }} />
-              <col style={{ width: '43%' }} /><col style={{ width: '12%' }} />
+              <col /><col /><col />
+              <col /><col />
             </colgroup>
             <thead>
               <tr>
@@ -184,7 +184,7 @@ export default function LogsPage() {
                             <div><dt>Request ID</dt><dd><code>{row().requestId ?? '—'}</code></dd></div>
                           </dl>
                           <Show when={row().detail}>
-                            <p style={{ 'margin-bottom': 0 }}><strong>Detail</strong></p>
+                            <p class="mb-0"><strong>Detail</strong></p>
                             <pre class="model-test-content">{row().detail}</pre>
                           </Show>
                           <div class="row-actions" onClick={(e) => e.stopPropagation()}>

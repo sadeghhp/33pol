@@ -144,7 +144,7 @@ export default function UsagePage() {
           />
           Include anonymous usage (requests to public models sent without an API key)
         </label>
-        <div class="toolbar" style={{ 'margin-top': 'var(--space-3)' }}>
+        <div class="toolbar mt-3">
           <Button onClick={() => store.loadReport()} disabled={!!store.rangeError()}>Apply</Button>
           <span class="spacer" />
           <span class="export-group" role="group" aria-label="Export daily rollups">
@@ -162,7 +162,7 @@ export default function UsagePage() {
 
       <Show when={totals()}>
         {(t) => (
-          <div class="vitals-grid" style={{ 'margin-top': 'var(--space-4)' }}>
+          <div class="vitals-grid mt-4">
             <article class="vital">
               <div class="vital-head"><span class="vital-label">Prompt tokens</span><span class="icon"><IconHash /></span></div>
               <strong class="vital-value">{formatNum(t().totalPromptTokens ?? 0)}</strong>
@@ -243,15 +243,15 @@ export default function UsagePage() {
       <div class="section-header">
         <div><span class="eyebrow">Detail</span><h3>Daily rollups</h3></div>
         <Show when={store.rollup().length > 0}>
-          <span class="hint" style={{ margin: 0 }}>{formatNum(store.rollup().length)} {store.rollup().length === 1 ? 'row' : 'rows'}</span>
+          <span class="hint flush">{formatNum(store.rollup().length)} {store.rollup().length === 1 ? 'row' : 'rows'}</span>
         </Show>
       </div>
       <Show when={store.rollup().length > 0}>
         <div class="table-wrap">
           <table class="data-table t-usage-rollups">
             <colgroup>
-              <col style={{ width: '12%' }} /><col style={{ width: '24%' }} /><col style={{ width: '20%' }} />
-              <col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} />
+              <col /><col /><col />
+              <col /><col /><col /><col />
             </colgroup>
             <thead>
               <tr>
@@ -296,8 +296,8 @@ export default function UsagePage() {
         <div class="table-wrap">
           <table class="data-table t-usage-events">
             <colgroup>
-              <col style={{ width: '17%' }} /><col style={{ width: '12%' }} /><col style={{ width: '16%' }} /><col style={{ width: '19%' }} />
-              <col style={{ width: '12%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} />
+              <col /><col /><col /><col />
+              <col /><col /><col />
             </colgroup>
             <thead>
               <tr><th>Time</th><th>Key</th><th>Assignee</th><th>Model</th><th class="num">Prompt</th><th class="num">Completion</th><th class="num">Cost</th></tr>
@@ -332,7 +332,7 @@ export default function UsagePage() {
           </table>
         </div>
         <Show when={store.eventsHasMore()}>
-          <div class="toolbar" style={{ 'margin-top': 'var(--space-2)' }}>
+          <div class="toolbar mt-2">
             <Button variant="secondary" onClick={() => store.loadMoreEvents()}>Load more events</Button>
           </div>
         </Show>

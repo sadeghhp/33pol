@@ -56,4 +56,8 @@ public static class GatewayApiServiceCollectionExtensions
 
     public static IApplicationBuilder UseGatewayRequestId(this IApplicationBuilder app) =>
         app.UseMiddleware<RequestIdMiddleware>();
+
+    /// <summary>Must come after authentication: it authorizes the caller before honouring the header.</summary>
+    public static IApplicationBuilder UseAdminTenantOverride(this IApplicationBuilder app) =>
+        app.UseMiddleware<AdminTenantOverrideMiddleware>();
 }

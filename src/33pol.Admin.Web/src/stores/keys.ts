@@ -6,6 +6,8 @@ import { createResource, RESOURCE_FRESH_MS } from '../realtime/resources';
 import { apiClient, handleApiError, pushToast } from './auth';
 
 export interface NewKeyDraft {
+  /** The tenant the key is created in. Empty means the caller's own. */
+  tenantId: string;
   role: string;
   label: string;
   assignee: string;
@@ -32,6 +34,7 @@ export const DEFAULT_KEY_EDIT: KeyEditDraft = {
 };
 
 export const DEFAULT_NEW_KEY: NewKeyDraft = {
+  tenantId: '',
   role: 'Inference',
   label: '',
   assignee: '',
@@ -46,6 +49,8 @@ const [selectedIds, setSelectedIds] = createSignal<Set<string>>(new Set());
 const [statusFilter, setStatusFilter] = createSignal<KeyStatusFilter>('active');
 const [textFilter, setTextFilter] = createSignal('');
 const [debouncedText, setDebouncedText] = createSignal('');
+const [tenantFilter, setTenantFilter] = createSignal('');
+const [tenants, setTenants] = createSignal<TenantOption[]>([]);
 const applyDebounced = debounceMs((q: string) => setDebouncedText(q), 400);
 const [byId, setById] = createStore<Record<string, Record<string, unknown>>>({});
 const [order, setOrder] = createSignal<string[]>([]);
@@ -58,13 +63,74 @@ export function normalizeKeysListResponse(data: unknown): Record<string, unknown
   return [];
 }
 
-const resource = createResource<{ items?: Record<string, unknown>[] }>({
+export interface TenantOption {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/** The request header with which an operator names the tenant a key request acts on. */
+export const TENANT_HEADER = 'X-33pol-Tenant';
+
+export function tenantHeaders(tenantId: unknown): Record<string, string> {
+  return typeof tenantId === 'string' && tenantId ? { [TENANT_HEADER]: tenantId } : {};
+}
+
+export function normalizeTenantsResponse(data: unknown): TenantOption[] {
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((t): t is Record<string, unknown> => !!t && typeof t === 'object' && !!(t as { id?: unknown }).id)
+    .map((t) => ({ id: String(t.id), slug: String(t.slug ?? ''), name: String(t.name ?? t.slug ?? '') }));
+}
+
+/** Each tenant's keys in one list, every row carrying the tenant it came from. */
+export function mergeTenantKeys(
+  tenantList: readonly TenantOption[],
+  lists: readonly Record<string, unknown>[][],
+): Record<string, unknown>[] {
+  return tenantList.flatMap((tenant, i) =>
+    (lists[i] ?? []).map((row) => ({ ...row, tenantId: tenant.id, tenantSlug: tenant.slug, tenantName: tenant.name })),
+  );
+}
+
+/**
+ * The tenants an operator can see. Only an operator key may list them, so any refusal means
+ * "this key manages its own tenant only" and the page keeps its single-tenant shape.
+ */
+async function fetchTenants(signal?: AbortSignal): Promise<TenantOption[]> {
+  try {
+    return normalizeTenantsResponse(await apiClient.apiJson<unknown>('/admin/api/tenants', { signal }));
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return [];
+  }
+}
+
+const resource = createResource<{ items?: Record<string, unknown>[]; tenants?: TenantOption[] }>({
   freshMs: RESOURCE_FRESH_MS.keys,
   fetch: async (signal) => {
-    const data = await apiClient.apiJson<unknown>('/admin/api/keys', { signal });
-    return { items: normalizeKeysListResponse(data) };
+    // The key list is scoped to one tenant. An operator sees every tenant's keys, so the list
+    // is asked for once per tenant and merged; anyone else gets their own tenant's as before.
+    const tenantList = await fetchTenants(signal);
+    if (tenantList.length <= 1) {
+      const data = await apiClient.apiJson<unknown>('/admin/api/keys', { signal });
+      return { items: normalizeKeysListResponse(data), tenants: [] };
+    }
+    const lists = await Promise.all(
+      tenantList.map(async (tenant) =>
+        normalizeKeysListResponse(
+          await apiClient.apiJson<unknown>('/admin/api/keys', { signal, headers: tenantHeaders(tenant.id) }),
+        ),
+      ),
+    );
+    return { items: mergeTenantKeys(tenantList, lists), tenants: tenantList };
   },
 });
+
+/** The tenant header for a request about one listed key; empty when the list is single-tenant. */
+function keyTenantHeaders(id: string): Record<string, string> {
+  return tenantHeaders(byId[id]?.tenantId);
+}
 
 export function useKeysStore() {
   return {
@@ -75,6 +141,9 @@ export function useKeysStore() {
       setTextFilter(v);
       applyDebounced(v);
     },
+    tenants,
+    tenantFilter,
+    setTenantFilter,
     filteredRows,
     totalMatches,
     capped,
@@ -159,7 +228,9 @@ function allRows(): Record<string, unknown>[] {
 }
 
 function filteredRows(): Record<string, unknown>[] {
-  return filterKeys(allRows(), statusFilter(), debouncedText(), sortSpec());
+  const tenant = tenantFilter();
+  const rows = tenant ? allRows().filter((row) => row.tenantId === tenant) : allRows();
+  return filterKeys(rows, statusFilter(), debouncedText(), sortSpec());
 }
 
 function totalMatches(): number {
@@ -172,7 +243,10 @@ function capped(): Record<string, unknown>[] {
 
 export async function revokeKey(id: string): Promise<void> {
   try {
-    await apiClient.apiFetch(`/admin/api/keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
+    await apiClient.apiFetch(`/admin/api/keys/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+      headers: keyTenantHeaders(id),
+    });
     await loadKeys({ force: true });
   } catch (e) {
     handleApiError(e, 'keys');
@@ -183,10 +257,19 @@ export async function revokeKey(id: string): Promise<void> {
 export async function bulkRevoke(ids: string[]): Promise<void> {
   if (!ids.length) return;
   try {
-    await apiClient.apiJson('/admin/api/keys/revoke', {
-      method: 'POST',
-      body: JSON.stringify({ keyIds: ids }),
-    });
+    // One request per tenant: the endpoint revokes within a single tenant.
+    const byTenant = new Map<string, string[]>();
+    for (const id of ids) {
+      const tenant = String(byId[id]?.tenantId ?? '');
+      byTenant.set(tenant, [...(byTenant.get(tenant) ?? []), id]);
+    }
+    for (const [tenant, keyIds] of byTenant) {
+      await apiClient.apiJson('/admin/api/keys/revoke', {
+        method: 'POST',
+        headers: tenantHeaders(tenant),
+        body: JSON.stringify({ keyIds }),
+      });
+    }
     pushToast(`${ids.length} key(s) revoked.`);
     clearSelected();
     await loadKeys({ force: true });
@@ -201,6 +284,7 @@ export async function updateKey(draft: KeyEditDraft): Promise<void> {
   try {
     await apiClient.apiJson(`/admin/api/keys/${encodeURIComponent(draft.id)}`, {
       method: 'PATCH',
+      headers: keyTenantHeaders(draft.id),
       body: JSON.stringify({
         label: draft.label || null,
         assignee: draft.assignee || null,
@@ -218,7 +302,7 @@ export async function updateKey(draft: KeyEditDraft): Promise<void> {
 
 export async function archiveKey(id: string): Promise<void> {
   try {
-    await apiClient.apiFetch(`/admin/api/keys/${id}/archive`, { method: 'POST' });
+    await apiClient.apiFetch(`/admin/api/keys/${id}/archive`, { method: 'POST', headers: keyTenantHeaders(id) });
     await loadKeys({ force: true });
   } catch (e) {
     handleApiError(e, 'keys');
@@ -228,7 +312,7 @@ export async function archiveKey(id: string): Promise<void> {
 
 export async function unarchiveKey(id: string): Promise<void> {
   try {
-    await apiClient.apiFetch(`/admin/api/keys/${id}/unarchive`, { method: 'POST' });
+    await apiClient.apiFetch(`/admin/api/keys/${id}/unarchive`, { method: 'POST', headers: keyTenantHeaders(id) });
     await loadKeys({ force: true });
   } catch (e) {
     handleApiError(e, 'keys');
@@ -240,6 +324,7 @@ export async function deleteKey(id: string, confirmKeyPrefix: string): Promise<v
   try {
     await apiClient.apiFetch(`/admin/api/keys/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      headers: keyTenantHeaders(id),
       body: JSON.stringify({ confirmKeyPrefix }),
     });
     pushToast('API key deleted permanently. Its history is kept.');
@@ -254,6 +339,7 @@ export async function createKey(draft: NewKeyDraft): Promise<string> {
   try {
     const body = await apiClient.apiJson<{ secret?: string }>('/admin/api/keys', {
       method: 'POST',
+      headers: tenantHeaders(draft.tenantId),
       body: JSON.stringify({
         role: draft.role,
         scopes: [],
@@ -276,6 +362,8 @@ export async function loadKeys(opts?: { force?: boolean; background?: boolean })
   try {
     const data = await resource.load(opts);
     if (!data) return;
+    setTenants(data.tenants ?? []);
+    if (!(data.tenants ?? []).some((t) => t.id === tenantFilter())) setTenantFilter('');
     syncKeysFromItems(data.items ?? []);
   } catch (e) {
     handleApiError(e, 'keys');

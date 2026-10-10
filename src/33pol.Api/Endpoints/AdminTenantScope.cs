@@ -29,7 +29,17 @@ internal static class AdminTenantScope
         + "API keys, model grants and usage reporting are unavailable: configure "
         + "ConnectionStrings:GatewayDb and sign in with an admin key issued from it.";
 
-    /// <summary>The tenant the current request acts on.</summary>
+    /// <summary>
+    /// The request header with which an operator names another tenant to act on. Checked by
+    /// <see cref="Middleware.AdminTenantOverrideMiddleware"/>, never read here.
+    /// </summary>
+    public const string OverrideHeader = "X-33pol-Tenant";
+
+    internal const string OverrideItemKey = "GatewayAdminTenantOverride";
+
+    /// <summary>
+    /// The tenant the current request acts on: the caller's own, unless an operator named another.
+    /// </summary>
     internal static bool TryResolve(HttpContext context, out Guid tenantId)
     {
         tenantId = default;
@@ -37,6 +47,12 @@ internal static class AdminTenantScope
             value is not TenantContext tenant)
         {
             return false;
+        }
+
+        if (context.Items.TryGetValue(OverrideItemKey, out var named) && named is Guid namedTenantId)
+        {
+            tenantId = namedTenantId;
+            return true;
         }
 
         return Guid.TryParse(tenant.TenantId, out tenantId);

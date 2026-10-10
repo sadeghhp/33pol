@@ -417,6 +417,15 @@ curl -sS -X POST "$GATEWAY/admin/api/tenants/$TENANT_ID/keys/move" -H "Authoriza
 
 Read `skipped` in the second response: a key listed there did not move, and its `code` says why.
 
+The key endpoints act on the caller's own tenant, so after a move `GET /admin/api/keys` no longer
+lists that key for the operator. Name the tenant to see or manage it; only an Operator key may:
+
+```bash
+curl -sS "$GATEWAY/admin/api/keys" -H "Authorization: Bearer $OPERATOR_KEY" -H "X-33pol-Tenant: $TENANT_ID"
+```
+
+The console's API keys page does this for every tenant and shows them in one list.
+
 To separate every team at once, `scripts/tenant-assign-keys.py` sorts the operator tenant's keys
 into teams by their label (the `TEAMS` table at the top of the script), sends a key no team
 claims to a shared `personal-keys` tenant, and leaves admin, revoked and archived keys alone. It

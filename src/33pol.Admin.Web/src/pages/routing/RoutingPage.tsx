@@ -136,9 +136,9 @@ export default function RoutingPage() {
                   <div class="table-wrap">
                     <table class="data-table t-models">
                       <colgroup>
-                        <col style={{ width: '14%' }} /><col style={{ width: '17%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} />
-                        <col style={{ width: '6%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} /><col style={{ width: '7%' }} />
-                        <col style={{ width: '8%' }} /><col style={{ width: '12%' }} />
+                        <col /><col /><col /><col />
+                        <col /><col /><col /><col />
+                        <col /><col />
                       </colgroup>
                       <thead>
                         <tr>
@@ -244,8 +244,8 @@ export default function RoutingPage() {
                   <div class="table-wrap">
                     <table class="data-table t-backends">
                       <colgroup>
-                        <col style={{ width: '25%' }} /><col style={{ width: '33%' }} /><col style={{ width: '16%' }} />
-                        <col style={{ width: '12%' }} /><col style={{ width: '14%' }} />
+                        <col /><col /><col />
+                        <col /><col />
                       </colgroup>
                       <thead>
                         <tr>

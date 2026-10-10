@@ -93,7 +93,7 @@ export default function SettingsPage() {
                   )}
                 </Show>
                 <p class="hint">Reloading applies <code>models.json</code> edits from disk. Live registry changes made via the API are preserved.</p>
-                <div class="toolbar" style={{ 'margin-bottom': 0 }}>
+                <div class="toolbar mb-0">
                   <Button onClick={() => setReloadConfirm(true)} disabled={store.phase() === 'loading'}>
                     <span class="icon"><IconRefresh /></span> Reload config from disk
                   </Button>
