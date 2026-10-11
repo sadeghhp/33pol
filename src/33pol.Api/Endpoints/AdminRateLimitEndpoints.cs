@@ -20,6 +20,8 @@ public static class AdminRateLimitEndpoints
 
         group.MapGet("/", GetAsync);
         group.MapPut("/", PutAsync);
+        group.MapPut("/rules", PutRuleAsync);
+        group.MapDelete("/rules", DeleteRuleAsync);
         group.MapGet("/usage", GetUsageAsync);
         group.MapGet("/usage/timeseries", GetUsageSeries);
         group.MapGet("/history", GetHistoryAsync);
@@ -511,6 +513,191 @@ public static class AdminRateLimitEndpoints
         }
 
         return Results.Json(new { message = result.Message, version = result.Version });
+    }
+
+    /// <summary>Adds one rule, or replaces the rule with the same scope and target.</summary>
+    /// <remarks>
+    /// <para>The whole-set PUT makes every change a rewrite of every rule, so a script that adds one
+    /// tenant rule has to read fifty others and send them back unharmed. This writes the one rule
+    /// and leaves the master switch, the tiers and every other rule as stored.</para>
+    ///
+    /// <para>A rule sent with no <c>schedule</c> keeps the windows stored for it, as on the whole-set
+    /// PUT. Without <c>If-Match</c> the write is still conditional, on the version read while
+    /// handling this request: two single-rule writes that race are a 409 for one of them, never a
+    /// lost rule.</para>
+    /// </remarks>
+    private static Task<IResult> PutRuleAsync(
+        HttpContext httpContext,
+        IRateLimitConfigAdminService service,
+        IAuditLogger audit,
+        [FromBody] AdminRateLimitRuleDto? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return Task.FromResult(Results.BadRequest(new { message = "Request body is required." }));
+        }
+
+        var rule = request.ToDefinition();
+        return WriteOneRuleAsync(
+            httpContext,
+            service,
+            audit,
+            "rate_limits.rule_update",
+            rule.Identity,
+            (rules, index, version) =>
+            {
+                if (index < 0)
+                {
+                    rules.Add(rule);
+                    return null;
+                }
+
+                var kept = rule.Schedule is null ? rule with { Schedule = rules[index].Schedule } : rule;
+                if (rule.Schedule is null && SameTier(rules[index], kept))
+                {
+                    return Results.Json(new
+                    {
+                        message = "The rule already has these values. Nothing was written.",
+                        version,
+                        change = (AdminRateLimitRuleChangeDto?)null,
+                    });
+                }
+
+                rules[index] = kept;
+                return null;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Removes the one rule with this scope and target; 404 when there is none.</summary>
+    /// <remarks>
+    /// The rule is named in the query string, not the path: a target may hold a slash
+    /// (<c>org/model</c>), a bar (<c>tenant|model</c>) or a colon.
+    /// </remarks>
+    private static Task<IResult> DeleteRuleAsync(
+        HttpContext httpContext,
+        IRateLimitConfigAdminService service,
+        IAuditLogger audit,
+        [FromQuery] string? scope,
+        [FromQuery] string? target,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(scope) || string.IsNullOrWhiteSpace(target))
+        {
+            return Task.FromResult(Results.BadRequest(new { message = "scope and target are required." }));
+        }
+
+        var identity = RateLimitScopeNames.Canonical(scope) + ":" + target.Trim();
+        return WriteOneRuleAsync(
+            httpContext,
+            service,
+            audit,
+            "rate_limits.rule_delete",
+            identity,
+            (rules, index, version) =>
+            {
+                if (index < 0)
+                {
+                    return Results.NotFound(new { message = $"There is no rule {identity}." });
+                }
+
+                rules.RemoveAt(index);
+                return null;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads the stored rules, lets <paramref name="apply"/> change the one named by
+    /// <paramref name="identity"/>, and saves the set with everything else as it was read.
+    /// </summary>
+    /// <param name="apply">
+    /// Given the stored rules, the index of the named one (-1 when absent) and the stored version. Returns a result to
+    /// answer with and write nothing, or null to save the list as it now stands.
+    /// </param>
+    private static async Task<IResult> WriteOneRuleAsync(
+        HttpContext httpContext,
+        IRateLimitConfigAdminService service,
+        IAuditLogger audit,
+        string action,
+        string identity,
+        Func<List<RateLimitRuleDefinition>, int, long, IResult?> apply,
+        CancellationToken cancellationToken)
+    {
+        if (!TryReadIfMatch(httpContext, out var ifMatch, out var preconditionError))
+        {
+            return Results.BadRequest(new { message = preconditionError });
+        }
+
+        var stored = service.GetCurrent();
+        var rules = stored.Rules.ToList();
+        var index = rules.FindIndex(r => string.Equals(r.Identity, identity, StringComparison.OrdinalIgnoreCase));
+
+        if (apply(rules, index, stored.Version) is { } answer)
+        {
+            return answer;
+        }
+
+        var changes = DescribeChanges(stored.Rules, rules) ?? [];
+        var expectedVersion = ifMatch ?? stored.Version;
+
+        var result = await service
+            .UpdateAsync(
+                stored.Enabled,
+                stored.AdaptiveEnabled,
+                stored.Default,
+                stored.Plans,
+                rules,
+                expectedVersion,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var tenantId = httpContext.User.FindFirst(GatewayAuthClaims.TenantId)?.Value;
+        var apiKeyId = httpContext.User.FindFirst(GatewayAuthClaims.ApiKeyId)?.Value;
+
+        if (!result.Success)
+        {
+            audit.LogAdminAction(
+                action + "_refused",
+                new AuditLogEntry(
+                    tenantId,
+                    apiKeyId,
+                    new { result.StatusCode, result.Message, BasedOnVersion = expectedVersion, RuleId = identity.ToLowerInvariant() }));
+
+            return Results.Json(new { message = result.Message }, statusCode: result.StatusCode);
+        }
+
+        // The same fields the whole-set write records, so the history view reads both alike.
+        audit.LogAdminAction(
+            action,
+            new AuditLogEntry(
+                tenantId,
+                apiKeyId,
+                new
+                {
+                    stored.Enabled,
+                    stored.AdaptiveEnabled,
+                    RuleCount = rules.Count,
+                    Changes = changes.Select(static c => c.Text).ToArray(),
+                    ChangedRules = changes.Select(static c => c.Item).ToArray(),
+                    ChangeCount = changes.Count,
+                    result.Version,
+                    BasedOnVersion = expectedVersion,
+                    PreviousVersion = stored.Version,
+                }));
+
+        if (result.Version is long version)
+        {
+            httpContext.Response.Headers.ETag = FormatETag(version);
+        }
+
+        return Results.Json(new
+        {
+            message = result.Message,
+            version = result.Version,
+            change = changes.Count > 0 ? changes[0].Item : null,
+        });
     }
 
     /// <summary>

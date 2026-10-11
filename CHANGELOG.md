@@ -14,6 +14,16 @@ All notable changes to this project are documented here. Version tags follow [Se
   inference requests are failing". The console's Attention item `error_rate_high` still counts
   every error.
 
+### Rate limits — write one rule
+
+- **`PUT /admin/api/rate-limits/rules` adds or replaces one rule, and `DELETE
+  /admin/api/rate-limits/rules?scope=…&target=…` removes one.** The whole-set `PUT` replaces
+  every rule, so adding one meant reading and sending back all the others. These leave the master
+  switch, the tiers and every other rule as stored, answer with the rule's tier before and after,
+  and are recorded in the audit log and under History. A rule sent with no `schedule` keeps its
+  windows. Without `If-Match` the write is conditional on the version read while handling the
+  request. See `docs/runbooks/rate-limit-admin.md#one-rule`. The console still saves the whole set.
+
 ### Probe — OCR models
 
 - **`scripts/gateway-probe.py` has an `ocr` kind.** An OCR model was probed as chat, with a

@@ -102,7 +102,7 @@ The refusal is a `429` with code `rate_limit_exceeded`, the same as a request-ra
 
 Clients should **set `max_tokens` on every request**. Without it each request reserves the 4096-token default until it finishes, and a team running many long requests at once is refused with budget it never uses.
 
-The PUT replaces the whole configuration. A script or client that reads the rules and writes them back must carry `tpm`, or the write removes the limit.
+`PUT /admin/api/rate-limits` replaces the whole configuration. A script or client that reads the rules and writes them back must carry `tpm`, or the write removes the limit. To set a `tpm` on one rule without that risk, write that rule alone ([Writing one rule](#one-rule)).
 
 ## Scheduled windows
 
@@ -142,6 +142,8 @@ Two read-only endpoints serve the console's calendar:
 |--------|------|------|
 | `GET` | `/admin/api/rate-limits` | Admin |
 | `PUT` | `/admin/api/rate-limits` | Admin |
+| `PUT` | `/admin/api/rate-limits/rules` | Admin |
+| `DELETE` | `/admin/api/rate-limits/rules?scope=…&target=…` | Admin |
 | `GET` | `/admin/api/rate-limits/usage?minutes=60&take=25` | Admin |
 
 Body shape (camelCase JSON):
@@ -198,6 +200,23 @@ Validation (HTTP 400, `{ "message": "…" }`):
 - At most 2 000 rules
 
 Tiers are validated even when `enabled` is false, so re-enabling can never restore numbers that were never checked.
+
+<a id="one-rule"></a>
+### Writing one rule
+
+`PUT /admin/api/rate-limits/rules` takes one rule, in the shape of an entry of `rules`, and adds it or replaces the rule with the same scope and target. `DELETE /admin/api/rate-limits/rules?scope=…&target=…` removes one; the rule is named in the query string because a target may hold a slash or a bar, so URL-encode it. The master switch, the tiers and every other rule stay as stored.
+
+```bash
+curl -X PUT "$GATEWAY/admin/api/rate-limits/rules" -H "Authorization: Bearer $POL33_ADMIN_KEY" \n  -H 'Content-Type: application/json' \n  -d '{"scope":"tenant","target":"acme","rpm":0,"burst":0,"maxConcurrentStreams":0,"tpm":2000000}'
+```
+
+- The answer carries the new `version` (also the `ETag`) and `change`: `kind` (`added`, `changed` or `removed`), `ruleId`, and the tier `before` and `after`.
+- A rule sent with no `schedule` keeps its stored windows; `"schedule": []` removes them.
+- Sending the values a rule already has writes nothing and answers with the current version.
+- The rule set that results is validated as a whole, so a refusal reads the same as on the whole-set `PUT`.
+- `DELETE` of a rule that does not exist is `404`.
+- `If-Match` works as on the whole-set `PUT`. Without it the write is conditional on the version read while handling the request, so two single-rule writes that race end in one `409`, never a lost rule.
+- Both are recorded in the audit log, as `rate_limits.rule_update` and `rate_limits.rule_delete` (`…_refused` for a refusal), and appear under History like any other save.
 
 ## Persistence and apply
 
@@ -336,7 +355,7 @@ Worth alerting on:
 `GET /admin/api/rate-limits` returns the configuration version as a weak `ETag`, and repeats it as
 `version` in the body. Send it back as `If-Match` on the `PUT` and a write based on a version that is
 no longer current is refused with `409` instead of going through. That matters because the rule set is
-replaced **wholesale** — a partial update would give no way to delete a rule — so a save based on a
+replaced **wholesale** by that route, so a save based on a
 stale read does not merge with whatever landed in between, it erases it. Two operators with the page
 open would each save their own complete set and the second would silently win, including for
 `auth_failure` and `anonymous`. A client that sends no `If-Match` (or `*`) still gets an unconditional
@@ -400,8 +419,9 @@ What to change:
 - A client retrying into a limit it will not clear is ignoring `Retry-After`. Load-aware
   enforcement (above) lengthens `Retry-After` for a caller that keeps coming back.
 
-`PUT /admin/api/rate-limits` replaces the whole configuration. Fetch it, change the one rule, and
-send it back with the version it was read at.
+To change one rule, use `PUT /admin/api/rate-limits/rules` ([Writing one rule](#one-rule)); it leaves
+the rest of the configuration alone. `PUT /admin/api/rate-limits` replaces the whole configuration:
+fetch it, change it, and send it back with the version it was read at.
 
 <a id="own-tenant"></a>
 ## Giving a team its own tenant
