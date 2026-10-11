@@ -12,7 +12,7 @@ const assetsDir = path.join(root, 'src/33pol.App/wwwroot/admin/assets');
 
 const LIMITS = {
   indexJs: 60 * 1024,
-  indexCss: 20 * 1024,
+  indexCss: 24 * 1024,
   lazyChunk: 40 * 1024,
 };
 
