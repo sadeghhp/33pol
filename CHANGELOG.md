@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Edge — a route for the 40sotun console
+
+- **`/admin/40sotun/` on the gateway's port goes to the 40sotun hub** (`deploy/haproxy/haproxy.cfg`).
+  40sotun is the GPU and model console: a separate repository and compose project that joins
+  this stack's network as `sotun40-hub`. The public name reaches only this port, so the edge is
+  where the two meet. The gateway does not know it exists; with no hub on the host the path
+  answers 503 and nothing else changes. The hub signs people in itself, with an admin key it
+  checks against `/admin/api/config/status` and `/admin/api/keys`.
+- **Rolling this out restarts the edge once.** `haproxy.cfg` is a single-file mount, so the
+  running edge keeps the old file until its container is recreated
+  (`docker compose up -d --force-recreate edge` in `deploy/docker`), and the port is closed for
+  the second or two that takes. Pick a quiet moment, as for the edge's first deploy.
+
 ### Alerts — `GatewayHighErrorRate` counts failures, not callers' mistakes
 
 - **`GatewayHighErrorRate` no longer counts errors that are the caller's own.** It counted every
