@@ -32,5 +32,16 @@ public sealed class ModelRouteEntity
     /// <summary>Serialized <c>UpstreamAuthConfig</c> (JSON), or null when the model has no upstream auth.</summary>
     public string? UpstreamAuthJson { get; set; }
 
+    /// <summary>
+    /// Serialized list of the model's backends (JSON), or null for a row written before a model
+    /// could have more than one — <see cref="Url"/>, <see cref="MaxContextLength"/> and
+    /// <see cref="UpstreamAuthJson"/> are then its only backend. Those three keep being written
+    /// from the first backend, so a build that predates this column still routes the model.
+    /// </summary>
+    public string? BackendsJson { get; set; }
+
+    /// <summary>Serialized labels (JSON object of strings), or null when the model has none.</summary>
+    public string? LabelsJson { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 }

@@ -36,10 +36,14 @@ internal static class ModelRegistryPersistence
                 throw new JsonException("Model entry is missing required 'id'.");
             }
 
-            if (string.IsNullOrWhiteSpace(model.Url))
+            // A model written with a list may have none (it is registered and forwards nothing);
+            // one written in the one-url shape must have its url.
+            if (model.Backends is null && string.IsNullOrWhiteSpace(model.Url))
             {
                 throw new JsonException($"Model '{model.Id}' is missing required 'url'.");
             }
+
+            ThrowIfBackendsUnloadable(model);
 
             if (models.Any(m => string.Equals(m.Id, model.Id, StringComparison.OrdinalIgnoreCase)))
             {
@@ -81,18 +85,50 @@ internal static class ModelRegistryPersistence
         var problems = new List<string>();
         var claimed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var model in source)
+        foreach (var sourceModel in source)
         {
+            var model = sourceModel;
             if (string.IsNullOrWhiteSpace(model.Id))
             {
                 problems.Add("Dropped a route with no id.");
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(model.Url))
+            if (model.Backends is null && string.IsNullOrWhiteSpace(model.Url))
             {
                 problems.Add($"Dropped route '{model.Id}': no url.");
                 continue;
+            }
+
+            if (model.Backends is not null)
+            {
+                // Same degrade-and-report rule as for routes: keep the backends that can be
+                // loaded, name the ones that cannot.
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var kept = new List<ModelBackendConfig>(model.Backends.Count);
+                foreach (var backend in model.Backends)
+                {
+                    var name = string.IsNullOrWhiteSpace(backend?.Name) ? ModelBackends.DefaultName : backend!.Name.Trim();
+                    if (backend is null || string.IsNullOrWhiteSpace(backend.Url))
+                    {
+                        problems.Add($"Dropped backend '{name}' of route '{model.Id}': no url.");
+                        continue;
+                    }
+
+                    if (!seen.Add(name))
+                    {
+                        problems.Add($"Dropped backend '{name}' of route '{model.Id}': that name is used twice.");
+                        continue;
+                    }
+
+                    kept.Add(backend);
+                }
+
+                if (kept.Count != model.Backends.Count)
+                {
+                    model = CloneModel(model);
+                    model.Backends = kept.Select(ModelBackends.Clone).ToList();
+                }
             }
 
             if (claimed.TryGetValue(model.Id, out var idOwner))
@@ -129,19 +165,41 @@ internal static class ModelRegistryPersistence
         return (models, problems);
     }
 
+    private static void ThrowIfBackendsUnloadable(ModelConfig model)
+    {
+        if (model.Backends is null)
+        {
+            return;
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var backend in model.Backends)
+        {
+            var name = string.IsNullOrWhiteSpace(backend?.Name) ? ModelBackends.DefaultName : backend!.Name.Trim();
+            if (backend is null || string.IsNullOrWhiteSpace(backend.Url))
+            {
+                throw new JsonException($"Backend '{name}' of model '{model.Id}' is missing required 'url'.");
+            }
+
+            if (!names.Add(name))
+            {
+                throw new JsonException($"Duplicate backend name '{name}' in model '{model.Id}'.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A deep copy in the list shape: a model written with one url comes out with its one backend,
+    /// and the top-level address, credential and context length restated from the list
+    /// (<see cref="ModelBackends.Normalize"/>). Everything the registry holds or hands out has been
+    /// through here, so no reader has to ask which shape it was given.
+    /// </summary>
     internal static ModelConfig CloneModel(ModelConfig model) =>
-        new()
+        ModelBackends.Normalize(new ModelConfig
         {
             Id = model.Id,
             Url = model.Url,
-            UpstreamAuth = model.UpstreamAuth is null
-                ? null
-                : new UpstreamAuthConfig
-                {
-                    Type = model.UpstreamAuth.Type,
-                    EnvVar = model.UpstreamAuth.EnvVar,
-                    SecretRef = model.UpstreamAuth.SecretRef,
-                },
+            UpstreamAuth = ModelBackends.CloneAuth(model.UpstreamAuth),
             MaxContextLength = model.MaxContextLength,
             Aliases = [.. model.Aliases],
             PublicAccess = model.PublicAccess,
@@ -151,5 +209,9 @@ internal static class ModelRegistryPersistence
             // build that wrote something this one does not recognise) loads as serving rather than
             // as a route with an unresolvable state.
             State = ModelRouteStates.Normalize(model.State),
-        };
+            Backends = model.Backends?.Where(b => b is not null).Select(ModelBackends.Clone).ToList(),
+            Labels = model.Labels is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(model.Labels, StringComparer.Ordinal),
+        });
 }

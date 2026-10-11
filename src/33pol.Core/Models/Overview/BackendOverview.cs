@@ -8,7 +8,19 @@ public sealed record BackendOverview
 {
     public required string ModelId { get; init; }
 
+    /// <summary>Which of the model's backends this row is; <c>default</c> for a model with one url.</summary>
+    public string Backend { get; init; } = ModelBackends.DefaultName;
+
     public required string Url { get; init; }
+
+    /// <summary><c>serving</c> or <c>stopped</c>: stopped when either the backend or its model is.</summary>
+    public string State { get; init; } = ModelRouteStates.Serving;
+
+    /// <summary>The longest prompt this backend holds, in tokens; 0 when unknown.</summary>
+    public int MaxContextLength { get; init; }
+
+    /// <summary>Requests being forwarded to this backend right now (<see cref="InFlight"/> is the whole model's).</summary>
+    public int BackendInFlight { get; init; }
 
     public string? Alias { get; init; }
 

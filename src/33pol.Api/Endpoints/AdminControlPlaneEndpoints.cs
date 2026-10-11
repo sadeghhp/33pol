@@ -33,6 +33,12 @@ public static class AdminControlPlaneEndpoints
         group.MapPost("/models/{id}/stop", StopModel);
         group.MapPost("/models/{id}/start", StartModel);
         group.MapPost("/models/{id}/test", TestModel);
+        group.MapPost("/models/{id}/backends", AddBackend);
+        group.MapPatch("/models/{id}/backends/{name}", UpdateBackend);
+        group.MapDelete("/models/{id}/backends/{name}", RemoveBackend);
+        group.MapPost("/models/{id}/backends/{name}/stop", StopBackend);
+        group.MapPost("/models/{id}/backends/{name}/start", StartBackend);
+        group.MapPost("/models/{id}/backends/{name}/test", TestBackend);
         group.MapGet("/logs", ListLogs);
         group.MapDelete("/logs", ClearLogs);
 
@@ -285,6 +291,7 @@ public static class AdminControlPlaneEndpoints
         routeId,
         modelId = model.Id,
         url = model.Url,
+        backends = model.Backends?.Select(b => new { name = b.Name, url = b.Url }),
         modelType = model.ModelType,
         state = model.State,
         aliases = model.Aliases,
@@ -345,4 +352,148 @@ public static class AdminControlPlaneEndpoints
         var result = await testService.TestAsync(AdminModelRouteId.Decode(id), request, cancellationToken).ConfigureAwait(false);
         return Results.Json(result, statusCode: result.SuggestedStatusCode);
     }
+
+    // One backend of a model, written on its own. Each is a separate mutation for the reason stop
+    // and start are: a whole-model PATCH carries the whole list, so two callers each adding a
+    // backend (two rollouts, or a rollout and an operator in the console) would overwrite one another.
+    private static async Task<IResult> AddBackend(
+        HttpContext httpContext,
+        AdminModelProvisioningService provisioning,
+        IAuditLogger audit,
+        string id,
+        [FromBody] AdminBackendWriteRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request?.Backend is null)
+        {
+            return Results.BadRequest(new { message = "Request body must include backend." });
+        }
+
+        var actor = AdminActor.FromHttpContext(httpContext);
+        var modelId = AdminModelRouteId.Decode(id);
+        var result = await provisioning.AddBackendAsync(modelId, request, actor, cancellationToken).ConfigureAwait(false);
+        if (result.Success)
+        {
+            audit.LogAdminAction(
+                "model.backend.create",
+                actor.ToAuditEntry(DescribeBackendWrite(modelId, request.Backend.Name, request.Backend)));
+        }
+
+        return Results.Json(result, statusCode: result.SuggestedStatusCode);
+    }
+
+    private static async Task<IResult> UpdateBackend(
+        HttpContext httpContext,
+        AdminModelProvisioningService provisioning,
+        IAuditLogger audit,
+        string id,
+        string name,
+        [FromBody] AdminBackendWriteRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request?.Backend is null)
+        {
+            return Results.BadRequest(new { message = "Request body must include backend." });
+        }
+
+        var actor = AdminActor.FromHttpContext(httpContext);
+        var modelId = AdminModelRouteId.Decode(id);
+        var result = await provisioning.UpdateBackendAsync(modelId, name, request, actor, cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Success)
+        {
+            audit.LogAdminAction(
+                "model.backend.update",
+                actor.ToAuditEntry(DescribeBackendWrite(modelId, name, request.Backend)));
+        }
+
+        return Results.Json(result, statusCode: result.SuggestedStatusCode);
+    }
+
+    private static async Task<IResult> RemoveBackend(
+        HttpContext httpContext,
+        IControlPlaneCommands commands,
+        IAuditLogger audit,
+        string id,
+        string name,
+        CancellationToken cancellationToken)
+    {
+        var modelId = AdminModelRouteId.Decode(id);
+        var result = await commands.RemoveBackendAsync(modelId, name, cancellationToken).ConfigureAwait(false);
+        if (result.Success)
+        {
+            audit.LogAdminAction(
+                "model.backend.delete",
+                AdminActor.FromHttpContext(httpContext).ToAuditEntry(new { modelId, backend = name }));
+        }
+
+        return Results.Json(result, statusCode: result.SuggestedStatusCode);
+    }
+
+    /// <summary>
+    /// Takes one backend out of the choice for new requests. The requests it is already answering
+    /// finish; <c>GET /admin/api/backends</c> reports its <c>inFlight</c>, which reaches 0 when the
+    /// backend can be taken down.
+    /// </summary>
+    private static Task<IResult> StopBackend(
+        HttpContext httpContext,
+        IControlPlaneCommands commands,
+        IAuditLogger audit,
+        string id,
+        string name,
+        CancellationToken cancellationToken) =>
+        SetBackendStateAsync(httpContext, commands, audit, id, name, ModelRouteStates.Stopped, cancellationToken);
+
+    private static Task<IResult> StartBackend(
+        HttpContext httpContext,
+        IControlPlaneCommands commands,
+        IAuditLogger audit,
+        string id,
+        string name,
+        CancellationToken cancellationToken) =>
+        SetBackendStateAsync(httpContext, commands, audit, id, name, ModelRouteStates.Serving, cancellationToken);
+
+    private static async Task<IResult> SetBackendStateAsync(
+        HttpContext httpContext,
+        IControlPlaneCommands commands,
+        IAuditLogger audit,
+        string id,
+        string name,
+        string state,
+        CancellationToken cancellationToken)
+    {
+        var modelId = AdminModelRouteId.Decode(id);
+        var result = await commands.SetBackendStateAsync(modelId, name, state, cancellationToken).ConfigureAwait(false);
+        if (result.Success)
+        {
+            audit.LogAdminAction(
+                state == ModelRouteStates.Stopped ? "model.backend.stop" : "model.backend.start",
+                AdminActor.FromHttpContext(httpContext).ToAuditEntry(new { modelId, backend = name, state }));
+        }
+
+        return Results.Json(result, statusCode: result.SuggestedStatusCode);
+    }
+
+    private static async Task<IResult> TestBackend(
+        AdminModelTestService testService,
+        string id,
+        string name,
+        [FromBody] AdminModelTestRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await testService
+            .TestAsync(AdminModelRouteId.Decode(id), name, request, cancellationToken)
+            .ConfigureAwait(false);
+        return Results.Json(result, statusCode: result.SuggestedStatusCode);
+    }
+
+    /// <summary>As <see cref="DescribeModelWrite"/>: where the backend is, never its <c>apiKey</c>.</summary>
+    private static object DescribeBackendWrite(string modelId, string name, ModelBackendConfig backend) => new
+    {
+        modelId,
+        backend = name,
+        url = backend.Url,
+        maxContextLength = backend.MaxContextLength,
+        labels = backend.Labels,
+    };
 }

@@ -129,9 +129,9 @@ The peak resets with the process, so read it only after the gateway has been up 
 | `gateway_rate_limit_rejections_total` | Counter | `reason` |
 | `gateway_rate_limit_decisions_total` | Counter | `tenant`, `key`, `model`, `scope`, `control` (`rate`/`tokens`/`concurrency`), `outcome` (`admitted`/`refused`) |
 | `gateway_quota_rejections_total` | Counter | — |
-| `gateway_backend_health` | ObservableGauge | `model` |
+| `gateway_backend_health` | ObservableGauge | `model`, `backend` (one series per backend; `default` for a model with one url) |
 | `gateway_models_configured` | ObservableGauge | — (serving routes; 0 when nothing is configured) |
-| `gateway_circuit_breaker_state` | ObservableGauge | `model` (0=closed, 1=half_open, 2=open) |
+| `gateway_circuit_breaker_state` | ObservableGauge | `model`, `backend` (0=closed, 1=half_open, 2=open) |
 | `gateway_circuit_breaker_transitions_total` | Counter | `model`, `to_state` |
 | `gateway_bulkhead_rejections_total` | Counter | `model` |
 | `gateway_bulkhead_inflight` | UpDownCounter | `model` |

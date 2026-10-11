@@ -50,9 +50,60 @@ public sealed class ModelConfig
     [JsonPropertyName("state")]
     public string State { get; set; } = ModelRouteStates.Serving;
 
+    /// <summary>
+    /// The upstreams that serve this model (see <see cref="ModelBackends"/>). Null is the shape
+    /// from before a model could have more than one: <see cref="Url"/>, <see cref="UpstreamAuth"/>
+    /// and <see cref="MaxContextLength"/> then describe its only backend. Once the list is set those
+    /// three mirror it — the first backend's address and credential, the largest context among the
+    /// backends in service — so a reader that knows only the old shape still sees a usable model.
+    /// An empty list is a model that is registered and has nothing to forward to.
+    /// </summary>
+    [JsonPropertyName("backends")]
+    public List<ModelBackendConfig>? Backends { get; set; }
+
+    /// <summary>
+    /// Free-form marks for whoever registered the route (an orchestrator recognising the routes it
+    /// made). The gateway stores and returns them and reads nothing into them.
+    /// </summary>
+    [JsonPropertyName("labels")]
+    public Dictionary<string, string> Labels { get; set; } = new(StringComparer.Ordinal);
+
     public bool HasCapability(string capability) =>
         Capabilities.Count == 0 ||
         Capabilities.Contains(capability, StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// One upstream of a model: where it is, how to authenticate to it, how much context it holds and
+/// whether it is in service. A model's backends are interchangeable for a request they can hold.
+/// </summary>
+public sealed class ModelBackendConfig
+{
+    /// <summary>Unique within the model; <see cref="ModelBackends.DefaultName"/> for the only backend of an old-shape model.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = ModelBackends.DefaultName;
+
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    [JsonPropertyName("upstreamAuth")]
+    public UpstreamAuthConfig? UpstreamAuth { get; set; }
+
+    /// <summary>The longest prompt this backend holds, in tokens; 0 means no limit is known.</summary>
+    [JsonPropertyName("maxContextLength")]
+    public int MaxContextLength { get; set; }
+
+    /// <summary>
+    /// <see cref="ModelRouteStates"/>, for this backend alone. A stopped backend receives no new
+    /// requests and is not probed; the ones it is already answering finish.
+    /// </summary>
+    [JsonPropertyName("state")]
+    public string State { get; set; } = ModelRouteStates.Serving;
+
+    [JsonPropertyName("labels")]
+    public Dictionary<string, string> Labels { get; set; } = new(StringComparer.Ordinal);
+
+    public bool IsServing() => !ModelRouteStates.IsStopped(State);
 }
 
 public sealed class UpstreamAuthConfig

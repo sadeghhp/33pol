@@ -514,6 +514,41 @@ public sealed class HealthCheckServiceTests
         healthStore.GetHealth("self")!.IsHealthy.Should().BeTrue();
     }
 
+    /// <summary>
+    /// Each backend of a model is probed and judged on its own: one going down leaves the model
+    /// served by the other, and a stopped one is not probed at all.
+    /// </summary>
+    [Fact]
+    public async Task CheckAllBackendsAsync_SeveralBackends_AreJudgedSeparately_AndStoppedOnesSkipped()
+    {
+        var handler = new SequenceHttpMessageHandler(request =>
+            new HttpResponseMessage(request.RequestUri!.Host == "down" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK));
+        var healthStore = new BackendHealthStore(Options.Create(new GatewayOptions { HealthCheckUnhealthyThreshold = 1 }));
+        var registry = Substitute.For<IModelRegistry>();
+        registry.GetAllModels().Returns(
+        [
+            new ModelConfig
+            {
+                Id = "m1",
+                Backends =
+                [
+                    new ModelBackendConfig { Name = "up", Url = "http://up:8000" },
+                    new ModelBackendConfig { Name = "down", Url = "http://down:8000" },
+                    new ModelBackendConfig { Name = "stopped", Url = "http://stopped:8000", State = ModelRouteStates.Stopped },
+                ],
+            },
+        ]);
+        var service = CreateService(handler, healthStore, registry, unhealthyThreshold: 1);
+
+        await service.CheckAllBackendsAsync();
+
+        healthStore.IsBackendHealthy("m1", "up").Should().BeTrue();
+        healthStore.IsBackendHealthy("m1", "down").Should().BeFalse();
+        healthStore.IsBackendHealthy("m1").Should().BeTrue("one healthy backend is enough to serve the model");
+        healthStore.GetHealth("m1", "stopped").Should().BeNull();
+        healthStore.GetAllHealth().Should().HaveCount(2);
+    }
+
     private static HealthCheckService CreateService(
         HttpMessageHandler handler,
         IBackendHealthStore? healthStore = null,

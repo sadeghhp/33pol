@@ -15,4 +15,12 @@ public static class ModelConfigExtensions
     /// <summary>The inverse of <see cref="IsStopped"/>; a null model serves nothing.</summary>
     public static bool IsServing(this ModelConfig? model) =>
         model is not null && !model.IsStopped();
+
+    /// <summary>
+    /// True when the gateway will forward for this model: it is serving and at least one of its
+    /// backends is. A model whose backends are all stopped, or that has none, is registered and
+    /// answers nothing, so it is listed and probed like a stopped one.
+    /// </summary>
+    public static bool IsInService(this ModelConfig? model) =>
+        model.IsServing() && model.HasServingBackend();
 }

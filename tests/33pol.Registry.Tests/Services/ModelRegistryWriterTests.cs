@@ -553,6 +553,193 @@ public sealed class ModelRegistryWriterTests
         model!.IsServing().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AddBackendAsync_AddsBesideTheExistingBackend_AndLeavesTheModelAlone()
+    {
+        var (writer, registry, repo) = CreateWriter(
+            new ModelConfig { Id = "m1", Url = "http://a", MaxContextLength = 262_144, Aliases = ["alias"] });
+
+        var result = await writer.AddBackendAsync(
+            "m1",
+            new ModelBackendConfig { Name = "long", Url = "http://b", MaxContextLength = 1_000_000 });
+
+        result.Success.Should().BeTrue(result.Message);
+        registry.TryGetModel("alias", out var model).Should().BeTrue();
+        model!.Backends!.Select(b => (b.Name, b.Url)).Should().Equal(
+            (ModelBackends.DefaultName, "http://a"),
+            ("long", "http://b"));
+        model.Url.Should().Be("http://a");
+        model.MaxContextLength.Should().Be(1_000_000);
+        repo.Saved.Single().Backends.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AddBackendAsync_NameAlreadyTaken_Returns409_AndWritesNothing()
+    {
+        var (writer, _, repo) = CreateWriter(new ModelConfig { Id = "m1", Url = "http://a", Aliases = [] });
+        var writes = repo.WriteCount;
+
+        var result = await writer.AddBackendAsync(
+            "m1", new ModelBackendConfig { Name = "DEFAULT", Url = "http://b" });
+
+        result.Success.Should().BeFalse();
+        result.SuggestedStatusCode.Should().Be(409);
+        repo.WriteCount.Should().Be(writes);
+    }
+
+    [Fact]
+    public async Task AddBackendAsync_InvalidBackend_Returns400()
+    {
+        var (writer, _, _) = CreateWriter(new ModelConfig { Id = "m1", Url = "http://a", Aliases = [] });
+
+        var result = await writer.AddBackendAsync("m1", new ModelBackendConfig { Name = "b", Url = "not a url" });
+
+        result.Success.Should().BeFalse();
+        result.SuggestedStatusCode.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task AddBackendAsync_UnknownModel_Returns404()
+    {
+        var (writer, _, _) = CreateWriterWithSeed();
+
+        var result = await writer.AddBackendAsync("missing", new ModelBackendConfig { Name = "b", Url = "http://b" });
+
+        result.SuggestedStatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task SetBackendStateAsync_StopsOneBackend_AndIsIdempotent()
+    {
+        var (writer, registry, repo) = CreateWriter(TwoBackendModel());
+
+        var stopped = await writer.SetBackendStateAsync("m1", "b", ModelRouteStates.Stopped);
+
+        stopped.Success.Should().BeTrue(stopped.Message);
+        registry.TryGetModel("m1", out var model).Should().BeTrue();
+        model!.IsServing().Should().BeTrue("stopping a backend does not stop its model");
+        model.FindBackend("a")!.IsServing().Should().BeTrue();
+        model.FindBackend("b")!.IsServing().Should().BeFalse();
+
+        var writes = repo.WriteCount;
+        var again = await writer.SetBackendStateAsync("m1", "b", ModelRouteStates.Stopped);
+        again.Success.Should().BeTrue();
+        repo.WriteCount.Should().Be(writes, "a no-op must not bump the route version for every replica");
+    }
+
+    [Fact]
+    public async Task SetBackendStateAsync_UnknownBackend_Returns404()
+    {
+        var (writer, _, _) = CreateWriter(TwoBackendModel());
+
+        var result = await writer.SetBackendStateAsync("m1", "nope", ModelRouteStates.Stopped);
+
+        result.SuggestedStatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task UpdateBackendAsync_ReplacesTheAddress_ButNotTheNameOrTheState()
+    {
+        var (writer, registry, _) = CreateWriter(TwoBackendModel());
+        await writer.SetBackendStateAsync("m1", "b", ModelRouteStates.Stopped);
+
+        var result = await writer.UpdateBackendAsync(
+            "m1",
+            "b",
+            new ModelBackendConfig { Name = "renamed", Url = "http://b2", MaxContextLength = 42, State = ModelRouteStates.Serving });
+
+        result.Success.Should().BeTrue(result.Message);
+        registry.TryGetModel("m1", out var model).Should().BeTrue();
+        var backend = model!.FindBackend("b");
+        backend.Should().NotBeNull();
+        backend!.Url.Should().Be("http://b2");
+        backend.MaxContextLength.Should().Be(42);
+        backend.IsServing().Should().BeFalse("state moves only through stop and start");
+        model.FindBackend("renamed").Should().BeNull();
+    }
+
+    /// <summary>
+    /// Removing the last backend leaves the model registered: its grants and its price are decisions
+    /// people made, and a container going away must not delete them.
+    /// </summary>
+    [Fact]
+    public async Task RemoveBackendAsync_LastBackend_LeavesTheModelRegisteredWithNone()
+    {
+        var (writer, registry, repo) = CreateWriter(new ModelConfig { Id = "m1", Url = "http://a", Aliases = [] });
+
+        var result = await writer.RemoveBackendAsync("m1", ModelBackends.DefaultName);
+
+        result.Success.Should().BeTrue(result.Message);
+        registry.TryGetModel("m1", out var model).Should().BeTrue();
+        model!.Backends.Should().BeEmpty();
+        model.IsInService().Should().BeFalse();
+        repo.Saved.Single().Backends.Should().BeEmpty();
+
+        // And one can be added back.
+        (await writer.AddBackendAsync("m1", new ModelBackendConfig { Name = "new", Url = "http://new" }))
+            .Success.Should().BeTrue();
+        registry.TryGetModel("m1", out model);
+        model!.Url.Should().Be("http://new");
+    }
+
+    /// <summary>
+    /// The console's edit sends the model in the one-url shape. For a model with several backends
+    /// that must change the model's own fields and leave the list alone.
+    /// </summary>
+    [Fact]
+    public async Task UpdateModelAsync_OneUrlBody_ForAModelWithSeveralBackends_KeepsThem()
+    {
+        var (writer, registry, _) = CreateWriter(TwoBackendModel());
+
+        var result = await writer.UpdateModelAsync(
+            "m1",
+            new ModelConfig { Id = "m1", Url = "http://a", MaxContextLength = 8192, Aliases = ["new-alias"] });
+
+        result.Success.Should().BeTrue(result.Message);
+        registry.TryGetModel("new-alias", out var model).Should().BeTrue();
+        model!.Backends!.Select(b => b.Url).Should().Equal("http://a", "http://b");
+    }
+
+    [Fact]
+    public async Task UpdateModelAsync_OneUrlBodyWithAnotherUrl_ForAModelWithSeveralBackends_IsRefused()
+    {
+        var (writer, _, _) = CreateWriter(TwoBackendModel());
+
+        var result = await writer.UpdateModelAsync(
+            "m1", new ModelConfig { Id = "m1", Url = "http://elsewhere", Aliases = [] });
+
+        result.Success.Should().BeFalse();
+        result.SuggestedStatusCode.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task UpdateModelAsync_Rename_RestatesEveryBackendsSecretRef()
+    {
+        var seed = TwoBackendModel();
+        seed.Backends![1].UpstreamAuth = new UpstreamAuthConfig { SecretRef = UpstreamSecretRefs.ForBackend("m1", "b") };
+        var (writer, registry, _) = CreateWriter(seed);
+        registry.TryGetModel("m1", out var current);
+        current!.Id = "m2";
+
+        var result = await writer.UpdateModelAsync("m1", current);
+
+        result.Success.Should().BeTrue(result.Message);
+        registry.TryGetModel("m2", out var renamed).Should().BeTrue();
+        renamed!.FindBackend("b")!.UpstreamAuth!.SecretRef.Should().Be(UpstreamSecretRefs.ForBackend("m2", "b"));
+    }
+
+    private static ModelConfig TwoBackendModel() =>
+        new()
+        {
+            Id = "m1",
+            Aliases = [],
+            Backends =
+            [
+                new ModelBackendConfig { Name = "a", Url = "http://a", MaxContextLength = 262_144 },
+                new ModelBackendConfig { Name = "b", Url = "http://b", MaxContextLength = 1_000_000 },
+            ],
+        };
+
     private static (ModelRegistryWriter Writer, ModelRegistryService Registry, FakeModelRouteRepository Repo) CreateWriterWithSeed() =>
         CreateWriter(new ModelConfig { Id = "seed", Url = "http://seed", Aliases = [] });
 

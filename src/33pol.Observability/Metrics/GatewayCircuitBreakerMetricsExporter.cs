@@ -30,7 +30,8 @@ public sealed class GatewayCircuitBreakerMetricsExporter(ICircuitBreakerStateSou
         {
             yield return new Measurement<int>(
                 state.State,
-                new KeyValuePair<string, object?>("model", state.ModelId));
+                new KeyValuePair<string, object?>("model", state.ModelId),
+                new KeyValuePair<string, object?>("backend", state.BackendName));
         }
     }
 }

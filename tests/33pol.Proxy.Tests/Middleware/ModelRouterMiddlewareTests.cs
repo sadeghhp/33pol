@@ -158,6 +158,7 @@ public sealed class ModelRouterMiddlewareTests
 
             var health = Substitute.For<IBackendHealthStore>();
             health.IsBackendHealthy("m1").Returns(true);
+            health.IsBackendHealthy("m1", Arg.Any<string>()).Returns(true);
 
             var forwarder = Substitute.For<IInferenceHttpForwarder>();
             forwarder.SendAsync(
@@ -209,6 +210,7 @@ public sealed class ModelRouterMiddlewareTests
 
             var health = Substitute.For<IBackendHealthStore>();
             health.IsBackendHealthy("reranker").Returns(true);
+            health.IsBackendHealthy("reranker", Arg.Any<string>()).Returns(true);
 
             var forwarder = Substitute.For<IInferenceHttpForwarder>();
             forwarder.SendAsync(
@@ -325,6 +327,7 @@ public sealed class ModelRouterMiddlewareTests
 
         var health = Substitute.For<IBackendHealthStore>();
         health.IsBackendHealthy("m1").Returns(true);
+        health.IsBackendHealthy("m1", Arg.Any<string>()).Returns(true);
 
         var forwarder = Substitute.For<IInferenceHttpForwarder>();
         forwarder.SendAsync(
@@ -629,6 +632,7 @@ public sealed class ModelRouterMiddlewareTests
 
             var health = Substitute.For<IBackendHealthStore>();
             health.IsBackendHealthy("m1").Returns(true);
+            health.IsBackendHealthy("m1", Arg.Any<string>()).Returns(true);
 
             var forwarder = Substitute.For<IInferenceHttpForwarder>();
             forwarder.SendAsync(
@@ -685,6 +689,7 @@ public sealed class ModelRouterMiddlewareTests
 
             var health = Substitute.For<IBackendHealthStore>();
             health.IsBackendHealthy("m1").Returns(true);
+            health.IsBackendHealthy("m1", Arg.Any<string>()).Returns(true);
 
             var forwarder = Substitute.For<IInferenceHttpForwarder>();
             forwarder.SendAsync(
@@ -1320,6 +1325,7 @@ public sealed class ModelRouterMiddlewareTests
         var registry = CreateSingleModelRegistry();
         var health = Substitute.For<IBackendHealthStore>();
         health.IsBackendHealthy(Arg.Any<string>()).Returns(false);
+        health.IsBackendHealthy(Arg.Any<string>(), Arg.Any<string>()).Returns(false);
 
         var tracker = CreateTrackerReturning(Substitute.For<IInferenceRequestScope>());
         var recent = Substitute.For<IRecentRequestStore>();
@@ -1441,6 +1447,159 @@ public sealed class ModelRouterMiddlewareTests
         var tracker = Substitute.For<IRequestTracker>();
         tracker.BeginInferenceRequest(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<MetricCaller>()).Returns(scope);
         return tracker;
+    }
+
+    /// <summary>
+    /// A model with an ordinary backend and one built for long prompts: an ordinary request stays
+    /// on the ordinary backend even though the other is just as idle.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_SeveralBackends_SmallRequestGoesToTheSmallestThatHoldsIt()
+    {
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var middleware = CreateMiddleware(registry: CreateTwoTierRegistry(), forwarder: forwarder);
+
+        await middleware.InvokeAsync(CreateContext(
+            HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));
+
+        await ReceivedForwardTo(forwarder, "http://ordinary:8000");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_SeveralBackends_RequestTooLongForTheSmallOneGoesToTheLargeOne()
+    {
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var middleware = CreateMiddleware(registry: CreateTwoTierRegistry(), forwarder: forwarder);
+
+        // 100 tokens of context on the ordinary backend; four bytes a token puts this well past it.
+        var prompt = new string('x', 2_000);
+        await middleware.InvokeAsync(CreateContext(
+            HttpMethods.Post,
+            "/v1/chat/completions",
+            $$"""{"model":"m1","messages":[{"role":"user","content":"{{prompt}}"}]}"""));
+
+        await ReceivedForwardTo(forwarder, "http://long:8000");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_SeveralBackends_StoppedBackendReceivesNothing()
+    {
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var middleware = CreateMiddleware(
+            registry: CreateTwoTierRegistry(ordinaryState: ModelRouteStates.Stopped), forwarder: forwarder);
+
+        await middleware.InvokeAsync(CreateContext(
+            HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));
+
+        await ReceivedForwardTo(forwarder, "http://long:8000");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_SeveralBackends_UnhealthyBackendIsPassedOver()
+    {
+        var health = new BackendHealthStore(Options.Create(new GatewayOptions()));
+        health.SetHealth(new BackendHealth(
+            "m1", "http://ordinary:8000", IsHealthy: false, StatusCode: 503, Error: "down",
+            LastCheckedUtc: DateTimeOffset.UtcNow, BackendName: "ordinary"));
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var middleware = CreateMiddleware(registry: CreateTwoTierRegistry(), healthStore: health, forwarder: forwarder);
+
+        var context = CreateContext(HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}""");
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        await ReceivedForwardTo(forwarder, "http://long:8000");
+    }
+
+    /// <summary>
+    /// A backend whose circuit is open refuses, and the request moves to the next one instead of
+    /// being answered circuit_open while another backend could have served it.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_SeveralBackends_OpenCircuitOnTheFirstChoiceFallsToTheNext()
+    {
+        var breakers = CreateBreakerRegistry(failureThreshold: 1);
+        var ordinaryKey = ModelBackends.Key("m1", "ordinary");
+        breakers.TryEnter(ordinaryKey).Should().BeTrue();
+        breakers.RecordFailure(ordinaryKey);
+        breakers.GetBreaker(ordinaryKey).State.Should().Be(CircuitState.Open);
+
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var middleware = CreateMiddleware(
+            registry: CreateTwoTierRegistry(), forwarder: forwarder, circuitBreakers: breakers);
+
+        var context = CreateContext(HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}""");
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        await ReceivedForwardTo(forwarder, "http://long:8000");
+        breakers.GetBreaker(ordinaryKey).State.Should().Be(CircuitState.Open, "the other backend's outcome is not this one's");
+    }
+
+    /// <summary>
+    /// A model whose backends are all stopped, or that has none left, is registered and forwards
+    /// nothing: it must refuse rather than throw.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InvokeAsync_NoBackendInService_IsRefusedAsUnavailable(bool hasBackends)
+    {
+        var model = new ModelConfig
+        {
+            Id = "m1",
+            Backends = hasBackends
+                ? [new ModelBackendConfig { Name = "a", Url = "http://a:8000", State = ModelRouteStates.Stopped }]
+                : [],
+        };
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var tracker = CreateTrackerReturning(Substitute.For<IInferenceRequestScope>());
+        var middleware = CreateMiddleware(
+            registry: CreateRegistryFor(model), forwarder: forwarder, requestTracker: tracker);
+
+        var context = CreateContext(HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}""");
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status502BadGateway);
+        tracker.Received(1).RecordRejectedRequest("m1", "backend_unhealthy", Arg.Any<MetricCaller>());
+        forwarder.ReceivedCalls().Should().BeEmpty();
+    }
+
+    private static Task ReceivedForwardTo(IInferenceHttpForwarder forwarder, string url) =>
+        forwarder.Received(1).SendAsync(
+            Arg.Any<HttpContext>(),
+            url,
+            Arg.Any<string?>(),
+            Arg.Any<StreamingHttpTransformer>(),
+            Arg.Any<bool>(),
+            Arg.Any<InferenceForwardTimeouts>(),
+            Arg.Any<CancellationToken>());
+
+    private static IModelRegistry CreateTwoTierRegistry(string ordinaryState = ModelRouteStates.Serving) =>
+        CreateRegistryFor(new ModelConfig
+        {
+            Id = "m1",
+            Backends =
+            [
+                // Listed long-first, so the order they were registered in cannot be what picks.
+                new ModelBackendConfig { Name = "long", Url = "http://long:8000", MaxContextLength = 1_000_000 },
+                new ModelBackendConfig
+                {
+                    Name = "ordinary", Url = "http://ordinary:8000", MaxContextLength = 100, State = ordinaryState,
+                },
+            ],
+        });
+
+    private static IModelRegistry CreateRegistryFor(ModelConfig model)
+    {
+        var registry = Substitute.For<IModelRegistry>();
+        registry.TryGetModel(model.Id, out Arg.Any<ModelConfig?>())
+            .Returns(call =>
+            {
+                call[1] = model;
+                return true;
+            });
+        return registry;
     }
 
     private static IModelRegistry CreateSingleModelRegistry()
@@ -1630,6 +1789,7 @@ public sealed class ModelRouterMiddlewareTests
         {
             var health = Substitute.For<IBackendHealthStore>();
             health.IsBackendHealthy(Arg.Any<string>()).Returns(true);
+            health.IsBackendHealthy(Arg.Any<string>(), Arg.Any<string>()).Returns(true);
             healthStore = health;
         }
 

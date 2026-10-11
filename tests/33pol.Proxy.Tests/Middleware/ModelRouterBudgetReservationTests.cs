@@ -334,6 +334,7 @@ public sealed class ModelRouterBudgetReservationTests
     {
         var health = Substitute.For<IBackendHealthStore>();
         health.IsBackendHealthy(Arg.Any<string>()).Returns(true);
+        health.IsBackendHealthy(Arg.Any<string>(), Arg.Any<string>()).Returns(true);
 
         var authState = Substitute.For<IGatewayAuthenticationState>();
         authState.IsAuthenticationRequired.Returns(false);

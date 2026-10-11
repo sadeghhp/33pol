@@ -569,8 +569,14 @@ namespace Pol33.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BackendsJson")
+                        .HasColumnType("TEXT");
+
                     b.PrimitiveCollection<string>("Capabilities")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LabelsJson")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("MaxContextLength")

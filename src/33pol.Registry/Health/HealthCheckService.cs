@@ -114,27 +114,31 @@ public sealed class HealthCheckService : BackgroundService
 
     public async Task CheckAllBackendsAsync(CancellationToken cancellationToken = default)
     {
-        // Stopped routes are not probed: the gateway will not forward to them, so a probe would
-        // cost a connection per sweep and — worse — record an error and raise an attention item for
-        // a backend an operator deliberately took out of service. They are excluded from the prune
-        // set too, so a stopped model's last verdict does not sit frozen in the backends view.
-        var models = _registry.GetAllModels().Where(m => m.IsServing()).ToList();
+        // Stopped routes and stopped backends are not probed: the gateway will not forward to
+        // them, so a probe would cost a connection per sweep and — worse — record an error and
+        // raise an attention item for a backend an operator deliberately took out of service. They
+        // are excluded from the prune set too, so a stopped backend's last verdict does not sit
+        // frozen in the backends view.
+        var targets = _registry.GetAllModels()
+            .Where(m => m.IsServing())
+            .SelectMany(m => m.GetBackends().Where(b => b.IsServing()).Select(b => (Model: m, Backend: b)))
+            .ToList();
 
-        // Removed, renamed or stopped models must not linger with their last status: prune first so
-        // a sweep over an emptied registry also clears the store.
-        PruneRemovedModels(models);
-        if (models.Count == 0)
+        // Removed, renamed or stopped backends must not linger with their last status: prune first
+        // so a sweep over an emptied registry also clears the store.
+        PruneRemovedBackends(targets.Select(t => ModelBackends.Key(t.Model.Id, t.Backend.Name)).ToList());
+        if (targets.Count == 0)
         {
             return;
         }
 
         using var gate = new SemaphoreSlim(MaxConcurrentProbes, MaxConcurrentProbes);
-        var tasks = models.Select(async model =>
+        var tasks = targets.Select(async target =>
         {
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await CheckBackendAsync(model, cancellationToken).ConfigureAwait(false);
+                await CheckBackendAsync(target.Model, target.Backend, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -145,31 +149,47 @@ public sealed class HealthCheckService : BackgroundService
         await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
-    private void PruneRemovedModels(IReadOnlyList<ModelConfig> models)
+    private void PruneRemovedBackends(IReadOnlyList<string> keys)
     {
         // IBackendHealthStore has no prune operation; only the real store accumulates entries, so
         // fakes and always-healthy stubs are left alone.
         if (_healthStore is BackendHealthStore store)
         {
-            store.RetainOnly(models.Select(m => m.Id));
+            store.RetainOnly(keys);
         }
 
-        // Forget removed models here too, or a model deleted while unhealthy and later re-added
+        // Forget removed backends here too, or one deleted while unhealthy and later re-added
         // would be remembered as already-down and its next outage would go unrecorded.
-        var known = models.Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var modelId in _lastVerdict.Keys)
+        var known = keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _lastVerdict.Keys)
         {
-            if (!known.Contains(modelId))
+            if (!known.Contains(key))
             {
-                _lastVerdict.TryRemove(modelId, out _);
-                _consecutiveFailures.TryRemove(modelId, out _);
-                _lastGoodProbePath.TryRemove(modelId, out _);
+                _lastVerdict.TryRemove(key, out _);
+                _consecutiveFailures.TryRemove(key, out _);
+                _lastGoodProbePath.TryRemove(key, out _);
             }
         }
     }
 
+    /// <summary>Probes every backend of <paramref name="model"/> that is in service.</summary>
     public async Task CheckBackendAsync(ModelConfig model, CancellationToken cancellationToken = default)
     {
+        foreach (var backend in model.GetBackends().Where(b => b.IsServing()))
+        {
+            await CheckBackendAsync(model, backend, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task CheckBackendAsync(
+        ModelConfig model,
+        ModelBackendConfig backend,
+        CancellationToken cancellationToken = default)
+    {
+        // Everything this service remembers about an upstream is filed under the backend, not the
+        // model: two backends of one model fail and recover independently.
+        var key = ModelBackends.Key(model.Id, backend.Name);
+        var display = ModelBackends.Display(model.Id, backend.Name);
         bool probeHealthy;
         int? statusCode;
         string? error;
@@ -179,12 +199,12 @@ public sealed class HealthCheckService : BackgroundService
         // /v1/models, that path is anonymous, we answer 200, and the backend is scored healthy
         // forever on the strength of our own reply — which is how two demo routes pointing at
         // http://localhost:8080 could look like a working fleet. Never probed, never healthy.
-        var isSelfRoute = _selfAddress?.IsSelf(model.Url) == true;
+        var isSelfRoute = _selfAddress?.IsSelf(backend.Url) == true;
         if (isSelfRoute)
         {
             probeHealthy = false;
             statusCode = null;
-            error = $"Backend URL '{model.Url}' is this gateway's own listen address, so probing it "
+            error = $"Backend URL '{backend.Url}' is this gateway's own listen address, so probing it "
                     + "would only measure the gateway answering itself. Point this model's url at "
                     + "the upstream model server.";
         }
@@ -193,11 +213,11 @@ public sealed class HealthCheckService : BackgroundService
             // Probes carry the model's own upstream credential. Without it an authenticated upstream
             // answers 401 to every probe path, so the backend was permanently marked unhealthy and every
             // inference request to it returned 502 — a total outage for any cloud provider.
-            var bearerToken = ResolveBearerTokenSafely(model);
+            var bearerToken = ResolveBearerTokenSafely(backend.UpstreamAuth, display);
 
-            _lastGoodProbePath.TryGetValue(model.Id, out var preferredPath);
+            _lastGoodProbePath.TryGetValue(key, out var preferredPath);
             (probeHealthy, statusCode, error, succeededPath) = await ProbeBackendAsync(
-                    model.Url,
+                    backend.Url,
                     bearerToken,
                     preferredPath,
                     cancellationToken)
@@ -209,16 +229,16 @@ public sealed class HealthCheckService : BackgroundService
         {
             // Slow to condemn, fast to forgive: one good probe clears the streak outright. A backend
             // that is answering is serving, whatever the previous sweeps looked like.
-            _consecutiveFailures.TryRemove(model.Id, out _);
+            _consecutiveFailures.TryRemove(key, out _);
             consecutiveFailures = 0;
             if (succeededPath is not null)
             {
-                _lastGoodProbePath[model.Id] = succeededPath;
+                _lastGoodProbePath[key] = succeededPath;
             }
         }
         else
         {
-            consecutiveFailures = _consecutiveFailures.AddOrUpdate(model.Id, 1, static (_, count) => count + 1);
+            consecutiveFailures = _consecutiveFailures.AddOrUpdate(key, 1, static (_, count) => count + 1);
         }
 
         var threshold = Math.Max(1, _options.HealthCheckUnhealthyThreshold);
@@ -232,19 +252,20 @@ public sealed class HealthCheckService : BackgroundService
         // the Backends card shows a degradation building rather than flipping from clean to down.
         _healthStore.SetHealth(new BackendHealth(
             model.Id,
-            model.Url,
+            backend.Url,
             isHealthy,
             statusCode,
             error,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            BackendName: backend.Name));
 
         if (!probeHealthy && isHealthy)
         {
             _logger.LogWarning(
                 "Backend {ModelId} at {Url} failed its health probe ({ConsecutiveFailures} of {Threshold} "
                 + "consecutive failures needed to take it out of service): {Error}",
-                model.Id,
-                model.Url,
+                display,
+                backend.Url,
                 consecutiveFailures,
                 threshold,
                 error ?? statusCode?.ToString() ?? "unknown");
@@ -255,15 +276,15 @@ public sealed class HealthCheckService : BackgroundService
             var detail = error ?? statusCode?.ToString() ?? "unknown";
             _logger.LogWarning(
                 "Backend {ModelId} at {Url} is unhealthy after {ConsecutiveFailures} consecutive failed probes: {Error}",
-                model.Id,
-                model.Url,
+                display,
+                backend.Url,
                 consecutiveFailures,
                 detail);
 
             // One record per transition, not per sweep: an outage is one fault however many
             // probes observe it, and a repeat every interval would bury everything else. The
             // attention item shows the live state; this is the durable history of it.
-            var wasHealthy = !_lastVerdict.TryGetValue(model.Id, out var last) || last;
+            var wasHealthy = !_lastVerdict.TryGetValue(key, out var last) || last;
             if (wasHealthy)
             {
                 _errorRecorder?.Record(new GatewayErrorRecord
@@ -275,29 +296,31 @@ public sealed class HealthCheckService : BackgroundService
                     Source = GatewayErrorSourceNames.Health,
                     Category = nameof(HealthCheckService),
                     EventCode = "backend_unhealthy",
-                    Message = $"Backend for model '{model.Id}' became unhealthy: {detail}",
+                    Message = ModelBackends.IsDefault(backend.Name)
+                        ? $"Backend for model '{model.Id}' became unhealthy: {detail}"
+                        : $"Backend '{backend.Name}' of model '{model.Id}' became unhealthy: {detail}",
                     StatusCode = statusCode ?? 0,
                     ModelId = model.Id,
-                    UpstreamTarget = model.Url,
+                    UpstreamTarget = backend.Url,
                     Outcome = "backend_unhealthy",
-                    Hint = GatewayLogHints.ForUpstreamStatus(statusCode ?? 0, model.Url, null, model.Id),
+                    Hint = GatewayLogHints.ForUpstreamStatus(statusCode ?? 0, backend.Url, null, model.Id),
                 });
             }
         }
 
-        _lastVerdict[model.Id] = isHealthy;
+        _lastVerdict[key] = isHealthy;
     }
 
-    private string? ResolveBearerTokenSafely(ModelConfig model)
+    private string? ResolveBearerTokenSafely(UpstreamAuthConfig? upstreamAuth, string display)
     {
         try
         {
-            return _bearerTokenResolver.ResolveBearerToken(model.UpstreamAuth);
+            return _bearerTokenResolver.ResolveBearerToken(upstreamAuth);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(
-                ex, "Could not resolve upstream credential for model {ModelId}; probing without it", model.Id);
+                ex, "Could not resolve upstream credential for model {ModelId}; probing without it", display);
             return null;
         }
     }

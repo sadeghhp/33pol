@@ -13,10 +13,12 @@ public interface ICircuitBreakerStateSource
 /// <param name="FailuresInWindow">Failures inside the sampling window (a closed breaker creeping toward its threshold).</param>
 /// <param name="OutcomesInWindow">All outcomes inside the sampling window.</param>
 /// <param name="LastTransitionUtc">When the state last changed; null if it never has.</param>
+/// <param name="BackendName">Which of the model's backends the breaker guards.</param>
 public sealed record CircuitBreakerModelState(
     string ModelId,
     int State,
     DateTimeOffset? OpenedAt = null,
     int FailuresInWindow = 0,
     int OutcomesInWindow = 0,
-    DateTimeOffset? LastTransitionUtc = null);
+    DateTimeOffset? LastTransitionUtc = null,
+    string BackendName = Pol33.Core.Models.ModelBackends.DefaultName);

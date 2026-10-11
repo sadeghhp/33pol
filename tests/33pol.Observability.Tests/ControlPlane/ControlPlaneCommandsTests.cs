@@ -49,6 +49,7 @@ public sealed class ControlPlaneCommandsTests
 
         var health = Substitute.For<IBackendHealthStore>();
         health.IsBackendHealthy("m1").Returns(true);
+        health.IsBackendHealthy("m1", Arg.Any<string>()).Returns(true);
 
         var commands = CreateCommands(registry: registry, healthStore: health);
         var backends = commands.ListBackends();
@@ -56,6 +57,57 @@ public sealed class ControlPlaneCommandsTests
         backends.Should().ContainSingle();
         backends[0].ModelId.Should().Be("m1");
         backends[0].IsHealthy.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// One row per backend, each with its own health and its own count of requests in flight —
+    /// the count is what tells a rollout that a stopped backend has emptied.
+    /// </summary>
+    [Fact]
+    public void ListBackends_SeveralBackends_GivesEachItsOwnRow()
+    {
+        var registry = Substitute.For<IModelRegistry>();
+        registry.GetAllModels().Returns(
+        [
+            new ModelConfig
+            {
+                Id = "m1",
+                Backends =
+                [
+                    new ModelBackendConfig { Name = "a", Url = "http://a", MaxContextLength = 262_144 },
+                    new ModelBackendConfig
+                    {
+                        Name = "b", Url = "http://b", State = ModelRouteStates.Stopped,
+                        Labels = new Dictionary<string, string> { ["managed-by"] = "40sotun" },
+                    },
+                ],
+            },
+        ]);
+
+        var health = Substitute.For<IBackendHealthStore>();
+        health.IsBackendHealthy("m1", Arg.Any<string>()).Returns(true);
+        var inFlight = Substitute.For<IBackendInFlightSource>();
+        inFlight.GetInFlight("m1", "b").Returns(3);
+
+        var commands = new ControlPlaneCommands(
+            Substitute.For<IConfigReload>(),
+            registry,
+            health,
+            Substitute.For<IAdminSummaryReader>(),
+            Substitute.For<IRecentRequestStore>(),
+            Substitute.For<IModelRegistryWriter>(),
+            inFlight);
+        var backends = commands.ListBackends();
+
+        backends.Select(b => (b.ModelId, b.Backend, b.Url)).Should().Equal(
+            ("m1", "a", "http://a"),
+            ("m1", "b", "http://b"));
+        backends[0].MaxContextLength.Should().Be(262_144);
+        backends[0].IsHealthy.Should().BeTrue();
+        backends[1].State.Should().Be(ModelRouteStates.Stopped);
+        backends[1].IsHealthy.Should().BeFalse("a stopped backend is not probed, so it is not reported healthy");
+        backends[1].InFlight.Should().Be(3);
+        backends[1].Labels.Should().ContainKey("managed-by");
     }
 
     [Fact]
