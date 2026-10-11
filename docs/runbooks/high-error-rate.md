@@ -2,7 +2,10 @@
 
 ## Symptoms
 
-- Prometheus alert `GatewayHighErrorRate` or elevated `gateway_inference_errors_total`
+- Prometheus alert `GatewayHighErrorRate` or elevated `gateway_inference_errors_total`. The alert
+  counts gateway and upstream failures only and names the three most frequent model and code
+  pairs. Errors that are the caller's own (`insufficient_scope`, `upstream_4xx`, `model_stopped`,
+  a budget refusal) are on the Errors tab and do not fire it
 - Clients see 502/503 from `/v1/chat/completions`
 
 ## Checks

@@ -8,8 +8,9 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  # 100 requests a minute, 10 of them errors. The description names what failed, most frequent first.
-  - name: a tenth of all requests failing names the models and codes behind it
+  # 100 requests a minute, 10 of them errors, 8 of those failures. The description names what
+  # failed, most frequent first, and the caller's own two errors are in neither figure.
+  - name: failing requests across the gateway name the models and codes behind them
     interval: 1m
     input_series:
       - series: 'gateway_inference_requests_total{model="qwen3",status="success",tenant="easy",key="main"}'
@@ -27,11 +28,30 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: Gateway inference error rate above 5%
+              summary: More than 5% of all inference requests are failing
               description: >-
-                10% of the inference requests over the last 5 minutes ended in an error.
-                Most frequent, by count: qwen3 upstream_5xx 40; qwen3 upstream_4xx 10
+                8% of the inference requests over the last 5 minutes ended in a gateway or upstream
+                failure. Most frequent, by count: qwen3 upstream_5xx 40
               runbook: docs/runbooks/high-error-rate.md
+
+  # One key asking for a model it has no grant on, a third of all requests, and nothing broken.
+  - name: errors that are the caller's own are not a high error rate
+    interval: 1m
+    input_series:
+      - series: 'gateway_inference_requests_total{model="qwen3",status="success",tenant="easy",key="main"}'
+        values: '0+63x30'
+      - series: 'gateway_inference_requests_total{model="gemma",status="error",tenant="personal-keys",key="balance"}'
+        values: '0+37x30'
+      - series: 'gateway_inference_errors_total{model="gemma",code="insufficient_scope",tenant="personal-keys",key="balance"}'
+        values: '0+35x30'
+      - series: 'gateway_inference_errors_total{model="gemma",code="upstream_4xx",tenant="personal-keys",key="balance"}'
+        values: '0+1x30'
+      - series: 'gateway_inference_errors_total{model="gemma",code="model_stopped",tenant="personal-keys",key="balance"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
 
   # Two failures in five requests is 40%, and five requests in five minutes is nobody's outage.
   - name: a few failures on a quiet gateway are not a high error rate

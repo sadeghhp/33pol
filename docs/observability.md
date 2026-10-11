@@ -273,6 +273,8 @@ After changing the JSON or datasource provisioning, restart Grafana: `docker com
 
 `GatewayModelAvailabilityFastBurn` (critical) and `GatewayModelAvailabilitySlowBurn` (warning) judge each model against an objective of 99.9% of requests not ending in a gateway or upstream failure. The fast one needs 14.4 times the allowed failure share over both the last hour and the last 5 minutes; the slow one needs 6 times over 6 hours and 30 minutes. A 4xx the backend returned, a budget refusal and a client that hung up are not failures here. `GatewayTimeToFirstTokenHigh` fires when a model's p95 time to first token has been more than 50% above its own p95 over the last 7 days for 15 minutes, and stays firing for 10 minutes after it drops back, so a model hovering at the line is one alert. `GatewayHighErrorRate` counts every error, the caller's own included, and its description lists the three most frequent model and error-code pairs.
 
+`GatewayHighErrorRate` is the same failure codes judged for the gateway as a whole: more than 5% of all inference requests over 5 minutes, held 5 minutes, which a failure across several models reaches long before any one model's hour does. An error that is the caller's own (`insufficient_scope`, `upstream_4xx`, `model_stopped`, a budget refusal) does not count.
+
 `GatewayRestarted` and `GatewayConfigChanged` are `severity: info`: they are what to look for first when another alert fires. `GatewayCircuitBreakerOpen` now lists the callers whose requests failed, by share.
 
 `GatewayProbeFailing`, `GatewayProbeCannotReachGateway` and `GatewayProbeStale` live in `33pol-probe.yml` and read the [synthetic probe](#synthetic-probe). With no probe scraped they cannot fire.
@@ -294,7 +296,7 @@ The admin Overview evaluates the same conditions in-process and lists them under
 
 | Prometheus rule | Attention code | Severity | Default |
 |---|---|---|---|
-| `GatewayHighErrorRate` | `error_rate_high` | warning | error rate > 5 % over 5 m, ≥ 20 requests, for 5 m |
+| `GatewayHighErrorRate` | `error_rate_high` | warning | error rate > 5 % over 5 m, ≥ 20 requests, for 5 m. The rule counts gateway and upstream failures only; the Attention item counts every error, the caller's own included |
 | `GatewayNoHealthyBackends` | `no_healthy_backends` | critical | every registered model unhealthy, for 2 m |
 | — | `backend_unhealthy` | warning | per model, for 2 m |
 | `GatewayCircuitBreakerOpen` | `circuit_open` | warning | per model, for 5 m |

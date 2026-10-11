@@ -1,26 +1,29 @@
 groups:
   - name: 33pol-gateway
     rules:
-      # Every error counts here, the caller's own included (an upstream 4xx, a budget refusal), so
-      # the description names the models and codes behind the figure. The second half is the floor:
-      # below one request a second the errors are held against one a second, so a quiet gateway's
-      # two failures out of five do not fire. The first half is there for its value, the true share.
+      # The gateway as a whole failing, across models, within minutes: the burn-rate rules below
+      # judge one model and need an hour of it. Only failures that are not the caller's doing
+      # count, the same codes as those rules. It used to count every error, and one key asking
+      # for a model it has no grant on (insufficient_scope, a third of all requests) fired it with
+      # nothing broken. The second half is the floor: below one request a second the failures are
+      # held against one a second, so a quiet gateway's two failures out of five do not fire. The
+      # first half is there for its value, the true share.
       - alert: GatewayHighErrorRate
         expr: |
-          sum(rate(gateway_inference_errors_total[5m]))
+          sum(rate(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[5m]))
             / sum(rate(gateway_inference_requests_total[5m])) > 0.05
           and
-          sum(rate(gateway_inference_errors_total[5m]))
+          sum(rate(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[5m]))
             / clamp_min(sum(rate(gateway_inference_requests_total[5m])), 1) > 0.05
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Gateway inference error rate above 5%
+          summary: More than 5% of all inference requests are failing
           description: >-
             {{ $value | humanizePercentage }} of the inference requests over the last 5 minutes
-            ended in an error. Most frequent, by count:
-            {{ range $i, $e := query "sort_desc(topk(3, sum by (model, code) (increase(gateway_inference_errors_total[5m])) > 0))" }}{{ if $i }}; {{ end }}{{ $e.Labels.model }} {{ $e.Labels.code }} {{ $e.Value | printf "%.0f" }}{{ end }}
+            ended in a gateway or upstream failure. Most frequent, by count:
+            {{ range $i, $e := query "sort_desc(topk(3, sum by (model, code) (increase(gateway_inference_errors_total{code=~\"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled\"}[5m])) > 0))" }}{{ if $i }}; {{ end }}{{ $e.Labels.model }} {{ $e.Labels.code }} {{ $e.Value | printf "%.0f" }}{{ end }}
           runbook: docs/runbooks/high-error-rate.md
       # `absent()` is the half that was missing. max() over an empty series returns nothing rather
       # than 0, so a gateway whose registry is empty — or whose routes were all stopped or lost —

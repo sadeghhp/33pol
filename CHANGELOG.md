@@ -4,6 +4,22 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Alerts — `GatewayHighErrorRate` counts failures, not callers' mistakes
+
+- **`GatewayHighErrorRate` no longer counts errors that are the caller's own.** It counted every
+  error, so one key asking for a model it has no grant on (`insufficient_scope`, 37% of all
+  requests on 2026-10-11) fired it with no backend failing. It now counts the same gateway and
+  upstream failure codes as the availability burn rules, over the gateway as a whole. The
+  threshold, the floor and the hold are unchanged; the summary now reads "More than 5% of all
+  inference requests are failing". The console's Attention item `error_rate_high` still counts
+  every error.
+
+### Docs — tokens per minute in the rate-limit guides
+
+- The in-console guide and `docs/rate-limit-guide.en.md` / `.fa.md` gain a section on `tpm`:
+  what it counts, how a request is reserved and settled, why callers should set `max_tokens`,
+  how a token refusal reads, and how it behaves in a tenant rule and in a window.
+
 ### Admin console — Usage & cost covers every tenant again
 
 - **Fixed: Usage & cost showed zero for an operator once keys moved into team tenants.** The
