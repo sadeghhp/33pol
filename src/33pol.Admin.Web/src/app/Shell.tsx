@@ -35,7 +35,7 @@ import {
 import { setActiveTab, setErrorsAutoRefresh, setLogsAutoRefresh, useConnectionLifecycle, useConnectionSnapshot } from '../stores/connection';
 import { subscribeHealthPolling, useHealthSignals } from '../stores/health';
 import { useSummary } from '../stores/summary';
-import { clearPanels, closePanelSession, loadPanels, openPanel, usePanels } from '../stores/panels';
+import { SOTUN40_PATH, clearPanels, closePanelSession, loadPanels, loadSotun40, openPanel, usePanels } from '../stores/panels';
 import { resetTenants } from '../stores/tenants';
 import { liveBadgeView } from './liveBadge';
 import { formatNum } from '../domain/format';
@@ -64,7 +64,7 @@ export function Shell(props: { children: unknown }) {
   const [showKey, setShowKey] = createSignal(false);
   const [appVersion, setAppVersion] = createSignal('');
   const health = useHealthSignals();
-  const { panels } = usePanels();
+  const { panels, sotun40 } = usePanels();
 
   setVerifyConnection(verifyConnection);
   useConnectionLifecycle();
@@ -91,8 +91,10 @@ export function Shell(props: { children: unknown }) {
 
   // Re-read on every key change: whether the panels are offered depends on the key's role.
   createEffect(() => {
-    if (apiKey()) void loadPanels();
-    else clearPanels();
+    if (apiKey()) {
+      void loadPanels();
+      void loadSotun40();
+    } else clearPanels();
     // Another key may be an operator where this one was not, or the other way round.
     resetTenants();
   });
@@ -180,6 +182,20 @@ export function Shell(props: { children: unknown }) {
                       </button>
                     )}
                   </For>
+                </div>
+              </Show>
+              <Show when={sotun40()}>
+                <div class="rail-nav rail-panels" role="group" aria-label="GPUs and models">
+                  <span class="rail-group-label">GPUs and models</span>
+                  <button
+                    type="button"
+                    class="rail-link"
+                    title="Open 40sotun, the GPU and model console, in a new tab"
+                    onClick={() => window.open(SOTUN40_PATH, '_blank', 'noopener')}
+                  >
+                    <span class="icon"><IconExternalLink /></span>
+                    <span>40sotun</span>
+                  </button>
                 </div>
               </Show>
             </div>

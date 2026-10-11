@@ -11,10 +11,17 @@ export interface PanelLink {
 
 const SESSION_URL = '/admin/api/panels/session';
 
+/**
+ * 40sotun, the GPU and model console. It is not the gateway's: the edge in front sends this path
+ * to a separate deployment, which signs people in itself with the same admin key.
+ */
+export const SOTUN40_PATH = '/admin/40sotun/';
+
 const [panels, setPanels] = createSignal<PanelLink[]>([]);
+const [sotun40, setSotun40] = createSignal(false);
 
 export function usePanels() {
-  return { panels };
+  return { panels, sotun40 };
 }
 
 export function normalizePanelsResponse(data: unknown): PanelLink[] {
@@ -43,8 +50,24 @@ export async function loadPanels(): Promise<void> {
   }
 }
 
+/**
+ * Whether 40sotun is deployed beside this gateway. Asked of its own health route, without the
+ * console's key: the gateway has nothing to say about it, and the key is not 40sotun's to see here.
+ * With no hub on the host the edge answers 503, and with no edge the gateway answers 404.
+ */
+export async function loadSotun40(
+  probe: (url: string, init: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
+): Promise<void> {
+  try {
+    setSotun40((await probe(`${SOTUN40_PATH}healthz`, { cache: 'no-store' })).ok);
+  } catch {
+    setSotun40(false);
+  }
+}
+
 export function clearPanels(): void {
   setPanels([]);
+  setSotun40(false);
 }
 
 /**

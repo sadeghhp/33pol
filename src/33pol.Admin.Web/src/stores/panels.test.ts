@@ -7,7 +7,7 @@ vi.mock('./auth', () => ({
   pushToast: vi.fn(),
 }));
 
-import { normalizePanelsResponse, openPanel, type PanelLink } from './panels';
+import { clearPanels, loadSotun40, normalizePanelsResponse, openPanel, usePanels, type PanelLink } from './panels';
 
 const grafana: PanelLink = { id: 'grafana', label: 'Grafana', path: '/admin/grafana/', reachable: true };
 
@@ -66,5 +66,29 @@ describe('openPanel', () => {
   it('doesNotAskForASessionWhenTheTabWasBlocked', async () => {
     expect(await openPanel(grafana, () => null)).toBe(false);
     expect(apiFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadSotun40', () => {
+  it('offersTheLinkWhenTheHubAnswers', async () => {
+    const probe = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+
+    await loadSotun40(probe);
+
+    expect(probe).toHaveBeenCalledWith('/admin/40sotun/healthz', { cache: 'no-store' });
+    expect(usePanels().sotun40()).toBe(true);
+
+    clearPanels();
+    expect(usePanels().sotun40()).toBe(false);
+  });
+
+  it('hidesTheLinkWhenThereIsNoHubOrNoEdge', async () => {
+    await loadSotun40(vi.fn().mockResolvedValue(new Response('{}', { status: 200 })));
+
+    await loadSotun40(vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+    expect(usePanels().sotun40()).toBe(false);
+
+    await loadSotun40(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    expect(usePanels().sotun40()).toBe(false);
   });
 });
