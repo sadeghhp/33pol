@@ -234,6 +234,21 @@
         tip: 'Think “RPM for the steady state, Burst for the first moment, Streams for long-running answers”. Most deployments need a modest burst (10–20 % of RPM) so clients that fan out a few calls are not refused for being briefly busy.'
       },
       {
+        id: 'tokens',
+        title: 'The fourth number: TPM, tokens per minute',
+        intro: 'RPM counts requests, and a request may be ten tokens or a hundred thousand. TPM limits what a caller spends in model tokens a minute, prompt and completion together. Any tier, rule or window may carry one, alone or beside the other three numbers.',
+        items: [
+          { term: 'TPM — tokens per minute', text: 'How many model tokens a partition may spend a minute. 0 means no token limit, which is what every tier has until you set one. The bucket holds one minute’s worth and refills continuously; there is no burst on top.', example: 'Tenant “acme”: 600 rpm, 60 burst, 2,000,000 tpm. acme may send 600 requests a minute as long as together they stay inside two million tokens.' },
+          { term: 'Reserved first, settled afterwards', text: 'The gateway cannot know what a request will cost before the model answers. On admission it reserves an estimate: the size of the request body divided by four, plus max_tokens, held to the model’s context length. When the response ends, the estimate is replaced by what the backend reported. Unused tokens go back at once; an overrun stays as debt that the next requests wait out.', example: 'A request with a 2,000-token prompt and max_tokens 1,000 reserves about 3,000. The answer used 2,300 in all, so 700 go back to the bucket when it ends.' },
+          { term: 'Callers should set max_tokens', text: 'A chat request without max_tokens reserves 4,096 tokens for the answer until it finishes (RateLimiting:TokenReservationDefaultMaxTokens in appsettings). A team that runs many long requests at once is then refused while holding budget it never spends. An embeddings request reserves nothing for an answer.', example: 'Twenty concurrent requests without max_tokens hold about 82,000 tokens of a 100,000 tpm limit, however short their answers turn out.' },
+          { term: 'A refusal by tokens', text: 'The same HTTP 429 and Retry-After as a request-rate refusal, so a client that already backs off needs no change. The response carries X-33pol-RateLimit-Unit: tokens, and its Limit and Remaining headers then count tokens. Retry-After is the wait until this request fits, so a smaller prompt or a lower max_tokens also helps. The request token the same request took is handed back: a token refusal does not also count against RPM.', example: 'X-33pol-RateLimit-Scope: tenant with X-33pol-RateLimit-Unit: tokens: the tenant’s tokens per minute ran out, not its requests per minute.' },
+          { term: 'TPM in a tenant rule', text: 'A tenant rule with RPM 0 and a TPM keeps the plan’s request rate and replaces only the token limit. A tenant rule with an RPM of its own is the tenant’s whole tier, so its TPM is the tenant’s too, a zero included.', example: 'Default tier 300 rpm, no token limit. Tenant rule for acme: 0 rpm, 0 burst, 0 streams, 1,500,000 tpm. acme keeps 300 rpm and is now also held to 1.5 million tokens a minute.' },
+          { term: 'TPM in a window', text: 'A window is the whole tier for its span. One that leaves TPM at 0 lifts its rule’s token limit while it runs, so carry the number into every window that should keep it.', example: '' },
+          { term: 'Bounds', text: 'TPM 0 to 1,000,000,000. Failed sign-ins cannot have one: a refused credential spends no tokens.', example: '' }
+        ],
+        tip: 'Pick a first TPM from what the caller really spends: Usage & cost shows tokens per tenant and per key. Start above the busiest minute you see and tighten from there; a limit set below normal traffic refuses requests that are admitted today.'
+      },
+      {
         id: 'tiers',
         title: 'Tiers: default, plan, tenant',
         intro: 'A tier is what a tenant is allowed. All API keys a tenant holds draw on one bucket, so a tenant with three keys gets one allowance, not three.',
@@ -338,6 +353,7 @@
         items: [
           { term: 'My rule does nothing', text: 'Check the target for a typo: targets are not validated, so a wrong id is stored and never matches. Check the master switch and the rule’s On switch. Check whether a window is pausing it right now (the rule row says “In force now”).', example: '' },
           { term: 'A caller gets 429 despite a generous rule', text: 'Another scope is binding tighter: its tenant tier, a key rule, or the gateway ceiling. The X-33pol-RateLimit-Scope header on the refused response names the scope. Preview at the current time lists what every rule enforces.', example: '' },
+          { term: 'A caller is refused while well under its RPM', text: 'Look at X-33pol-RateLimit-Unit on the refused response. tokens means a tokens-per-minute limit ran out, not a request rate. The usual cause is requests without max_tokens, each reserving 4,096 tokens until it finishes.', example: '' },
           { term: 'I raised a limit and nothing changed yet', text: 'A raised limit refills at the new rate; it does not jump to full. Within a minute the caller sees the new rate.', example: '' },
           { term: 'Rate limiting is off but bad keys still get 429', text: 'Expected. Failed sign-ins is a security control and is not governed by the master switch; it has its own flag in appsettings.', example: '' },
           { term: 'The save was refused with a conflict', text: 'Someone else saved since you loaded the page. Press Reload, then apply your change again. Nothing of yours was written.', example: '' },
@@ -562,6 +578,21 @@
         tip: 'این‌طور فکر کنید: «RPM برای حالت پایدار، Burst برای لحظهٴ اول، Streams برای پاسخ‌های طولانی». اغلب استقرارها به Burst متوسطی (۱۰ تا ۲۰ درصد RPM) نیاز دارند تا کلاینت‌هایی که چند فراخوانی هم‌زمان می‌زنند به‌خاطر شلوغیِ لحظه‌ای رد نشوند.'
       },
       {
+        id: 'tokens',
+        title: 'عدد چهارم: TPM، توکن در دقیقه',
+        intro: 'RPM درخواست‌ها را می‌شمارد، و یک درخواست ممکن است ده توکن باشد یا صد هزار. TPM مقدار توکن مدلی را که درخواست‌دهنده در یک دقیقه خرج می‌کند محدود می‌کند، پرامپت و پاسخ با هم. هر سطح، قاعده یا پنجره می‌تواند آن را داشته باشد، تنها یا کنار سه عدد دیگر.',
+        items: [
+          { term: 'TPM — توکن در دقیقه', text: 'یک بخش (پارتیشن) در هر دقیقه چند توکن مدل می‌تواند خرج کند. ۰ یعنی بدون محدودیت توکن، و هر سطح تا وقتی عددی برایش نگذارید همین را دارد. سطل به اندازهٴ یک دقیقه ظرفیت دارد و پیوسته پر می‌شود؛ Burst روی آن نیست.', example: 'تننت «acme»: ۶۰۰ RPM، ۶۰ Burst، ۲٬۰۰۰٬۰۰۰ TPM. acme می‌تواند ۶۰۰ درخواست در دقیقه بفرستد به شرطی که روی هم از دو میلیون توکن بیشتر نشوند.' },
+          { term: 'اول رزرو، بعد تسویه', text: 'گیت‌وی پیش از پاسخ مدل نمی‌داند یک درخواست چقدر توکن می‌برد. هنگام پذیرش یک برآورد رزرو می‌کند: اندازهٴ بدنهٴ درخواست تقسیم بر چهار، به‌علاوهٴ max_tokens، و حداکثر به اندازهٴ طول کانتکست مدل. وقتی پاسخ تمام شد، مقداری که بک‌اند گزارش کرده جای برآورد را می‌گیرد. توکن‌های مصرف‌نشده همان لحظه برمی‌گردند؛ مصرف بیشتر از برآورد به‌صورت بدهی می‌ماند و درخواست‌های بعدی باید منتظر جبرانش بمانند.', example: 'درخواستی با پرامپت ۲٬۰۰۰ توکنی و max_tokens برابر ۱٬۰۰۰ حدود ۳٬۰۰۰ توکن رزرو می‌کند. پاسخ روی هم ۲٬۳۰۰ توکن مصرف کرده، پس در پایان ۷۰۰ توکن به سطل برمی‌گردد.' },
+          { term: 'درخواست‌دهنده باید max_tokens بگذارد', text: 'درخواست چت بدون max_tokens تا پایانش ۴٬۰۹۶ توکن برای پاسخ رزرو می‌کند (RateLimiting:TokenReservationDefaultMaxTokens در appsettings). تیمی که هم‌زمان درخواست‌های طولانی زیادی دارد، در حالی رد می‌شود که بودجه‌ای را نگه داشته که هرگز خرج نمی‌کند. درخواست امبدینگ برای پاسخ چیزی رزرو نمی‌کند.', example: 'بیست درخواست هم‌زمان بدون max_tokens حدود ۸۲٬۰۰۰ توکن از محدودیت ۱۰۰٬۰۰۰ TPM را نگه می‌دارند، هر قدر هم پاسخ‌هایشان کوتاه باشد.' },
+          { term: 'ردشدن به‌خاطر توکن', text: 'همان HTTP 429 و Retry-After ردِ نرخ درخواست است، پس کلاینتی که از قبل عقب‌نشینی می‌کند به تغییری نیاز ندارد. پاسخ هدر X-33pol-RateLimit-Unit: tokens دارد و هدرهای Limit و Remaining در آن توکن می‌شمارند. Retry-After زمانی است که همین درخواست جا می‌شود، پس پرامپت کوچک‌تر یا max_tokens کمتر هم کمک می‌کند. توکنِ درخواستی که همان درخواست برداشته بود پس داده می‌شود: ردِ توکنی از RPM کم نمی‌کند.', example: 'X-33pol-RateLimit-Scope: tenant همراه با X-33pol-RateLimit-Unit: tokens یعنی توکن در دقیقهٴ تننت تمام شده، نه درخواست در دقیقه‌اش.' },
+          { term: 'TPM در قاعدهٴ تننت', text: 'قاعدهٴ تننت با RPM صفر و یک TPM، نرخ درخواست پلن را نگه می‌دارد و فقط محدودیت توکن را جایگزین می‌کند. قاعدهٴ تننتی که RPM خودش را دارد کل سطح تننت است، پس TPM آن هم مال تننت است، حتی اگر صفر باشد.', example: 'سطح پیش‌فرض ۳۰۰ RPM، بدون محدودیت توکن. قاعدهٴ تننت برای acme: ۰ RPM، ۰ Burst، ۰ Streams، ۱٬۵۰۰٬۰۰۰ TPM. acme همان ۳۰۰ RPM را دارد و حالا به ۱٫۵ میلیون توکن در دقیقه هم محدود است.' },
+          { term: 'TPM در پنجره', text: 'پنجره در بازهٴ خودش کل سطح است. پنجره‌ای که TPM را ۰ بگذارد، تا وقتی برقرار است محدودیت توکن قاعده‌اش را برمی‌دارد؛ پس این عدد را در هر پنجره‌ای که باید آن را نگه دارد هم وارد کنید.', example: '' },
+          { term: 'حدود', text: 'TPM از ۰ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰. «ورودهای ناموفق» نمی‌تواند TPM داشته باشد: اعتبارنامهٴ ردشده توکنی خرج نمی‌کند.', example: '' }
+        ],
+        tip: 'اولین TPM را از مصرف واقعی درخواست‌دهنده انتخاب کنید: صفحهٴ «مصرف و هزینه» توکن را به‌ازای تننت و کلید نشان می‌دهد. از عددی بالاتر از شلوغ‌ترین دقیقه‌ای که می‌بینید شروع کنید و بعد سخت‌تر کنید؛ محدودیتی که زیر ترافیک عادی باشد درخواست‌هایی را رد می‌کند که امروز پذیرفته می‌شوند.'
+      },
+      {
         id: 'tiers',
         title: 'سطح‌ها: پیش‌فرض، پلن، تننت',
         intro: 'سطح یعنی یک تننت چقدر مجاز است. همهٴ کلیدهای API یک تننت از یک سطل برمی‌دارند، پس تننتی با سه کلید یک سهمیه می‌گیرد، نه سه.',
@@ -666,6 +697,7 @@
         items: [
           { term: 'قاعده‌ام کاری نمی‌کند', text: 'هدف را برای اشتباه تایپی بررسی کنید: هدف‌ها اعتبارسنجی نمی‌شوند، پس شناسهٴ غلط ذخیره می‌شود و هیچ‌وقت منطبق نمی‌شود. کلید اصلی و کلید «روشن» قاعده را بررسی کنید. ببینید پنجره‌ای همین حالا آن را متوقف نکرده باشد (ردیف قاعده می‌گوید «اکنون برقرار»).', example: '' },
           { term: 'درخواست‌دهنده با قاعدهٴ سخاوتمندانه 429 می‌گیرد', text: 'دامنهٴ دیگری سخت‌تر محدود می‌کند: سطح تننتش، یک قاعدهٴ کلید، یا سقف گیت‌وی. هدر X-33pol-RateLimit-Scope در پاسخ ردشده دامنه را نام می‌برد. «پیش‌نمایش در» با زمان فعلی نشان می‌دهد هر قاعده چه چیزی را اعمال می‌کند.', example: '' },
+          { term: 'درخواست‌دهنده خیلی پایین‌تر از RPM خودش رد می‌شود', text: 'هدر X-33pol-RateLimit-Unit را در پاسخ ردشده ببینید. tokens یعنی یک محدودیت توکن در دقیقه تمام شده، نه نرخ درخواست. علت معمول درخواست‌های بدون max_tokens است که هر کدام تا پایانش ۴٬۰۹۶ توکن رزرو می‌کند.', example: '' },
           { term: 'محدودیت را بالا بردم و هنوز تغییری نکرده', text: 'محدودیت بالاتر با نرخ جدید پر می‌شود؛ یک‌باره پر نمی‌شود. در کمتر از یک دقیقه درخواست‌دهنده نرخ جدید را می‌بیند.', example: '' },
           { term: 'محدودیت نرخ خاموش است اما کلیدهای نامعتبر هنوز 429 می‌گیرند', text: 'طبیعی است. «ورودهای ناموفق» یک کنترل امنیتی است و تابع کلید اصلی نیست؛ پرچم خودش را در appsettings دارد.', example: '' },
           { term: 'ذخیره با تداخل رد شد', text: 'کس دیگری از زمان بارگذاری صفحه ذخیره کرده است. «بازخوانی» بزنید، بعد تغییرتان را دوباره اعمال کنید. هیچ‌چیز از شما نوشته نشده است.', example: '' },

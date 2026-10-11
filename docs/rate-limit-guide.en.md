@@ -8,6 +8,7 @@
 
 - [What rate limiting does here](#overview)
 - [The three numbers: RPM, Burst, Streams](#numbers)
+- [The fourth number: TPM, tokens per minute](#tokens)
 - [Tiers: default, plan, tenant](#tiers)
 - [Rule scopes: the eight kinds](#scopes)
 - [How rules, tiers and windows combine](#combine)
@@ -68,6 +69,38 @@ Every tier, rule and window is the same three numbers. They describe a token buc
 **Bounds** — RPM 1 to 1,000,000 (0 allowed in rules), Burst 0 to 1,000,000, Streams 0 to 10,000. The drawer that owns a field refuses a value outside these before you can save.
 
 > **Tip** Think “RPM for the steady state, Burst for the first moment, Streams for long-running answers”. Most deployments need a modest burst (10–20 % of RPM) so clients that fan out a few calls are not refused for being briefly busy.
+
+<a id="tokens"></a>
+
+## The fourth number: TPM, tokens per minute
+
+RPM counts requests, and a request may be ten tokens or a hundred thousand. TPM limits what a caller spends in model tokens a minute, prompt and completion together. Any tier, rule or window may carry one, alone or beside the other three numbers.
+
+**TPM — tokens per minute** — How many model tokens a partition may spend a minute. 0 means no token limit, which is what every tier has until you set one. The bucket holds one minute’s worth and refills continuously; there is no burst on top.
+
+> *Example:* Tenant “acme”: 600 rpm, 60 burst, 2,000,000 tpm. acme may send 600 requests a minute as long as together they stay inside two million tokens.
+
+**Reserved first, settled afterwards** — The gateway cannot know what a request will cost before the model answers. On admission it reserves an estimate: the size of the request body divided by four, plus max_tokens, held to the model’s context length. When the response ends, the estimate is replaced by what the backend reported. Unused tokens go back at once; an overrun stays as debt that the next requests wait out.
+
+> *Example:* A request with a 2,000-token prompt and max_tokens 1,000 reserves about 3,000. The answer used 2,300 in all, so 700 go back to the bucket when it ends.
+
+**Callers should set max_tokens** — A chat request without max_tokens reserves 4,096 tokens for the answer until it finishes (RateLimiting:TokenReservationDefaultMaxTokens in appsettings). A team that runs many long requests at once is then refused while holding budget it never spends. An embeddings request reserves nothing for an answer.
+
+> *Example:* Twenty concurrent requests without max_tokens hold about 82,000 tokens of a 100,000 tpm limit, however short their answers turn out.
+
+**A refusal by tokens** — The same HTTP 429 and Retry-After as a request-rate refusal, so a client that already backs off needs no change. The response carries X-33pol-RateLimit-Unit: tokens, and its Limit and Remaining headers then count tokens. Retry-After is the wait until this request fits, so a smaller prompt or a lower max_tokens also helps. The request token the same request took is handed back: a token refusal does not also count against RPM.
+
+> *Example:* X-33pol-RateLimit-Scope: tenant with X-33pol-RateLimit-Unit: tokens: the tenant’s tokens per minute ran out, not its requests per minute.
+
+**TPM in a tenant rule** — A tenant rule with RPM 0 and a TPM keeps the plan’s request rate and replaces only the token limit. A tenant rule with an RPM of its own is the tenant’s whole tier, so its TPM is the tenant’s too, a zero included.
+
+> *Example:* Default tier 300 rpm, no token limit. Tenant rule for acme: 0 rpm, 0 burst, 0 streams, 1,500,000 tpm. acme keeps 300 rpm and is now also held to 1.5 million tokens a minute.
+
+**TPM in a window** — A window is the whole tier for its span. One that leaves TPM at 0 lifts its rule’s token limit while it runs, so carry the number into every window that should keep it.
+
+**Bounds** — TPM 0 to 1,000,000,000. Failed sign-ins cannot have one: a refused credential spends no tokens.
+
+> **Tip** Pick a first TPM from what the caller really spends: Usage & cost shows tokens per tenant and per key. Start above the busiest minute you see and tighten from there; a limit set below normal traffic refuses requests that are admitted today.
 
 <a id="tiers"></a>
 
@@ -282,6 +315,8 @@ The usual causes, in the order to check them.
 **My rule does nothing** — Check the target for a typo: targets are not validated, so a wrong id is stored and never matches. Check the master switch and the rule’s On switch. Check whether a window is pausing it right now (the rule row says “In force now”).
 
 **A caller gets 429 despite a generous rule** — Another scope is binding tighter: its tenant tier, a key rule, or the gateway ceiling. The X-33pol-RateLimit-Scope header on the refused response names the scope. Preview at the current time lists what every rule enforces.
+
+**A caller is refused while well under its RPM** — Look at X-33pol-RateLimit-Unit on the refused response. tokens means a tokens-per-minute limit ran out, not a request rate. The usual cause is requests without max_tokens, each reserving 4,096 tokens until it finishes.
 
 **I raised a limit and nothing changed yet** — A raised limit refills at the new rate; it does not jump to full. Within a minute the caller sees the new rate.
 
