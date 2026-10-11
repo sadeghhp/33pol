@@ -135,19 +135,23 @@ tests:
               runbook: docs/runbooks/high-error-rate.md
 
   # Every stream answers within a second for a day, then every stream takes between 5 and 10.
+  # The slow phase is light against the day of history so the baseline barely moves while the
+  # alert fires: the description reads the baseline's latest sample, and whether that is this
+  # minute's or the last one's depends on the order promtool evaluates the two groups in. At 10
+  # slow streams a minute the two differed in the last digit (975.7ms against 976.4ms).
   - name: time to first token well above the weekly baseline warns
     interval: 1m
     input_series:
       - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="1"}'
-        values: '0+10x1440 14400x60'
+        values: '0+1000x1440 1440000x60'
       - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="5"}'
-        values: '0+10x1440 14400x60'
+        values: '0+1000x1440 1440000x60'
       - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="10"}'
-        values: '0+10x1500'
+        values: '0+1000x1440 1440000+2x60'
       - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="+Inf"}'
-        values: '0+10x1500'
+        values: '0+1000x1440 1440000+2x60'
       - series: 'gateway_time_to_first_token_seconds_count{model="qwen3"}'
-        values: '0+10x1500'
+        values: '0+1000x1440 1440000+2x60'
     alert_rule_test:
       - eval_time: 1430m
         alertname: GatewayTimeToFirstTokenHigh
@@ -162,7 +166,7 @@ tests:
               summary: Time to first token for qwen3 is well above its weekly baseline
               description: >-
                 The p95 time to first token for qwen3 has been 9.75s for 15 minutes, more than 50%
-                above its p95 over the last 7 days (975.7ms).
+                above its p95 over the last 7 days (950.1ms).
               runbook: docs/runbooks/high-error-rate.md#slow-not-failing
 
   - name: a restart is reported once and is not also a configuration change
