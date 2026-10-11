@@ -21,7 +21,8 @@ import {
   tenantRules,
   tenantUsageRow,
 } from '../../domain/tenantLimits';
-import { closeDrawer, openKeyAccessDrawer, saveGrants, toggleModel, useKeyGrantsStore } from '../../stores/keyGrants';
+import { openKeyAccessDrawer } from '../../stores/keyGrants';
+import { KeyModelAccessDrawer } from '../../components/KeyModelAccessDrawer';
 import { DEFAULT_NEW_KEY, createKey, useKeysStore, type NewKeyDraft } from '../../stores/keys';
 import { useModelOptions } from '../../stores/modelOptions';
 import {
@@ -62,7 +63,6 @@ export default function TenantDetailPage() {
   const drawers = useRateLimitDrawersStore();
   const activity = useRateLimitActivityStore();
   const models = useModelOptions();
-  const grants = useKeyGrantsStore();
 
   const [keyFilter, setKeyFilter] = createSignal('');
   const [keyStatus, setKeyStatus] = createSignal('active');
@@ -713,20 +713,7 @@ export default function TenantDetailPage() {
         </Show>
       </Drawer>
 
-      <Drawer open={grants.drawerOpen()} title={`Model access — ${grants.keyLabel()}`} onClose={() => closeDrawer()}>
-        <Show when={grants.loading()}><p class="loading-hint">Loading…</p></Show>
-        <Show when={!grants.loading()}>
-          <For each={grants.registryModels()}>
-            {(m) => (
-              <label class="checkbox-row">
-                <input type="checkbox" checked={grants.selected().includes(m.id)} onChange={() => toggleModel(m.id)} />
-                {m.label}
-              </label>
-            )}
-          </For>
-          <Button onClick={() => void saveGrants()} disabled={grants.saving()}>{grants.saving() ? 'Saving…' : 'Save access'}</Button>
-        </Show>
-      </Drawer>
+      <KeyModelAccessDrawer />
     </section>
   );
 }

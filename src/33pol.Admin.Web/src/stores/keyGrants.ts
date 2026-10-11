@@ -1,5 +1,11 @@
-import { createSignal } from 'solid-js';
-import { buildReplaceGrantsPayload, type ModelGrantsResponse } from '../domain/keyGrants';
+import { createMemo, createSignal } from 'solid-js';
+import {
+  buildGrantChoices,
+  buildReplaceGrantsPayload,
+  normalizeGrantModels,
+  type GrantModel,
+  type ModelGrantsResponse,
+} from '../domain/keyGrants';
 import { apiClient, handleApiError, pushToast } from './auth';
 import { tenantHeaders } from './keys';
 
@@ -8,9 +14,16 @@ const [keyId, setKeyId] = createSignal('');
 const [keyLabel, setKeyLabel] = createSignal('');
 const [keyTenantId, setKeyTenantId] = createSignal('');
 const [selected, setSelected] = createSignal<string[]>([]);
-const [registryModels, setRegistryModels] = createSignal<Array<{ id: string; label: string }>>([]);
+// Null when the registry could not be read: it is the operator's, and a tenant's own admin may
+// still set its keys' access.
+const [registryModels, setRegistryModels] = createSignal<GrantModel[] | null>(null);
+// Null when the tenant may call every model.
+const [tenantAllowed, setTenantAllowed] = createSignal<string[] | null>(null);
 const [loading, setLoading] = createSignal(false);
 const [saving, setSaving] = createSignal(false);
+let loadSeq = 0;
+
+const choices = createMemo(() => buildGrantChoices(registryModels(), selected(), tenantAllowed()));
 
 export function useKeyGrantsStore() {
   return {
@@ -20,6 +33,7 @@ export function useKeyGrantsStore() {
     selected,
     setSelected,
     registryModels,
+    choices,
     loading,
     saving,
     closeDrawer,
@@ -28,51 +42,77 @@ export function useKeyGrantsStore() {
   };
 }
 
-async function loadRegistryModels(): Promise<void> {
+/** What is registered and serving now. Read on every open, so the picker follows the registry. */
+async function loadRegistryModels(): Promise<GrantModel[] | null> {
   try {
-    const data = await apiClient.apiJson<Array<{ model?: { id?: string }; id?: string }>>('/admin/api/models');
-    const list = Array.isArray(data) ? data : [];
-    setRegistryModels(
-      list.map((item) => {
-        const m = (item.model as { id?: string } | undefined) ?? item;
-        const id = String(m.id ?? '');
-        return { id, label: id };
-      }).filter((m) => m.id),
-    );
+    const [models, backends] = await Promise.all([
+      apiClient.apiJson<unknown>('/admin/api/models'),
+      // Health only adds a note to a row; the picker works without it.
+      apiClient.apiJson<unknown>('/admin/api/backends').catch(() => null),
+    ]);
+    return Array.isArray(models) ? normalizeGrantModels(models, backends) : null;
   } catch (e) {
     handleApiError(e, 'keys');
+    return null;
+  }
+}
+
+/** The models the key's tenant may call, or null for all of them. A key cannot be given more. */
+async function loadTenantAllowed(tenantId: string): Promise<string[] | null> {
+  try {
+    const body = await apiClient.apiJson<ModelGrantsResponse>(
+      '/admin/api/tenant/model-grants',
+      { headers: tenantHeaders(tenantId) },
+    );
+    const ids = body?.modelIds ?? [];
+    return body?.usesDefaultAccess || ids.length === 0 ? null : [...ids];
+  } catch {
+    // Not known: the gateway still refuses a grant outside the tenant's models.
+    return null;
   }
 }
 
 export async function openKeyAccessDrawer(key: Record<string, unknown>): Promise<void> {
   const id = String(key.id ?? '');
   if (!id) return;
+  const seq = ++loadSeq;
+  const tenantId = typeof key.tenantId === 'string' ? key.tenantId : '';
   setKeyId(id);
   setKeyLabel(String(key.label ?? key.keyPrefix ?? id));
-  setKeyTenantId(typeof key.tenantId === 'string' ? key.tenantId : '');
+  setKeyTenantId(tenantId);
   setSelected([]);
+  setTenantAllowed(null);
   setDrawerOpen(true);
   setLoading(true);
   try {
-    if (!registryModels().length) await loadRegistryModels();
-    const body = await apiClient.apiJson<ModelGrantsResponse>(
-      `/admin/api/keys/${encodeURIComponent(id)}/model-grants`,
-      { headers: tenantHeaders(keyTenantId()) },
-    );
+    const [registry, allowed, body] = await Promise.all([
+      loadRegistryModels(),
+      loadTenantAllowed(tenantId),
+      apiClient.apiJson<ModelGrantsResponse>(
+        `/admin/api/keys/${encodeURIComponent(id)}/model-grants`,
+        { headers: tenantHeaders(tenantId) },
+      ),
+    ]);
+    if (seq !== loadSeq) return;
+    setRegistryModels(registry);
+    setTenantAllowed(allowed);
     setSelected([...(body?.modelIds ?? [])]);
   } catch (e) {
-    handleApiError(e, 'keys');
+    if (seq === loadSeq) handleApiError(e, 'keys');
   } finally {
-    setLoading(false);
+    if (seq === loadSeq) setLoading(false);
   }
 }
 
 export function closeDrawer(): void {
+  loadSeq++;
   setDrawerOpen(false);
   setKeyId('');
   setKeyLabel('');
   setKeyTenantId('');
   setSelected([]);
+  setTenantAllowed(null);
+  setLoading(false);
 }
 
 export function toggleModel(modelId: string): void {
@@ -90,7 +130,7 @@ export async function saveGrants(): Promise<boolean> {
     await apiClient.apiJson(`/admin/api/keys/${encodeURIComponent(id)}/model-grants`, {
       method: 'PUT',
       headers: tenantHeaders(keyTenantId()),
-      body: JSON.stringify(buildReplaceGrantsPayload(selected())),
+      body: JSON.stringify(buildReplaceGrantsPayload(selected(), registryModels())),
     });
     pushToast('Model access updated.');
     closeDrawer();

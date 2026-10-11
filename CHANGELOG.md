@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Console — a menu for a key's models, and a link to 40sotun
+
+- **A key's model access is a menu with a filter**, in place of one checkbox per registered model.
+  It is read from the gateway every time the drawer opens, where the list used to be read once per
+  page load, so a model registered since is there. It offers the models in service: a stopped model
+  appears only while the key holds it, a model whose backend is down is marked, and a model outside
+  the tenant's chosen models cannot be ticked. The ticked models stay listed under the menu.
+- **A grant on a model that is no longer registered no longer blocks the key.** Deleting a model
+  leaves the grants on it, and the gateway refuses a grants write that names an unregistered model,
+  so such a key could not be changed from the console at all. The grant is now shown as removed and
+  left out of the save.
+- **The rail links to 40sotun** when its hub answers on `/admin/40sotun/healthz`. See
+  `docs/admin-ui.md`, "40sotun (GPUs and models)".
+
 ### Edge — a route for the 40sotun console
 
 - **`/admin/40sotun/` on the gateway's port goes to the 40sotun hub** (`deploy/haproxy/haproxy.cfg`).

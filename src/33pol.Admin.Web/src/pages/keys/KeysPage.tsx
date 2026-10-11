@@ -19,7 +19,8 @@ import {
 import { canGrantKey } from '../../domain/keyGrants';
 import { formatNum, formatTime } from '../../domain/format';
 import type { KeyStatusFilter } from '../../domain/filters';
-import { closeDrawer, openKeyAccessDrawer, saveGrants, toggleModel, useKeyGrantsStore } from '../../stores/keyGrants';
+import { openKeyAccessDrawer } from '../../stores/keyGrants';
+import { KeyModelAccessDrawer } from '../../components/KeyModelAccessDrawer';
 import { queueAddRuleIntent } from '../../stores/rateLimits';
 import {
   DEFAULT_KEY_EDIT,
@@ -64,7 +65,6 @@ function SortHeader(props: { label: string; sortKey: string; current: string; di
 
 export default function KeysPage() {
   const store = useKeysStore();
-  const grants = useKeyGrantsStore();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [createOpen, setCreateOpen] = createSignal(false);
@@ -397,24 +397,7 @@ export default function KeysPage() {
         <Button onClick={submitEdit} disabled={busy()}>Save</Button>
       </Drawer>
 
-      <Drawer open={grants.drawerOpen()} title={`Model access — ${grants.keyLabel()}`} onClose={() => closeDrawer()}>
-        <Show when={grants.loading()}><p class="loading-hint">Loading…</p></Show>
-        <Show when={!grants.loading()}>
-          <For each={grants.registryModels()}>
-            {(m) => (
-              <label class="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={grants.selected().includes(m.id)}
-                  onChange={() => toggleModel(m.id)}
-                />
-                {m.label}
-              </label>
-            )}
-          </For>
-          <Button onClick={() => void saveGrants()} disabled={grants.saving()}>{grants.saving() ? 'Saving…' : 'Save access'}</Button>
-        </Show>
-      </Drawer>
+      <KeyModelAccessDrawer />
 
       <Dialog open={!!revokeId()} title="Revoke API key?" onClose={() => setRevokeId(null)}>
         <p>This will revoke the key immediately. This cannot be undone.</p>

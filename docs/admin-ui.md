@@ -93,6 +93,18 @@ so the one port that is already reachable is the only one that has to be.
 The panels are other people's applications served from the console's origin, so they are outside
 the console's CSP: see the threat model below.
 
+### 40sotun (GPUs and models)
+
+The rail shows a **40sotun** link, under **GPUs and models**, when the GPU and model console is
+deployed beside the gateway. It opens `/admin/40sotun/` in a new tab.
+
+40sotun is not a panel. The gateway does not forward to it and holds no setting for it: the edge
+sends that path to a separate deployment ([deploy/haproxy/haproxy.cfg](../deploy/haproxy/haproxy.cfg)),
+and the hub signs people in itself with an admin key. So there is no panel session, and the link
+is not limited to the Operator role. The console decides whether to show it by asking
+`GET /admin/40sotun/healthz` once per sign-in, without its key. With no hub on the host the edge
+answers 503, with no edge the gateway answers 404, and either way there is no link.
+
 ### Logs vs Errors
 
 Two panes, deliberately different, and the distinction is what keeps either useful:
@@ -238,7 +250,15 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 | Logs | `GET /admin/api/logs?limit=&level=&search=` (response carries `count`, `total`, `capacity`), `DELETE /admin/api/logs` (audited) |
 | Errors | `GET /admin/api/errors/groups`, `GET /admin/api/errors` (occurrences; `?fingerprint=`, `?requestId=`), `GET /admin/api/errors/{id}`, `GET /admin/api/errors/facets`, `GET /admin/api/errors/export?format=json\|csv`, `DELETE /admin/api/errors?confirm=true[&scope=all]` (audited) |
 
-**Per-key model access:** Inference keys start with **no models** allowed. Open **Models** on a key, check the registry models it may call, and save. `GET /v1/models` and inference only expose models in that allowlist (intersected with tenant policy when the tenant is restricted).
+**Per-key model access:** Inference keys start with **no models** allowed. Open **Model access** on a key, tick the models it may call in the menu, and save. `GET /v1/models` and inference only expose models in that allowlist (intersected with tenant policy when the tenant is restricted).
+
+The menu is read from the gateway each time the drawer opens (`GET /admin/api/models`, `/admin/api/backends`, and the tenant's own `model-grants`), so it follows the registry:
+
+- It lists the models **in service**. One whose backend is failing its health check is marked **down** and can still be ticked: access is a decision, and it outlasts an outage.
+- A **stopped** model is listed only while the key holds it, so it can be taken away but not handed out.
+- A model outside the tenant's chosen models is listed and cannot be ticked; the gateway refuses that write.
+- A model the key holds that is no longer registered is marked **removed**, and its grant is left out of the save. Deleting a model does not delete the grants on it, and the gateway refuses a write that names an unregistered model, so one such grant would otherwise block every later change to the key.
+- The registry is the operator's. For any other admin key the menu shows only what the key already holds, to untick.
 
 **API key metadata:** Create or **Edit** keys with **Label**, **Assignee**, **Cost center**, and **Description**. Assignee is for ownership display; cost center is independent and drives FinOps rollups when set (overrides tenant default on inference). List with `GET /admin/api/keys?includeUsageSummary=true` for month-to-date cost/request counts and **Last used**.
 
