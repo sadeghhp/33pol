@@ -63,6 +63,7 @@ export function useRoutingStore() {
     loadModels: (opts?: { force?: boolean }) => loadModels(opts),
     loadBackends: (opts?: { force?: boolean }) => loadBackends(opts),
     setModelState,
+    setBackendState,
     isModelStopped,
   };
 }
@@ -128,5 +129,27 @@ export async function setModelState(id: string, action: 'stop' | 'start'): Promi
   } catch (e) {
     handleApiError(e, 'routing');
     throw e;
+  }
+}
+
+/**
+ * Takes one backend of a model out of the choice for new requests, or puts it back. Requests it
+ * is already answering finish; its "in flight" count in the table reaches 0 when it has emptied.
+ */
+export async function setBackendState(id: string, backend: string, action: 'stop' | 'start'): Promise<void> {
+  const failed = action === 'stop' ? 'Could not stop backend.' : 'Could not start backend.';
+  try {
+    const body = await apiClient.apiJson<{ success?: boolean; message?: string }>(
+      `/admin/api/models/${encodeURIComponent(id)}/backends/${encodeURIComponent(backend)}/${action}`,
+      { method: 'POST' },
+    );
+    if (body?.success === false) {
+      pushToast(body.message || failed, 'error');
+      return;
+    }
+    pushToast(body?.message || (action === 'stop' ? 'Backend stopped.' : 'Backend started.'));
+    await Promise.all([loadBackends({ force: true }), loadModels({ force: true })]);
+  } catch (e) {
+    handleApiError(e, 'routing');
   }
 }

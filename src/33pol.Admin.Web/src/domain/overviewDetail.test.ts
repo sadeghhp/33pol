@@ -72,6 +72,18 @@ describe('backends', () => {
     expect(backendRows(summary, NOW).map((b) => b.modelId)).toEqual(['down', 'busy', 'idle']);
   });
 
+  it('backendRows_namesTheBackendWhenAModelHasItsOwn', () => {
+    const rows = backendRows({
+      backends: [
+        { modelId: 'm1', backend: 'default', url: 'http://x' },
+        { modelId: 'm2', backend: 'a', url: 'http://a' },
+        { modelId: 'm2', backend: 'b', url: 'http://b' },
+      ],
+    }, NOW);
+    expect(rows.map((b) => b.modelId).sort()).toEqual(['m1', 'm2 / a', 'm2 / b']);
+    expect(new Set(rows.map((b) => b.key)).size).toBe(3);
+  });
+
   it('backendRows_classifiesHealthCircuitLoadAndErrorRate', () => {
     const [down, busy, idle] = backendRows(summary, NOW);
     expect(down.dotClass).toBe('dot-fail');

@@ -25,6 +25,7 @@ const baseDraft = (): ModelEditDraft => ({
   _hadPricing: false,
   _existing: false,
   _originalId: '',
+  _backends: [],
 });
 
 describe('normalizeModelItem', () => {
@@ -37,6 +38,35 @@ describe('normalizeModelItem', () => {
     expect(row.id).toBe('m1');
     expect(row.hasUpstreamCredential).toBe(true);
     expect(row.pricing?.inputPricePerMillionTokens).toBe(1);
+  });
+});
+
+describe('a model with several backends', () => {
+  const backends = [
+    { name: 'a', url: 'http://a', maxContextLength: 262144, state: 'serving' },
+    { name: 'b', url: 'http://b', maxContextLength: 1000000, state: 'stopped' },
+  ];
+
+  it('readsItsBackendsFromTheListItem', () => {
+    const row = normalizeModelItem({ model: { id: 'm1', url: 'http://a', backends } });
+    expect(row.backends.map((b) => b.name)).toEqual(['a', 'b']);
+    expect(row.backends[1].state).toBe('stopped');
+  });
+
+  it('sendsNoCredential_theGatewayWouldNotKnowWhichBackendItIsFor', () => {
+    const draft = { ...baseDraft(), _existing: true, _backends: backends, apiKey: 'sk-x', clearApiKey: true };
+    const body = buildModelWriteBody(draft);
+    expect(body.apiKey).toBeNull();
+    expect(body.clearApiKey).toBe(false);
+  });
+
+  it('isSavedWithoutAUrl_whenItsBackendsAreManagedOneByOne', () => {
+    const several = { ...baseDraft(), url: '', _existing: true, _backends: backends };
+    expect(validateModelDraft(several)).toBe('');
+    const none = { ...baseDraft(), url: '', _existing: true, _backends: [] };
+    expect(validateModelDraft(none)).toBe('');
+    const one = { ...baseDraft(), url: '', _existing: true, _backends: [backends[0]] };
+    expect(validateModelDraft(one)).toContain('required');
   });
 });
 
