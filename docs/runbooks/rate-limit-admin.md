@@ -391,7 +391,9 @@ What to change:
   Rules only tighten, so this bounds it without touching the others.
   `scripts/rate-limit-cap-keys.py` does this for every key that has no rule yet: it prints the
   cap each key would get beside what it sent recently, changes nothing until told to apply the
-  plan it wrote, and saves the current configuration as a rollback first.
+  plan it wrote, and saves the current configuration as a rollback first. Run it with an
+  Operator key: it then covers every tenant, caps each key at a share of its own tenant's tier,
+  and leaves a tenant's only key alone. With another admin key it sees that key's tenant only.
 - The tenant has outgrown its tier: raise the tenant rule or move it to a larger plan.
 - A model ceiling is binding: raise it only if the backend has the room, which
   `gateway_bulkhead_queued` and the backend's own queue will tell you.

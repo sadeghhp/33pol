@@ -145,6 +145,81 @@ class PlanCapsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cap_keys.plan_caps(config(), [], max_share=share, floor_rpm=5)
 
+    def test_a_key_is_capped_at_a_share_of_its_own_tenants_tier(self):
+        rules = [
+            {"scope": "tenant", "target": "fanus", "rpm": 600, "burst": 60, "maxConcurrentStreams": 10},
+            {"scope": "tenant", "target": "T-STREAMS", "rpm": 0, "burst": 0, "maxConcurrentStreams": 4},
+            {"scope": "tenant", "target": "off", "rpm": 900, "burst": 0, "maxConcurrentStreams": 0,
+             "enabled": False},
+        ]
+        settings = config(rules)
+        settings["plans"] = {"pro": {"rpm": 1000, "burst": 100, "maxConcurrentStreams": 50}}
+        keys = [
+            {"id": "A", "tenantId": "t-fanus", "tenantSlug": "fanus"},
+            {"id": "B", "tenantId": "t-fanus", "tenantSlug": "fanus"},
+            {"id": "C", "tenantId": "t-streams", "tenantSlug": "streams"},
+            {"id": "D", "tenantId": "t-streams", "tenantSlug": "streams"},
+            {"id": "E", "tenantId": "t-pro", "tenantSlug": "pro-team", "planSlug": "pro"},
+            {"id": "F", "tenantId": "t-pro", "tenantSlug": "pro-team", "planSlug": "pro"},
+            {"id": "G", "tenantId": "t-off", "tenantSlug": "off"},
+            {"id": "H", "tenantId": "t-off", "tenantSlug": "off"},
+        ]
+
+        proposed, decisions = cap_keys.plan_caps(settings, keys, max_share=0.5, floor_rpm=5)
+
+        caps = {r["target"]: (r["rpm"], r["burst"], r["maxConcurrentStreams"]) for r in proposed["rules"][3:]}
+        self.assertEqual(caps["A"], (300, 30, 5))    # the tenant rule, matched by slug
+        self.assertEqual(caps["C"], (60, 8, 2))      # rpm 0 keeps the default rate, replaces streams
+        self.assertEqual(caps["E"], (500, 50, 25))   # the tenant's plan
+        self.assertEqual(caps["G"], (60, 8, 15))     # a rule that is off does not apply
+        self.assertEqual(decisions[0]["tenant"], "fanus")
+
+    def test_the_only_active_key_of_a_tenant_is_left_alone(self):
+        keys = [
+            {"id": "A", "tenantId": "t1", "tenantSlug": "one"},
+            {"id": "B", "tenantId": "t1", "tenantSlug": "one", "revokedAt": "2026-01-01T00:00:00Z"},
+            {"id": "C", "tenantId": "t2", "tenantSlug": "two"},
+            {"id": "D", "tenantId": "t2", "tenantSlug": "two"},
+        ]
+
+        proposed, decisions = cap_keys.plan_caps(config(), keys, max_share=0.4, floor_rpm=5)
+
+        self.assertEqual([r["target"] for r in proposed["rules"]], ["C", "D"])
+        self.assertEqual(decisions[0]["action"], "skip: only key in tenant")
+
+    def test_an_operator_key_lists_the_keys_of_every_active_tenant(self):
+        class Operator:
+            def __init__(self):
+                self.asked = []
+
+            def call(self, method, path, body=None, if_match=None, tenant=None):
+                self.asked.append((path, tenant))
+                if path == "/admin/api/tenants":
+                    return 200, [{"id": "t1", "slug": "easy", "planSlug": "pro"},
+                                 {"id": "t2", "slug": "gone", "isActive": False}]
+                return 200, [{"id": "A", "label": "main"}]
+
+        gateway = Operator()
+        keys, every_tenant = cap_keys.keys_of_every_tenant(gateway)
+
+        self.assertTrue(every_tenant)
+        self.assertEqual(gateway.asked, [("/admin/api/tenants", None), ("/admin/api/keys", "t1")])
+        self.assertEqual(keys, [{"id": "A", "label": "main", "tenantId": "t1", "tenantSlug": "easy",
+                                 "planSlug": "pro"}])
+
+    def test_a_key_that_may_not_list_tenants_plans_its_own_tenant(self):
+        class TenantAdmin:
+            def call(self, method, path, body=None, if_match=None, tenant=None):
+                return (403, {"code": "operator_required"}) if path.endswith("/tenants") else (200, [{"id": "A"}])
+
+            def get(self, path):
+                return self.call("GET", path)[1]
+
+        keys, every_tenant = cap_keys.keys_of_every_tenant(TenantAdmin())
+
+        self.assertFalse(every_tenant)
+        self.assertEqual(keys, [{"id": "A"}])
+
     def test_the_put_body_carries_only_what_the_api_reads(self):
         body = cap_keys.put_body(config())
 

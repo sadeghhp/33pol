@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Cap every API key inside its tenant's bucket, so one key cannot drain it for the rest.
 
-Every key a tenant holds draws on one bucket (docs/rate-limit-guide.en.md, "Tiers"). On a gateway
-whose keys were all issued from the console there is one tenant, so the default tier is shared by
-the whole deployment and the busiest key decides who else is refused. An `api_key` rule bounds one
+Every key a tenant holds draws on one bucket (docs/rate-limit-guide.en.md, "Tiers"), so the
+busiest key of a tenant decides whether its other keys are refused. An `api_key` rule bounds one
 key inside that bucket, and rules only tighten, so adding one per key is safe to do one at a time.
 This script writes those rules for every key that has none.
+
+With an Operator key it covers every tenant: each key is capped at a share of its own tenant's
+tier (the tenant rule, else the tenant's plan, else the default tier), and a key that is the only
+active one in its tenant is left alone, since it has nobody to drain the bucket for. With any
+other admin key it sees that key's tenant only, and says so.
 
 It plans by default and changes nothing:
 
@@ -24,7 +28,7 @@ in between. To undo it, apply the rollback file the plan step wrote, the same wa
 
 A cap is a share of the tenant tier: `--max-share 0.4` on a 120 rpm tier caps each key at 48 rpm.
 `--tier-rpm`, `--tier-burst` and `--tier-streams` change the default tier in the same plan, and the
-caps are then shares of the new numbers. `--rate-only` leaves streams uncapped on the new rules:
+caps of the tenants on it are then shares of the new numbers. `--rate-only` leaves streams uncapped on the new rules:
 use it until each key's peak of open streams is known, because a stream cap set below a key's
 normal peak refuses traffic that is admitted today. Keys that already have an `api_key` rule, and revoked or
 archived keys, are left alone. Standard library only.
@@ -62,34 +66,40 @@ def plan_caps(config: dict, keys: list[dict], *, max_share: float, floor_rpm: in
         if value is not None:
             default[field] = value
 
-    rpm = int(default.get("rpm", 0))
-    burst = int(default.get("burst", 0))
-    streams = int(default.get("maxConcurrentStreams", 0))
-    if rpm < 1:
+    if int(default.get("rpm", 0)) < 1:
         raise ValueError("the default tier has no rpm to take a share of")
-
-    cap = {
-        "rpm": max(floor_rpm, math.ceil(rpm * max_share)),
-        # A burst is extra tokens above a rate, so it scales with the rate it sits on.
-        "burst": math.ceil(burst * max_share),
-        # 0 streams means unlimited, and a share of unlimited is unlimited. A rule with 0 leaves
-        # the key on the tenant's stream cap, which is what it has without a rule.
-        "maxConcurrentStreams": 0 if rate_only or streams <= 0 else max(1, math.ceil(streams * max_share)),
-    }
 
     rules = list(proposed.get("rules") or [])
     already = {str(r.get("target", "")).lower() for r in rules
                if str(r.get("scope", "")).lower() == "api_key"}
 
+    # Keys that came from a listing per tenant carry their tenant; a tenant with one active key
+    # has nothing to protect that key's bucket from.
+    active_in_tenant: dict[str, int] = {}
+    for key in keys:
+        if key.get("tenantId") and not (key.get("revokedAt") or key.get("archivedAt")):
+            active_in_tenant[key["tenantId"]] = active_in_tenant.get(key["tenantId"], 0) + 1
+
     decisions = []
     for key in keys:
         key_id = str(key.get("id", ""))
         label = key.get("label") or key.get("keyPrefix") or key_id
-        row = {"id": key_id, "label": label, **cap}
+        rpm, burst, streams = tenant_tier(proposed, key)
+        cap = {
+            "rpm": max(floor_rpm, math.ceil(rpm * max_share)),
+            # A burst is extra tokens above a rate, so it scales with the rate it sits on.
+            "burst": math.ceil(burst * max_share),
+            # 0 streams means unlimited, and a share of unlimited is unlimited. A rule with 0 leaves
+            # the key on the tenant's stream cap, which is what it has without a rule.
+            "maxConcurrentStreams": 0 if rate_only or streams <= 0 else max(1, math.ceil(streams * max_share)),
+        }
+        row = {"id": key_id, "label": label, "tenant": key.get("tenantSlug") or "", **cap}
         if key.get("revokedAt") or key.get("archivedAt"):
             row["action"] = "skip: revoked or archived"
         elif key_id.lower() in already:
             row["action"] = "keep: has a rule"
+        elif key.get("tenantId") and active_in_tenant.get(key["tenantId"], 0) < 2:
+            row["action"] = "skip: only key in tenant"
         else:
             row["action"] = "add"
             rules.append({"scope": "api_key", "target": key_id, **cap, "enabled": True})
@@ -100,6 +110,31 @@ def plan_caps(config: dict, keys: list[dict], *, max_share: float, floor_rpm: in
 
     proposed["rules"] = rules
     return proposed, decisions
+
+
+def tenant_tier(config: dict, key: dict) -> tuple[int, int, int]:
+    """(rpm, burst, streams) of the bucket a key draws on, as the gateway resolves it.
+
+    A tenant rule beats the tenant's plan, which beats the default tier. A tenant rule with rpm 0
+    keeps the rate under it and replaces only the stream cap. Schedule windows are not read: the
+    cap is a share of the base tier. A key that carries no tenant is on the default tier.
+    """
+    base = config.get("default") or {}
+    plan = (config.get("plans") or {}).get(key.get("planSlug") or "")
+    if plan and int(plan.get("rpm", 0)) >= 1:
+        base = plan
+    rpm, burst = int(base.get("rpm", 0)), int(base.get("burst", 0))
+    streams = int(base.get("maxConcurrentStreams", 0))
+
+    names = {str(key.get(field)).lower() for field in ("tenantId", "tenantSlug") if key.get(field)}
+    for rule in config.get("rules") or []:
+        if (str(rule.get("scope", "")).lower() == "tenant" and rule.get("enabled", True)
+                and str(rule.get("target", "")).lower() in names):
+            if int(rule.get("rpm", 0)) >= 1:
+                rpm, burst = int(rule["rpm"]), int(rule.get("burst", 0))
+            streams = int(rule.get("maxConcurrentStreams", 0))
+            break
+    return rpm, burst, streams
 
 
 def put_body(config: dict) -> dict:
@@ -120,10 +155,13 @@ class Gateway:
         self._timeout = timeout
 
     def call(self, method: str, path: str, body: dict | None = None,
-             if_match: int | None = None) -> tuple[int, dict | list | None]:
+             if_match: int | None = None, tenant: str | None = None) -> tuple[int, dict | list | None]:
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self._base + path, data=data, method=method)
         request.add_header("Authorization", "Bearer " + self._key)
+        if tenant is not None:
+            # Honoured for an Operator key only: the tenant this admin request acts on.
+            request.add_header("X-33pol-Tenant", tenant)
         if data is not None:
             request.add_header("Content-Type", "application/json")
         if if_match is not None:
@@ -153,6 +191,30 @@ def key_list(answer: dict | list) -> list[dict]:
         if isinstance(answer.get(field), list):
             return answer[field]
     raise SystemExit("GET /admin/api/keys answered a shape this script does not know")
+
+
+def keys_of_every_tenant(gateway: Gateway) -> tuple[list[dict], bool]:
+    """Every tenant's keys, each carrying its tenant, and whether every tenant could be listed.
+
+    Listing tenants and naming one on a request both need an Operator key. Any other admin key, or
+    a gateway from before tenants could be administered, gets its own tenant's keys and False.
+    """
+    status, tenants = gateway.call("GET", "/admin/api/tenants")
+    if status != 200 or not isinstance(tenants, list):
+        return key_list(gateway.get("/admin/api/keys")), False
+
+    keys = []
+    for tenant in tenants:
+        if not tenant.get("isActive", True):
+            continue
+        tenant_id = str(tenant.get("id", ""))
+        status, body = gateway.call("GET", "/admin/api/keys", tenant=tenant_id)
+        if status != 200 or body is None:
+            raise SystemExit(f"GET /admin/api/keys for tenant {tenant.get('slug')} answered {status}: {body}")
+        for key in key_list(body):
+            keys.append({**key, "tenantId": tenant_id, "tenantSlug": tenant.get("slug") or tenant_id,
+                         "planSlug": tenant.get("planSlug")})
+    return keys, True
 
 
 def observed_minutes(report: dict) -> float:
@@ -202,15 +264,16 @@ def print_table(decisions: list[dict], usage: dict[str, dict], default: dict,
         print(f"The gateway restarted {minutes:.0f} minutes ago and its usage history restarted with it. "
               "That is too little to judge a cap by: plan again once it has run for a few hours.")
     print()
-    header = (f"{'key':<34} {'action':<26} {'cap rpm':>7} {'burst':>5} {'streams':>7} {'seen rpm':>8} "
-              f"{'peak':>6} {'refused':>8}")
+    header = (f"{'tenant':<16} {'key':<34} {'action':<26} {'cap rpm':>7} {'burst':>5} {'streams':>7} "
+              f"{'seen rpm':>8} {'peak':>6} {'refused':>8}")
     print(header)
     print("-" * len(header))
-    for row in decisions:
+    for row in sorted(decisions, key=lambda r: r.get("tenant") or ""):
         seen = usage.get(row["id"].lower(), {})
         seen_rpm = seen.get("requestsPerMinute")
         peak = seen.get("peakRequestsInOneMinute")
-        print(f"{str(row['label'])[:34]:<34} {row['action']:<26} {row['rpm']:>7} {row['burst']:>5} "
+        print(f"{str(row.get('tenant') or '')[:16]:<16} "
+              f"{str(row['label'])[:34]:<34} {row['action']:<26} {row['rpm']:>7} {row['burst']:>5} "
               f"{row['maxConcurrentStreams']:>7} "
               f"{'' if seen_rpm is None else format(seen_rpm, '.1f'):>8} "
               f"{'' if peak is None else peak:>6} {seen.get('rejected', ''):>8}")
@@ -253,7 +316,10 @@ def write_json(path: str, value: dict) -> None:
 
 def do_plan(gateway: Gateway, args: argparse.Namespace) -> int:
     config = gateway.get("/admin/api/rate-limits")
-    keys = key_list(gateway.get("/admin/api/keys"))
+    keys, every_tenant = keys_of_every_tenant(gateway)
+    if not every_tenant:
+        print("This key cannot list tenants, so only the keys of its own tenant are planned. "
+              "Use an Operator key to cover every tenant.\n")
     tier = {"rpm": args.tier_rpm, "burst": args.tier_burst, "maxConcurrentStreams": args.tier_streams}
     proposed, decisions = plan_caps(config, keys, max_share=args.max_share,
                                     floor_rpm=args.floor_rpm, tier=tier, rate_only=args.rate_only)

@@ -14,6 +14,15 @@ All notable changes to this project are documented here. Version tags follow [Se
   inference requests are failing". The console's Attention item `error_rate_high` still counts
   every error.
 
+### Scripts — `rate-limit-cap-keys.py` covers every tenant
+
+- **Fixed: the script planned caps for the operator tenant's keys only.** It listed keys without
+  naming a tenant, so once keys were moved into a tenant per team it saw the admin keys and
+  nothing else. With an Operator key it now lists every active tenant's keys, caps each at a
+  share of its own tenant's tier (tenant rule, else plan, else default) and skips a key that is
+  the only active one in its tenant. The table has a tenant column. Any other admin key still
+  plans its own tenant, and the script says so.
+
 ### Docs — tokens per minute in the rate-limit guides
 
 - The in-console guide and `docs/rate-limit-guide.en.md` / `.fa.md` gain a section on `tpm`:
