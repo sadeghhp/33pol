@@ -52,7 +52,42 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(probe.build_request("bge-m3", probe.EMBEDDINGS), {"model": "bge-m3", "input": "gateway probe"})
         self.assertIn("documents", probe.build_request("bge-reranker", probe.RERANK))
 
+    def test_an_ocr_model_is_sent_a_small_image_and_no_tools(self):
+        body = probe.build_request("deepseek-ocr-2", probe.OCR)
+
+        image, text = body["messages"][0]["content"]
+        self.assertEqual(image["type"], "image_url")
+        self.assertTrue(image["image_url"]["url"].startswith("data:image/png;base64,"))
+        self.assertLess(len(image["image_url"]["url"]), 400)
+        self.assertEqual(text["type"], "text")
+        self.assertNotIn("tools", body)
+        self.assertLessEqual(body["max_tokens"], 32)
+        self.assertEqual(probe.PATHS[probe.OCR], "/v1/chat/completions")
+
+    def test_the_probe_image_is_a_png_a_decoder_accepts(self):
+        import base64
+        import struct
+        import zlib
+
+        raw = base64.b64decode(probe.PROBE_IMAGE.split(",", 1)[1])
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", raw[16:24])
+        self.assertEqual((width, height), (64, 64))
+        length = struct.unpack(">I", raw[33:37])[0]
+        self.assertEqual(raw[37:41], b"IDAT")
+        pixels = zlib.decompress(raw[41:41 + length])
+        self.assertEqual(len(pixels), height * (1 + width * 3))
+        self.assertEqual(struct.unpack(">I", raw[41 + length:45 + length])[0], zlib.crc32(raw[37:41 + length]))
+
+    def test_an_ocr_answer_with_no_text_in_it_is_still_an_answer(self):
+        body = json.dumps({"choices": [{"message": {"role": "assistant", "content": ""}}]}).encode()
+
+        self.assertEqual(probe.classify(probe.OCR, 200, body), probe.OK)
+        self.assertEqual(probe.classify(probe.OCR, 500, b"{}"), probe.HTTP_ERROR)
+
     def test_the_kind_is_guessed_from_the_id(self):
+        self.assertEqual(probe.guess_kind("deepseek-ocr-2"), probe.OCR)
+        self.assertEqual(probe.guess_kind("unlimited-ocr"), probe.OCR)
         self.assertEqual(probe.guess_kind("BAAI/bge-reranker-v2-m3"), probe.RERANK)
         self.assertEqual(probe.guess_kind("BAAI/bge-m3"), probe.EMBEDDINGS)
         self.assertEqual(probe.guess_kind("text-embedding-3-small"), probe.EMBEDDINGS)

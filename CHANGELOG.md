@@ -14,6 +14,14 @@ All notable changes to this project are documented here. Version tags follow [Se
   inference requests are failing". The console's Attention item `error_rate_high` still counts
   every error.
 
+### Probe — OCR models
+
+- **`scripts/gateway-probe.py` has an `ocr` kind.** An OCR model was probed as chat, with a
+  strict tool it does not take, so OCR models had to be left out of `PROBE_MODELS`. A model with
+  `ocr` in its id (or `--kind id=ocr`) is now sent a 64 by 64 image in a chat request with no
+  tools, and any 200 with a message counts, an empty one included: the image holds no text.
+  Checked against `deepseek-ocr-2` and `unlimited-ocr` on 2026-10-11.
+
 ### Scripts — `rate-limit-cap-keys.py` covers every tenant
 
 - **Fixed: the script planned caps for the operator tenant's keys only.** It listed keys without

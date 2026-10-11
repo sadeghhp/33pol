@@ -156,7 +156,7 @@ The probe sends each model one real request a minute through the edge, a chat re
 2. In `.env`: `COMPOSE_PROFILES=observability,probe` and `PROBE_API_KEY=<the key>`. On a host without a route to Docker Hub also set `PROBE_IMAGE` to a Python 3 image on your mirror.
 3. `cp config/prometheus-targets/probe.yml.example config/prometheus-targets/probe.yml`, then `docker compose up -d`.
 
-`docker compose logs probe` prints a line for every failed request. The probe guesses whether a model is chat, embeddings or rerank from its id; correct a wrong guess with `PROBE_MODEL_KINDS=model-a=rerank,model-b=embeddings`. Each chat request asks for at most 32 tokens, so the cost is small, but it is one request per model per minute against the probe key's tenant.
+`docker compose logs probe` prints a line for every failed request. The probe guesses whether a model is chat, embeddings, rerank or OCR from its id; correct a wrong guess with `PROBE_MODEL_KINDS=model-a=rerank,model-b=embeddings`. An OCR model (`ocr` in the id, or `model=ocr`) is sent a 64 by 64 image to read and no tools. Each chat or OCR request asks for at most 32 tokens, so the cost is small, but it is one request per model per minute against the probe key's tenant.
 
 A probe on the gateway's own host cannot tell you the host is unreachable. For that, run a second copy on another machine against the public address. It needs only Python 3:
 

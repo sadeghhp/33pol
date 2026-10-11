@@ -4,7 +4,8 @@
 A health check that asks "is the server up" stays green while requests fail. On 2026-10-05 a
 backend had been answering HTTP 500 to every request that carried a `strict: true` tool for five
 days, behind a probe that sent no tools. This probe sends what agents send: a chat request with a
-strict tool, an embeddings request, or a rerank request, through the gateway, with a key of its own.
+strict tool, an embeddings request, a rerank request, or a small image for an OCR model to read,
+through the gateway, with a key of its own.
 
 It runs in two ways.
 
@@ -24,8 +25,8 @@ to learn that the gateway cannot be reached at all, which nothing on its own hos
 
 Models come from `GET /v1/models` on every round, so a model added to the gateway is probed without
 a change here; `--models` names them instead. The listing does not say what a model is for, so the
-kind is guessed from the id (`embed`, `bge`, `e5` are embeddings; `rerank` is rerank; the rest are
-chat) and `--kind id=chat|embeddings|rerank` corrects a guess. A 429 is the probe's own key being
+kind is guessed from the id (`embed`, `bge`, `e5` are embeddings; `rerank` is rerank; `ocr` is OCR;
+the rest are chat) and `--kind id=chat|embeddings|rerank|ocr` corrects a guess. A 429 is the probe's own key being
 rate limited, not the model failing: it is reported as `rate_limited` and does not count as a
 failure. Each request asks for at most 32 tokens. Standard library only.
 """
@@ -33,24 +34,29 @@ failure. Each request asks for at most 32 tokens. Standard library only.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
+import struct
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CHAT = "chat"
 EMBEDDINGS = "embeddings"
 RERANK = "rerank"
-KINDS = (CHAT, EMBEDDINGS, RERANK)
+OCR = "ocr"
+KINDS = (CHAT, EMBEDDINGS, RERANK, OCR)
 
 PATHS = {
     CHAT: "/v1/chat/completions",
     EMBEDDINGS: "/v1/embeddings",
     RERANK: "/v1/rerank",
+    OCR: "/v1/chat/completions",
 }
 
 # The shape that failed for five days unseen: a function tool with strict set and a closed schema.
@@ -69,6 +75,27 @@ STRICT_TOOL = {
     },
 }
 
+def _png(width: int, height: int) -> bytes:
+    """A white image with a black bar across the middle, built without an imaging library."""
+    rows = b""
+    for y in range(height):
+        row = bytearray(b"\xff" * (width * 3))
+        if height // 3 <= y < 2 * height // 3:
+            row[(width // 4) * 3:(3 * width // 4) * 3] = b"\x00" * ((3 * width // 4 - width // 4) * 3)
+        rows += b"\x00" + bytes(row)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+# What an OCR model is sent: a 64 by 64 image, about 200 characters as a data URI. It holds no
+# text, so the answer is not judged: an OCR model that returns an empty string has worked.
+PROBE_IMAGE = "data:image/png;base64," + base64.b64encode(_png(64, 64)).decode("ascii")
+
 OK = "ok"
 RATE_LIMITED = "rate_limited"
 HTTP_ERROR = "http_error"
@@ -80,6 +107,8 @@ def guess_kind(model_id: str) -> str:
     name = model_id.lower()
     if "rerank" in name:
         return RERANK
+    if "ocr" in name:
+        return OCR
     if any(mark in name for mark in ("embed", "bge", "e5-", "-e5", "gte-")):
         return EMBEDDINGS
     return CHAT
@@ -90,6 +119,19 @@ def build_request(model_id: str, kind: str) -> dict:
         return {"model": model_id, "input": "gateway probe"}
     if kind == RERANK:
         return {"model": model_id, "query": "gateway probe", "documents": ["probe", "gateway"]}
+    if kind == OCR:
+        # No tools: an OCR model is not asked to call one, and a server that does not know tools
+        # answers 400 to a request that carries them.
+        return {
+            "model": model_id,
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": PROBE_IMAGE}},
+                {"type": "text", "text": "Read the text in this image."},
+            ]}],
+            "max_tokens": 32,
+            "temperature": 0,
+            "stream": False,
+        }
     return {
         "model": model_id,
         "messages": [{"role": "user", "content": "What is the weather in Tehran? Use the tool."}],
@@ -311,7 +353,7 @@ def parse_kinds(pairs: list[str]) -> dict[str, str]:
     for pair in pairs:
         model, _, kind = pair.rpartition("=")
         if not model or kind not in KINDS:
-            raise ValueError(f"--kind takes id=chat|embeddings|rerank, not {pair!r}")
+            raise ValueError(f"--kind takes id=chat|embeddings|rerank|ocr, not {pair!r}")
         kinds[model] = kind
     return kinds
 
