@@ -3,8 +3,7 @@ import { useSearchParams } from '@solidjs/router';
 import { Button, Field, Select } from '../../components/primitives';
 import { IconActivity, IconBarChart, IconClock, IconDollarSign, IconDownload, IconHash, IconKey } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
-import { apiClient } from '../../stores/auth';
-import { normalizeKeysListResponse } from '../../stores/keys';
+import { fetchAllKeys } from '../../stores/keys';
 import {
   activateUsagePage,
   applyHashUsageParams,
@@ -23,12 +22,13 @@ export default function UsagePage() {
     applyHashUsageParams(params);
     activateUsagePage();
     try {
-      const keys = await apiClient.apiJson<unknown>('/admin/api/keys');
+      // Every tenant's keys for an operator: the report spans all tenants, so its filter must too.
+      const { items } = await fetchAllKeys();
       setKeyOptions(
-        normalizeKeysListResponse(keys).map((k) => ({
-          value: String(k.id ?? ''),
-          label: String(k.label || k.keyPrefix || k.id || 'key'),
-        })),
+        items.map((k) => {
+          const name = String(k.label || k.keyPrefix || k.id || 'key');
+          return { value: String(k.id ?? ''), label: k.tenantSlug ? `${name} · ${String(k.tenantSlug)}` : name };
+        }),
       );
     } catch {
       /* keys optional for filters */

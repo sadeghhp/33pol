@@ -49,7 +49,7 @@ public static class AdminUsageEndpoints
     /// length, the <c>(none)</c> sentinel) is applied identically on every route.
     /// </remarks>
     private sealed record UsageFilter(
-        Guid TenantId,
+        Guid? TenantId,
         DateOnly From,
         DateOnly To,
         string? CostCenter,
@@ -94,6 +94,15 @@ public static class AdminUsageEndpoints
     /// exposed the whole gateway's anonymous request volume, model ids and cost to every tenant.
     /// A non-operator caller asking for them gets a tenant-scoped report, not an error: the flag is
     /// forced to <c>false</c> rather than rejected so existing clients keep working.
+    /// <para>
+    /// <c>allTenants</c> is the same kind of operator-only widening: the report covers every tenant
+    /// rather than the caller's own. Once the keys were moved into a tenant per team, an operator's
+    /// report covered only the handful of keys left in the operator tenant, and the usage those
+    /// keys recorded before the move stayed under the operator tenant while their later usage was
+    /// recorded under the team's — so neither scope alone gave a key's whole history. A tenant named
+    /// with <c>X-33pol-Tenant</c> wins over it, and for anyone else it is ignored, like
+    /// <c>includeAnonymous</c>, so older consoles that never send it see no change.
+    /// </para>
     /// </remarks>
     private static async Task<(UsageFilter? Filter, IResult? Error)> TryBindFilterAsync(
         HttpContext httpContext,
@@ -103,21 +112,27 @@ public static class AdminUsageEndpoints
         string? costCenter,
         Guid? apiKeyId,
         bool? includeAnonymous,
-        string? modelId)
+        string? modelId,
+        bool? allTenants)
     {
-        if (!AdminTenantScope.TryResolve(httpContext, out var tenantId))
+        if (!AdminTenantScope.TryResolve(httpContext, out var resolvedTenantId))
         {
             return (null, AdminTenantScope.Denied());
         }
 
-        var anonymousAllowed = false;
-        if (includeAnonymous == true)
+        var isOperator = false;
+        if (includeAnonymous == true || allTenants == true)
         {
             var operatorCheck = await authorization
                 .AuthorizeAsync(httpContext.User, httpContext, GatewayAuthPolicies.Operator)
                 .ConfigureAwait(false);
-            anonymousAllowed = operatorCheck.Succeeded;
+            isOperator = operatorCheck.Succeeded;
         }
+
+        var anonymousAllowed = includeAnonymous == true && isOperator;
+        Guid? tenantId = allTenants == true && isOperator && !AdminTenantScope.IsOverridden(httpContext)
+            ? null
+            : resolvedTenantId;
 
         var toDate = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var fromDate = from ?? toDate.AddDays(-(DefaultUsageWindowDays - 1));
@@ -156,9 +171,10 @@ public static class AdminUsageEndpoints
         Guid? apiKeyId,
         bool? includeAnonymous,
         string? modelId,
+        bool? allTenants,
         CancellationToken cancellationToken)
     {
-        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId)
+        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId, allTenants)
             .ConfigureAwait(false);
         if (filter is null)
         {
@@ -181,11 +197,12 @@ public static class AdminUsageEndpoints
         Guid? apiKeyId,
         bool? includeAnonymous,
         string? modelId,
+        bool? allTenants,
         CancellationToken cancellationToken)
     {
         // The forecast has its own window (trailing complete days + month to date), so the report's
         // from/to are deliberately not accepted here; the other filters are shared.
-        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, null, null, costCenter, apiKeyId, includeAnonymous, modelId)
+        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, null, null, costCenter, apiKeyId, includeAnonymous, modelId, allTenants)
             .ConfigureAwait(false);
         if (filter is null)
         {
@@ -219,11 +236,12 @@ public static class AdminUsageEndpoints
         string? costCenter,
         bool? includeAnonymous,
         string? modelId,
+        bool? allTenants,
         int? limit,
         string? cursor,
         CancellationToken cancellationToken)
     {
-        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId)
+        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId, allTenants)
             .ConfigureAwait(false);
         if (filter is null)
         {
@@ -254,9 +272,10 @@ public static class AdminUsageEndpoints
         Guid? apiKeyId,
         bool? includeAnonymous,
         string? modelId,
+        bool? allTenants,
         CancellationToken cancellationToken)
     {
-        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId)
+        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId, allTenants)
             .ConfigureAwait(false);
         if (filter is null)
         {
@@ -280,11 +299,12 @@ public static class AdminUsageEndpoints
         Guid? apiKeyId,
         bool? includeAnonymous,
         string? modelId,
+        bool? allTenants,
         string? format,
         string? dataset,
         CancellationToken cancellationToken)
     {
-        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId)
+        var (filter, error) = await TryBindFilterAsync(httpContext, authorization, from, to, costCenter, apiKeyId, includeAnonymous, modelId, allTenants)
             .ConfigureAwait(false);
         if (filter is null)
         {

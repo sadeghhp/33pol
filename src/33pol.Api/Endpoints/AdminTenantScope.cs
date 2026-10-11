@@ -58,6 +58,10 @@ internal static class AdminTenantScope
         return Guid.TryParse(tenant.TenantId, out tenantId);
     }
 
+    /// <summary>True when an operator named the tenant this request acts on.</summary>
+    internal static bool IsOverridden(HttpContext context) =>
+        context.Items.TryGetValue(OverrideItemKey, out var named) && named is Guid;
+
     /// <summary>
     /// Authenticated, but not scoped to a tenant. 403 rather than 401 — the credential is fine, it
     /// just cannot reach this resource — and a body naming the cause rather than a bare status.

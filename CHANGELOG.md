@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — Usage & cost covers every tenant again
+
+- **Fixed: Usage & cost showed zero for an operator once keys moved into team tenants.** The
+  usage endpoints were scoped to the caller's tenant, which after `scripts/tenant-assign-keys.py`
+  held only the admin keys. They now take `allTenants=true`, honoured for an Operator key only
+  (ignored for anyone else, like `includeAnonymous`; a tenant named with `X-33pol-Tenant` wins).
+  The console always sends it, so a moved key's usage is reported whole: what it recorded under
+  the operator tenant before the move and under its team's tenant after. A gateway that predates
+  the parameter ignores it and answers as before.
+- The API key filter lists every tenant's keys, each with its tenant, and "View usage" for a key
+  in another tenant now shows that key's usage.
 ### Alerts — a readable Telegram message, and fewer of them
 
 - **A message layout for Telegram** (`deploy/docker/config/alertmanager-templates/33pol.tmpl`,

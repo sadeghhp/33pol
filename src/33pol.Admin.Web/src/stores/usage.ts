@@ -59,6 +59,10 @@ export function usageSnapshot(): UsageSnapshot {
 
 export function usageParamsFrom(snap: UsageSnapshot, extra?: Record<string, string | number | boolean>): string {
   const q = new URLSearchParams();
+  // Usage is recorded under the tenant a key was in at the time, so after keys moved into team
+  // tenants an operator's own-tenant report showed almost nothing. This asks for every tenant; the
+  // gateway honours it for an operator only, and a gateway that predates it ignores it.
+  q.set('allTenants', 'true');
   if (snap.from) q.set('from', snap.from);
   if (snap.to) q.set('to', snap.to);
   if (snap.costCenter) q.set('costCenter', snap.costCenter);

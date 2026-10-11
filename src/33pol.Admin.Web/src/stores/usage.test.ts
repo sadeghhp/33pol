@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applyHashUsageParams, usagePresetRange, usageRangeError, usageSnapshot } from './usage';
+import { applyHashUsageParams, usageParamsFrom, usagePresetRange, usageRangeError, usageSnapshot } from './usage';
 
 describe('usage store', () => {
   beforeEach(() => {
@@ -24,5 +24,14 @@ describe('usage store', () => {
     expect(store.apiKeyId()).toBe('key-123');
     expect(store.costCenter()).toBe('eng');
     expect(usageSnapshot().apiKeyId).toBe('key-123');
+  });
+
+  it('usageParamsFrom_asksForEveryTenant', () => {
+    const q = new URLSearchParams(
+      usageParamsFrom({ from: '2026-10-01', to: '2026-10-11', costCenter: '', apiKeyId: 'k1', modelId: '', includeAnonymous: false }),
+    );
+    expect(q.get('allTenants')).toBe('true');
+    expect(q.get('apiKeyId')).toBe('k1');
+    expect(q.has('includeAnonymous')).toBe(false);
   });
 });

@@ -240,6 +240,78 @@ public sealed class AdminUsageIntegrationTests
         (await export.Content.ReadAsStringAsync()).Should().NotContain("public-model");
     }
 
+    /// <summary>
+    /// A key moved into a team tenant has its earlier usage recorded under the operator tenant and
+    /// its later usage under the team's. An operator asking for every tenant gets both halves; the
+    /// default stays the caller's own tenant, and a named tenant wins over the flag.
+    /// </summary>
+    [Fact]
+    public async Task GetUsage_AllTenants_ForOperator_CoversUsageRecordedBeforeAndAfterAKeyMoved()
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase();
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+
+        var operatorTenantId = await GetBootstrapTenantIdAsync(factory);
+        var teamTenantId = await SeedSecondTenantAdminAsync(factory, "sk-33pol-usage-team-admin");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var movedKey = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await SeedRollupsAsync(factory, operatorTenantId, today, "gpt-4o", requests: 2);
+        await SeedRollupsAsync(factory, teamTenantId, today, "gpt-4o", requests: 5);
+        await SeedBillingEventAsync(factory, operatorTenantId, "before-move", movedKey, 0.10m, now.AddMinutes(-5));
+        await SeedBillingEventAsync(factory, teamTenantId, "after-move", movedKey, 0.20m, now);
+
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-API-Key", "sk-33pol-integration-admin-key");
+
+        var own = await client.GetFromJsonAsync<UsageReportDto>("/admin/api/usage");
+        own!.Summary!.TotalRequests.Should().Be(2);
+
+        var all = await client.GetFromJsonAsync<UsageReportDto>("/admin/api/usage?allTenants=true");
+        all!.Summary!.TotalRequests.Should().Be(7);
+
+        var forKey = await client.GetFromJsonAsync<UsageReportDto>($"/admin/api/usage?allTenants=true&apiKeyId={movedKey}");
+        forKey!.Summary!.TotalRequests.Should().Be(2);
+        forKey.Summary.TotalCost.Should().Be(0.30m);
+
+        var events = await client.GetFromJsonAsync<BillingEventsPageDto>("/admin/api/usage/events?allTenants=true");
+        events!.Events!.Select(e => e.RequestId).Should().BeEquivalentTo("before-move", "after-move");
+
+        var shares = await client.GetFromJsonAsync<KeySharesDto>("/admin/api/usage/keys?allTenants=true");
+        shares!.Keys.Should().ContainSingle(k => k.ApiKeyId == movedKey);
+        shares.TotalRequests.Should().Be(2);
+
+        using var named = new HttpRequestMessage(HttpMethod.Get, "/admin/api/usage?allTenants=true");
+        named.Headers.Add("X-33pol-Tenant", teamTenantId.ToString());
+        var namedReport = await (await client.SendAsync(named)).Content.ReadFromJsonAsync<UsageReportDto>();
+        namedReport!.Summary!.TotalRequests.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task GetUsage_AllTenants_IsIgnoredForNonOperatorTenantAdmin()
+    {
+        const string tenantBAdminKey = "sk-33pol-usage-tenant-b-admin";
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase();
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+
+        var operatorTenantId = await GetBootstrapTenantIdAsync(factory);
+        var tenantBId = await SeedSecondTenantAdminAsync(factory, tenantBAdminKey);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await SeedRollupsAsync(factory, tenantBId, today, "gpt-4o", requests: 4);
+        await SeedRollupsAsync(factory, operatorTenantId, today, "gpt-4o", requests: 9);
+        await SeedBillingEventAsync(factory, tenantBId, "b-own");
+        await SeedBillingEventAsync(factory, operatorTenantId, "operator-own");
+
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-API-Key", tenantBAdminKey);
+
+        var report = await client.GetFromJsonAsync<UsageReportDto>("/admin/api/usage?allTenants=true");
+        report!.Summary!.TotalRequests.Should().Be(4);
+
+        var events = await client.GetFromJsonAsync<BillingEventsPageDto>("/admin/api/usage/events?allTenants=true");
+        events!.Events.Should().OnlyContain(e => e.RequestId == "b-own");
+    }
+
     [Fact]
     public async Task GetUsage_WithApiKeyId_AggregatesLedgerForThatKeyOnly()
     {

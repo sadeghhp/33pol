@@ -106,25 +106,32 @@ async function fetchTenants(signal?: AbortSignal): Promise<TenantOption[]> {
   }
 }
 
+/**
+ * Every key the caller can see. The key list is scoped to one tenant. An operator sees every
+ * tenant's keys, so the list is asked for once per tenant and merged; anyone else gets their own
+ * tenant's as before.
+ */
+export async function fetchAllKeys(
+  signal?: AbortSignal,
+): Promise<{ items: Record<string, unknown>[]; tenants: TenantOption[] }> {
+  const tenantList = await fetchTenants(signal);
+  if (tenantList.length <= 1) {
+    const data = await apiClient.apiJson<unknown>('/admin/api/keys', { signal });
+    return { items: normalizeKeysListResponse(data), tenants: [] };
+  }
+  const lists = await Promise.all(
+    tenantList.map(async (tenant) =>
+      normalizeKeysListResponse(
+        await apiClient.apiJson<unknown>('/admin/api/keys', { signal, headers: tenantHeaders(tenant.id) }),
+      ),
+    ),
+  );
+  return { items: mergeTenantKeys(tenantList, lists), tenants: tenantList };
+}
+
 const resource = createResource<{ items?: Record<string, unknown>[]; tenants?: TenantOption[] }>({
   freshMs: RESOURCE_FRESH_MS.keys,
-  fetch: async (signal) => {
-    // The key list is scoped to one tenant. An operator sees every tenant's keys, so the list
-    // is asked for once per tenant and merged; anyone else gets their own tenant's as before.
-    const tenantList = await fetchTenants(signal);
-    if (tenantList.length <= 1) {
-      const data = await apiClient.apiJson<unknown>('/admin/api/keys', { signal });
-      return { items: normalizeKeysListResponse(data), tenants: [] };
-    }
-    const lists = await Promise.all(
-      tenantList.map(async (tenant) =>
-        normalizeKeysListResponse(
-          await apiClient.apiJson<unknown>('/admin/api/keys', { signal, headers: tenantHeaders(tenant.id) }),
-        ),
-      ),
-    );
-    return { items: mergeTenantKeys(tenantList, lists), tenants: tenantList };
-  },
+  fetch: (signal) => fetchAllKeys(signal),
 });
 
 /** The tenant header for a request about one listed key; empty when the list is single-tenant. */
