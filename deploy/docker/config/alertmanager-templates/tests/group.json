@@ -1,0 +1,52 @@
+{
+  "receiver": "gateway-owner",
+  "status": "firing",
+  "externalURL": "http://alertmanager:9093",
+  "groupLabels": { "alertname": "GatewayBackendScrapeDown" },
+  "commonLabels": { "alertname": "GatewayBackendScrapeDown", "job": "vllm", "severity": "warning" },
+  "commonAnnotations": {
+    "summary": "A model server cannot be scraped",
+    "runbook": "docs/runbooks/all-backends-down.md"
+  },
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": { "alertname": "GatewayBackendScrapeDown", "job": "vllm", "severity": "warning", "instance": "172.26.81.2:2220", "model": "Qwen3.8-27B" },
+      "annotations": {
+        "summary": "A model server cannot be scraped",
+        "description": "172.26.81.2:2220 (model Qwen3.8-27B) has not answered a scrape for 5 minutes. Its queue and running-request series are stale, and the server itself is probably down or restarting.",
+        "runbook": "docs/runbooks/all-backends-down.md"
+      },
+      "startsAt": "2026-10-11T08:35:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://gateway.example.com/admin/prometheus/graph?g0.expr=up%7Bjob%3D%22vllm%22%7D+%3D%3D+0&g0.tab=1",
+      "fingerprint": "a1"
+    },
+    {
+      "status": "firing",
+      "labels": { "alertname": "GatewayBackendScrapeDown", "job": "vllm", "severity": "warning", "instance": "172.26.81.2:2205", "model": "R&D <test> model" },
+      "annotations": {
+        "summary": "A model server cannot be scraped",
+        "description": "172.26.81.2:2205 (model R&D <test> model) has not answered a scrape for 5 minutes. It's probably down or restarting.",
+        "runbook": "docs/runbooks/all-backends-down.md"
+      },
+      "startsAt": "2026-10-11T08:41:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://gateway.example.com/admin/prometheus/graph?g0.expr=up%7Bjob%3D%22vllm%22%7D+%3D%3D+0&g0.tab=1",
+      "fingerprint": "a2"
+    },
+    {
+      "status": "resolved",
+      "labels": { "alertname": "GatewayBackendScrapeDown", "job": "vllm", "severity": "warning", "instance": "172.26.81.1:2240", "model": "DeepSeek-V4.1-Flash" },
+      "annotations": {
+        "summary": "A model server cannot be scraped",
+        "description": "172.26.81.1:2240 (model DeepSeek-V4.1-Flash) has not answered a scrape for 5 minutes.",
+        "runbook": "docs/runbooks/all-backends-down.md"
+      },
+      "startsAt": "2026-10-11T06:10:00Z",
+      "endsAt": "2026-10-11T08:40:30Z",
+      "generatorURL": "https://gateway.example.com/admin/prometheus/graph?g0.expr=up%7Bjob%3D%22vllm%22%7D+%3D%3D+0&g0.tab=1",
+      "fingerprint": "a3"
+    }
+  ]
+}

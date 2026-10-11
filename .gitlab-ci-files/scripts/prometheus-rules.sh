@@ -35,6 +35,19 @@ docker run --rm -v "${config}:/config:ro" -v "${alerts}:/etc/prometheus/alerts:r
   --entrypoint promtool "${prometheus}" \
   check config --syntax-only /config/prometheus.yml
 
+# The templates are mounted where the configs name them, so check-config parses them too.
 echo "== amtool check-config"
-docker run --rm -v "${config}:/config:ro" --entrypoint amtool "${alertmanager}" \
-  check-config /config/alertmanager.yml /config/alertmanager.teams.yml.example
+docker run --rm -v "${config}:/config:ro" \
+  -v "${config}/alertmanager-templates:/etc/alertmanager/templates:ro" \
+  --entrypoint amtool "${alertmanager}" \
+  check-config /config/alertmanager.yml /config/alertmanager.teams.yml.example \
+    /config/alertmanager.telegram.yml.example
+
+# Parsing does not run the template. This renders it for a group of firing and resolved alerts,
+# as Alertmanager does for Telegram (HTML), and fails on an action that cannot be evaluated.
+echo "== amtool template render"
+docker run --rm -v "${config}/alertmanager-templates:/etc/alertmanager/templates:ro" \
+  --entrypoint amtool "${alertmanager}" \
+  template render --template.glob='/etc/alertmanager/templates/*.tmpl' --template.type=html \
+    --template.data=/etc/alertmanager/templates/tests/group.json \
+    --template.text='{{ template "33pol.telegram.message" . }}'

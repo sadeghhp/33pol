@@ -18,7 +18,8 @@ groups:
             The probe at {{ $labels.origin }} has had no correct answer from {{ $labels.model }} for
             5 minutes. Last HTTP status:
             {{ with query (printf "gateway_probe_http_status{model=%q,kind=%q,origin=%q}" $labels.model $labels.kind $labels.origin) }}{{ . | first | value }}{{ end }}
-            (0 means no answer). See docs/runbooks/high-error-rate.md#probe-failing
+            (0 means no answer).
+          runbook: docs/runbooks/high-error-rate.md#probe-failing
       # The model listing is the first thing a round asks for. From a probe on another host this is
       # the gateway being unreachable from outside, which nothing on the gateway's host can see.
       - alert: GatewayProbeCannotReachGateway
@@ -31,7 +32,7 @@ groups:
           description: >-
             GET /v1/models has failed from {{ $labels.origin }} for 3 minutes: the gateway is down,
             unreachable from there, or refusing the probe's key.
-            See docs/runbooks/all-backends-down.md
+          runbook: docs/runbooks/all-backends-down.md
       # A probe that stopped looks like a probe that passes: its last results stay on the page.
       - alert: GatewayProbeStale
         expr: time() - gateway_probe_last_round_timestamp_seconds > 300

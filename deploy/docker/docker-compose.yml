@@ -194,11 +194,16 @@ services:
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
+    environment:
+      # The zone the message templates print times in (Asia/Tehran, Europe/Berlin).
+      TZ: ${ALERTMANAGER_TZ:-UTC}
     volumes:
       # ALERTMANAGER_CONFIG points at an operator's own copy (team routes, non-webhook receivers).
       - ${ALERTMANAGER_CONFIG:-./config/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
       # One <receiver>.url file per webhook receiver; read on each notification.
       - ./config/alertmanager-receivers:/etc/alertmanager/receivers:ro
+      # Message layouts, for a config that names them under `templates:`. Read on start and reload.
+      - ./config/alertmanager-templates:/etc/alertmanager/templates:ro
       - alertmanager-data:/alertmanager
     ports:
       # Loopback by default: Alertmanager has no auth, and its API can silence every alert.

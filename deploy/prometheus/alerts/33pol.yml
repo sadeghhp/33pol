@@ -1,8 +1,15 @@
 groups:
   - name: 33pol-gateway
     rules:
+      # Every error counts here, the caller's own included (an upstream 4xx, a budget refusal), so
+      # the description names the models and codes behind the figure. The second half is the floor:
+      # below one request a second the errors are held against one a second, so a quiet gateway's
+      # two failures out of five do not fire. The first half is there for its value, the true share.
       - alert: GatewayHighErrorRate
         expr: |
+          sum(rate(gateway_inference_errors_total[5m]))
+            / sum(rate(gateway_inference_requests_total[5m])) > 0.05
+          and
           sum(rate(gateway_inference_errors_total[5m]))
             / clamp_min(sum(rate(gateway_inference_requests_total[5m])), 1) > 0.05
         for: 5m
@@ -10,7 +17,11 @@ groups:
           severity: warning
         annotations:
           summary: Gateway inference error rate above 5%
-          description: See runbook docs/runbooks/high-error-rate.md
+          description: >-
+            {{ $value | humanizePercentage }} of the inference requests over the last 5 minutes
+            ended in an error. Most frequent, by count:
+            {{ range $i, $e := query "sort_desc(topk(3, sum by (model, code) (increase(gateway_inference_errors_total[5m])) > 0))" }}{{ if $i }}; {{ end }}{{ $e.Labels.model }} {{ $e.Labels.code }} {{ $e.Value | printf "%.0f" }}{{ end }}
+          runbook: docs/runbooks/high-error-rate.md
       # `absent()` is the half that was missing. max() over an empty series returns nothing rather
       # than 0, so a gateway whose registry is empty — or whose routes were all stopped or lost —
       # evaluated to no samples and never alerted, which is precisely the outage that matters most.
@@ -21,7 +32,10 @@ groups:
           severity: critical
         annotations:
           summary: No healthy backends registered
-          description: See runbook docs/runbooks/all-backends-down.md
+          description: >-
+            Every registered backend is failing its health check, or the gateway exports no backend
+            health at all. No inference request can be served.
+          runbook: docs/runbooks/all-backends-down.md
       # Distinguishes "the backends are down" from "there are no backends". A fresh install sits
       # here until an operator adds a route; anything else means the registry was emptied or failed
       # to load, and the gateway is answering readiness probes while able to serve nothing.
@@ -35,7 +49,8 @@ groups:
           description: >-
             The registry holds no route the gateway will serve. Expected on a fresh install before
             the first model is added; otherwise the registry was emptied, every route was stopped,
-            or the models file failed to load. See docs/runbooks/all-backends-down.md
+            or the models file failed to load.
+          runbook: docs/runbooks/all-backends-down.md
       - alert: GatewayUsageParseFailures
         expr: sum(rate(gateway_usage_parse_failures_total[5m])) > 0.1
         for: 5m
@@ -43,7 +58,11 @@ groups:
           severity: warning
         annotations:
           summary: Upstream usage JSON parse failures elevated
-          description: Check upstream responses include usage blocks; see docs/observability.md
+          description: >-
+            Usage could not be read from {{ $value | printf "%.2f" }} responses a second, so those
+            requests are recorded without token counts. Check that upstream responses include a
+            usage block.
+          runbook: docs/observability.md
       # The billing ledger and the rollups derived from it have diverged. Everything an operator
       # reads — admin usage, budgets, the daily webhook — comes from the rollups, so this is the
       # only signal that those numbers have stopped matching what was actually recorded.
@@ -57,7 +76,8 @@ groups:
           description: >-
             {{ $value }} rollup bucket(s) diverge from the ledger
             (gateway_billing_reconciliation_cost_drift shows the money difference).
-            The ledger is authoritative. See docs/finops.md#reconciliation
+            The ledger is authoritative.
+          runbook: docs/finops.md#reconciliation
       # A sweep that stops running looks exactly like a healthy one on the gauge above, because the
       # gauge simply holds its last value. This is what distinguishes the two.
       - alert: GatewayBillingReconciliationStalled
@@ -69,18 +89,19 @@ groups:
           summary: Billing reconciliation has stopped running
           description: >-
             No reconciliation sweep completed in 3h. Billing divergence is now undetected.
-            See docs/finops.md#reconciliation
+          runbook: docs/finops.md#reconciliation
       - alert: GatewayCircuitBreakerOpen
         expr: max by (model) (gateway_circuit_breaker_state) == 2
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Circuit breaker open for one or more models
+          summary: 'Circuit breaker open for {{ $labels.model }}'
+          runbook: docs/runbooks/high-error-rate.md#circuit-breaker-open
           # The breaker opens for every caller of the model. The list says whose requests failed,
           # so a failure that follows one caller can be told from a backend that fails everyone.
           description: >-
-            Model {{ $labels.model }} circuit is open; see docs/runbooks/high-error-rate.md#circuit-breaker-open
+            The gateway is answering circuit_open for {{ $labels.model }} without forwarding.
             Backend failures by caller over the last 10 minutes:
             {{ range $i, $caller := query (printf `sort_desc(sum by (tenant, key) (increase(gateway_inference_errors_total{model=%q,code=~"upstream_(5xx|timeout|first_byte_timeout|body_error|error)"}[10m])) / on() group_left() sum(increase(gateway_inference_errors_total{model=%q,code=~"upstream_(5xx|timeout|first_byte_timeout|body_error|error)"}[10m])) > 0)` $labels.model $labels.model) }}{{ if $i }}; {{ end }}{{ $caller.Labels.tenant }}/{{ $caller.Labels.key }} {{ $caller.Value | humanizePercentage }}{{ end }}
       # --- Rate limiting ---------------------------------------------------------------
@@ -99,7 +120,7 @@ groups:
             had budget spent. Each one starts full again on its next request, so the callers
             being evicted are not being limited. Raise RateLimiting:InMemoryMaxPartitions or
             shorten RateLimiting:InMemoryPartitionRetentionSeconds.
-            See docs/runbooks/rate-limit-admin.md#partition-ceiling
+          runbook: docs/runbooks/rate-limit-admin.md#partition-ceiling
       - alert: GatewayRateLimitPartitionsNearCeiling
         expr: |
           max(gateway_rate_limit_partitions{dimension!="ceiling"})
@@ -113,7 +134,7 @@ groups:
             Approaching the point at which enforcement starts being dropped to stay under the
             ceiling. The ratio is computed against the exported ceiling rather than a literal,
             so it tracks the configured value.
-            See docs/runbooks/rate-limit-admin.md#partition-ceiling
+          runbook: docs/runbooks/rate-limit-admin.md#partition-ceiling
       # The in-app `rate_limit_refusing` item, as a rule: one alert per refusing limit kind while
       # refusals are at least 10% of all decisions. Three things in the expression are deliberate.
       # The denominator adds the refusals back, because a request refused by a rate limit never
@@ -159,7 +180,8 @@ groups:
             refused: `rate_limit:tenant` is a tenant's request bucket and `token_limit:tenant` its
             tokens per minute; every key of that tenant shares both, so one busy key can be
             refusing all the others. The series carries no caller label; the admin API names the
-            keys. See docs/runbooks/rate-limit-admin.md#refusals
+            keys.
+          runbook: docs/runbooks/rate-limit-admin.md#refusals
       # The same condition judged per tenant, from the series that name the caller, and sent to
       # that tenant's team: `team` is the tenant slug, which an Alertmanager route can claim, and an
       # alert no route claims stays with the gateway owner. The share is of the tenant's own
@@ -182,7 +204,7 @@ groups:
           description: >-
             {{ $value | humanizePercentage }} of the rate-limit decisions for tenant
             {{ $labels.tenant }} over the last 5 minutes were refusals.
-            See docs/runbooks/rate-limit-admin.md#tenant-throttled
+          runbook: docs/runbooks/rate-limit-admin.md#tenant-throttled
       # One key that keeps sending while almost everything it sends is refused: a client retrying
       # without backing off. Judged per key and sent to the key's tenant, like the rule above.
       # "Keeps sending" is the attempt rate not having fallen against five minutes earlier; a key
@@ -210,7 +232,7 @@ groups:
             {{ $value | humanizePercentage }} of the rate-limit decisions for key {{ $labels.key }}
             over the last 5 minutes were refusals, and it has not slowed down. The client is
             retrying without honouring Retry-After.
-            See docs/runbooks/rate-limit-admin.md#retry-storm
+          runbook: docs/runbooks/rate-limit-admin.md#retry-storm
       # One key sends more than half of a model's requests while a tenant other than its own is
       # being refused. The two halves are joined loosely on purpose: tenant, key and global limits
       # are decided before the body is parsed, so a refusal seldom names the model it was for.
@@ -254,7 +276,7 @@ groups:
             Key {{ $labels.key }} of tenant {{ $labels.tenant }} sent
             {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
             5 minutes, and at least one other tenant is being rate limited.
-            See docs/runbooks/rate-limit-admin.md#noisy-neighbour
+          runbook: docs/runbooks/rate-limit-admin.md#noisy-neighbour
       # A model rule's bucket is shared by every caller of the model, so this is the model
       # approaching the ceiling set for it, before anybody is refused. `team: capacity` lets an
       # Alertmanager route send it to whoever owns the backends.
@@ -269,7 +291,8 @@ groups:
           description: >-
             Requests admitted under {{ $labels.limit_id }} have averaged
             {{ $value | humanizePercentage }} of its configured rate for 15 minutes. Past 100%
-            every caller of the model is refused. See docs/runbooks/rate-limit-admin.md#model-near-ceiling
+            every caller of the model is refused.
+          runbook: docs/runbooks/rate-limit-admin.md#model-near-ceiling
       - alert: GatewayCredentialGuessing
         expr: sum(rate(gateway_rate_limit_rejections_total{reason="auth_failure"}[5m])) > 1
         for: 10m
@@ -280,7 +303,7 @@ groups:
           description: >-
             One or more client address blocks are spending their auth-failure budget
             continuously, which is what a credential-stuffing run looks like from here.
-            See docs/runbooks/rate-limit-admin.md#credential-guessing
+          runbook: docs/runbooks/rate-limit-admin.md#credential-guessing
       - alert: GatewayControlPlaneThrottled
         expr: sum(rate(gateway_rate_limit_rejections_total{reason="rate_limit:control_plane"}[5m])) > 0
         for: 5m
@@ -292,7 +315,7 @@ groups:
             An operator credential is over the control-plane budget, so admin calls made with it
             are refused. The budget is per credential and lives in appsettings
             (RateLimiting:ControlPlane), so it cannot be raised from the console.
-            See docs/runbooks/rate-limit-admin.md#control-plane-budget
+          runbook: docs/runbooks/rate-limit-admin.md#control-plane-budget
       # Hard stop is the critical budget state: the gateway is refusing the tenant. A budget that is
       # merely near its warning ratio stays on the FinOps dashboard. max() collapses replicas, which
       # each export the same snapshot.
@@ -305,7 +328,8 @@ groups:
           summary: Budget hard stop is refusing a tenant
           description: >-
             Budget {{ $labels.budget }} for tenant {{ $labels.tenant }} is exhausted and hard stop
-            is on, so inference for that tenant is refused. See docs/finops.md#budget-hard-stop
+            is on, so inference for that tenant is refused.
+          runbook: docs/finops.md#budget-hard-stop
       # The console lists unpriced models as info. Held for an hour here so a model that is about
       # to receive a rate card does not page, while a model left unpriced keeps costing zero.
       - alert: GatewayUnpricedModels
@@ -317,7 +341,7 @@ groups:
           summary: Registered models have no rate card
           description: >-
             {{ $value }} model(s) record usage at zero cost. Set prices under Routing → Models.
-            See docs/finops.md#model-pricing-rate-cards
+          runbook: docs/finops.md#model-pricing-rate-cards
       # --- Service levels --------------------------------------------------------------
       # Availability per model: 99.9% of admitted requests over 30 days do not end in a gateway or
       # upstream failure. The codes are the failures that are not the caller's doing; a 4xx the
@@ -350,7 +374,7 @@ groups:
           description: >-
             {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
             hour ended in a gateway or upstream failure, against an objective of 0.1%.
-            See docs/runbooks/high-error-rate.md
+          runbook: docs/runbooks/high-error-rate.md
       - alert: GatewayModelAvailabilitySlowBurn
         expr: |
           (
@@ -374,26 +398,31 @@ groups:
           description: >-
             {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
             6 hours ended in a gateway or upstream failure, against an objective of 0.1%. Not an
-            outage; open a ticket. See docs/runbooks/high-error-rate.md
+            outage; open a ticket.
+          runbook: docs/runbooks/high-error-rate.md
       # Time to first token against the model's own last week, since no fixed target fits both a
       # small embedding model and a large reasoning one. The baseline is the recording rule in the
       # group below. The histogram's buckets are coarse, so the floor of 20 streams keeps a quiet
-      # model's p95 from being one slow request.
+      # model's p95 from being one slow request, and the margin is 50%: at 20% a busy quarter of an
+      # hour moved the p95 within one bucket and fired. `keep_firing_for` holds the alert through a
+      # dip under the line, so a model hovering at it is one alert and not a firing every half hour.
       - alert: GatewayTimeToFirstTokenHigh
         expr: |
           histogram_quantile(0.95, sum by (model, le) (rate(gateway_time_to_first_token_seconds_bucket[15m])))
-            > 1.2 * gateway:time_to_first_token_seconds:p95_7d
+            > 1.5 * gateway:time_to_first_token_seconds:p95_7d
           and
             sum by (model) (increase(gateway_time_to_first_token_seconds_count[15m])) >= 20
         for: 15m
+        keep_firing_for: 10m
         labels:
           severity: warning
         annotations:
-          summary: 'Time to first token for {{ $labels.model }} is 20% above its weekly baseline'
+          summary: 'Time to first token for {{ $labels.model }} is well above its weekly baseline'
           description: >-
             The p95 time to first token for {{ $labels.model }} has been {{ $value | humanizeDuration }}
-            for 15 minutes, more than 20% above its p95 over the last 7 days.
-            See docs/runbooks/high-error-rate.md#slow-not-failing
+            for 15 minutes, more than 50% above its p95 over the last 7 days
+            ({{ with query (printf "gateway:time_to_first_token_seconds:p95_7d{model=%q}" $labels.model) }}{{ . | first | value | humanizeDuration }}{{ end }}).
+          runbook: docs/runbooks/high-error-rate.md#slow-not-failing
       # --- Process and configuration ---------------------------------------------------
       # Both are information, not faults: they are what to look for first when something else
       # fires. A restart ends every open stream and resets the adaptive factors, escalated
@@ -408,7 +437,7 @@ groups:
           description: >-
             The gateway started again within the last 15 minutes. Open streams ended, and the
             adaptive factors and the usage history in the console start from empty.
-            See docs/runbooks/rate-limit-admin.md#after-a-restart
+          runbook: docs/runbooks/rate-limit-admin.md#after-a-restart
       # Left out for a restart: a fresh process reports version 0 until its first load.
       - alert: GatewayConfigChanged
         expr: |

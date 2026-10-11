@@ -72,7 +72,51 @@ docker compose exec alertmanager amtool alert add DeliveryTest severity=warning 
 
 It should arrive at the webhook within about 30 seconds (`group_wait`).
 
-For a route per team, or a receiver that is not a webhook (email, Slack, Telegram), copy `config/alertmanager.teams.yml.example` to `config/alertmanager.local.yml`, edit it, set `ALERTMANAGER_CONFIG=./config/alertmanager.local.yml` in `.env` and recreate the `alertmanager` service.
+For a route per team, or a receiver that is not a webhook (email, Slack), copy `config/alertmanager.teams.yml.example` to `config/alertmanager.local.yml`, edit it, set `ALERTMANAGER_CONFIG=./config/alertmanager.local.yml` in `.env` and recreate the `alertmanager` service.
+
+A critical alert is sent after 10 seconds and repeated hourly while it fires; a warning is repeated every 12 hours; an info alert is sent once and has no "resolved". The `inhibit_rules` in the config hold back an alert that a firing one already explains: everything read from the gateway while `GatewayDown` fires, the per-model alerts while `GatewayNoHealthyBackends` fires, the slow burn of a model whose fast burn is firing.
+
+#### Telegram
+
+Copy `config/alertmanager.telegram.yml.example` to `config/alertmanager.local.yml`, set `chat_id` (both receivers), put the bot's token in `config/alertmanager-receivers/telegram.token`, and set in `.env`:
+
+```bash
+ALERTMANAGER_CONFIG=./config/alertmanager.local.yml
+ALERTMANAGER_TZ=Asia/Tehran
+```
+
+The messages are laid out by `config/alertmanager-templates/33pol.tmpl`:
+
+```text
+🟡 WARNING · GatewayTimeToFirstTokenHigh
+Time to first token for Qwen3.8-27B is well above its weekly baseline
+
+The p95 time to first token for Qwen3.8-27B has been 9.675s for 15 minutes,
+more than 50% above its p95 over the last 7 days (5.9s).
+🏷 model=Qwen3.8-27B
+🕐 since Oct 11 12:15
+
+📈 Graph · 📕 Runbook
+```
+
+```text
+✅ RESOLVED · GatewayTimeToFirstTokenHigh · was warning
+Time to first token for Qwen3.8-27B is well above its weekly baseline
+
+🏷 model=Qwen3.8-27B
+🕐 Oct 11 12:15 → 12:24 · lasted 9m
+
+📈 Graph · 📕 Runbook
+```
+
+A critical alert opens with 🔴 and an info alert with 🔵, which arrives without a sound. **Graph** opens the rule's expression in Prometheus, so `PROMETHEUS_EXTERNAL_URL` has to be an address the reader can reach. **Runbook** opens the rule's `runbook` annotation under the address defined as `33pol.runbook_base` at the top of the template; change it there for another repository host. Render the template against a sample group without sending anything:
+
+```bash
+docker compose exec alertmanager amtool template render \
+  --template.glob='/etc/alertmanager/templates/*.tmpl' --template.type=html \
+  --template.data=/etc/alertmanager/templates/tests/group.json \
+  --template.text='{{ template "33pol.telegram.message" . }}'
+```
 
 ### Logs, retention and housekeeping
 
@@ -290,7 +334,9 @@ docker compose up -d --build
 | `config/prometheus-targets/` | Model servers to scrape: copy `vllm.yml.example` to `vllm.yml` (gitignored) |
 | `config/alertmanager.yml` | Where alerts go: every alert to `gateway-owner` |
 | `config/alertmanager.teams.yml.example` | A route per team; copy, edit, and set `ALERTMANAGER_CONFIG` |
-| `config/alertmanager-receivers/` | One `<receiver>.url` file per webhook receiver (gitignored) |
+| `config/alertmanager.telegram.yml.example` | Alerts to a Telegram chat; copy, edit, and set `ALERTMANAGER_CONFIG` |
+| `config/alertmanager-templates/` | The Telegram message layout, and a sample group to render it with |
+| `config/alertmanager-receivers/` | One `<receiver>.url` file per webhook receiver, and `telegram.token` (gitignored) |
 | `wiremock/` | Mock upstream mappings |
 | `../grafana/` | Provisioning + dashboard JSON (Phase 4+) |
 | `../loki/config.yml` | Log store: single process on the `loki-data` volume, retention |

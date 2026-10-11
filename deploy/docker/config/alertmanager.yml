@@ -6,8 +6,9 @@
 # that is not committed (the URL usually carries a token). Until that file exists Alertmanager
 # logs a failed notification for each alert and delivers nothing.
 #
-# For a route per team, or a receiver that is not a webhook, copy this file, edit the copy and
-# point ALERTMANAGER_CONFIG at it; alertmanager.teams.yml.example is a starting point.
+# For Telegram, a route per team, or any receiver that is not a webhook, copy one of the examples
+# beside this file (alertmanager.telegram.yml.example, alertmanager.teams.yml.example), edit the
+# copy and point ALERTMANAGER_CONFIG at it.
 
 route:
   receiver: gateway-owner
@@ -15,10 +16,49 @@ route:
   group_by: [alertname, model, reason, tenant]
   group_wait: 30s
   group_interval: 5m
-  repeat_interval: 4h
+  # A warning that is still firing is said again twice a day; the routes below change that for the
+  # other two severities.
+  repeat_interval: 12h
+  routes:
+    - matchers: [severity = "critical"]
+      group_wait: 10s
+      repeat_interval: 1h
+    # Information, not a fault: said once, and not said again when it ends.
+    - matchers: [severity = "info"]
+      receiver: gateway-owner-info
+      repeat_interval: 24h
+
+# An alert that only repeats what a firing one already says is not sent. Each rule names the cause
+# first and what it silences second; `equal` limits it to the same model or probe.
+inhibit_rules:
+  # The gateway cannot be scraped, so every rule that reads its series is judging stale data. The
+  # model servers and the outside probe are other sources and keep their say.
+  - source_matchers: [alertname = "GatewayDown"]
+    target_matchers:
+      - alertname =~ "Gateway.+"
+      - alertname !~ "GatewayDown|GatewayBackendScrapeDown|GatewayProbeCannotReachGateway|GatewayProbeStale"
+  # No backend at all explains every per-model symptom.
+  - source_matchers: [alertname = "GatewayNoHealthyBackends"]
+    target_matchers:
+      - alertname =~ "GatewayCircuitBreakerOpen|GatewayModelAvailability(Fast|Slow)Burn|GatewayHighErrorRate|GatewayTimeToFirstTokenHigh|GatewayProbeFailing"
+  - source_matchers: [alertname = "GatewayModelAvailabilityFastBurn"]
+    target_matchers: [alertname = "GatewayModelAvailabilitySlowBurn"]
+    equal: [model]
+  # A probe that cannot list the models fails every model it would have probed.
+  - source_matchers: [alertname = "GatewayProbeCannotReachGateway"]
+    target_matchers: [alertname = "GatewayProbeFailing"]
+    equal: [origin]
+  - source_matchers: [alertname = "GatewayRateLimitsNotEnforced"]
+    target_matchers: [alertname = "GatewayRateLimitPartitionsNearCeiling"]
+  - source_matchers: [alertname = "GatewayUsageWriterDroppedEvents"]
+    target_matchers: [alertname = "GatewayUsageWriterQueueHigh"]
 
 receivers:
   - name: gateway-owner
     webhook_configs:
       - url_file: /etc/alertmanager/receivers/gateway-owner.url
         send_resolved: true
+  - name: gateway-owner-info
+    webhook_configs:
+      - url_file: /etc/alertmanager/receivers/gateway-owner.url
+        send_resolved: false

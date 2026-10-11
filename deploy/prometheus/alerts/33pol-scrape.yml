@@ -18,7 +18,8 @@ groups:
           description: >-
             Prometheus has had no successful scrape of the gateway for 2 minutes. Either the
             gateway is down, or /metrics is refusing the scrape token. No other gateway alert can
-            fire while this lasts. See docs/runbooks/all-backends-down.md
+            fire while this lasts.
+          runbook: docs/runbooks/all-backends-down.md
       # A backend that stops answering /metrics is usually a backend that stopped serving. The
       # gateway's own breaker reports the same thing only once callers have failed against it.
       - alert: GatewayBackendScrapeDown
@@ -31,4 +32,5 @@ groups:
           description: >-
             {{ $labels.instance }} (model {{ $labels.model }}) has not answered a scrape for 5
             minutes. Its queue and running-request series are stale, and the server itself is
-            probably down or restarting. See docs/runbooks/all-backends-down.md
+            probably down or restarting.
+          runbook: docs/runbooks/all-backends-down.md

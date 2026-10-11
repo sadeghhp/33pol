@@ -1,0 +1,63 @@
+# Alerts to a Telegram chat, laid out by config/alertmanager-templates/33pol.tmpl. Copy to
+# alertmanager.local.yml (not committed), set chat_id, and set
+# ALERTMANAGER_CONFIG=./config/alertmanager.local.yml in .env.
+#
+# The bot's token goes in config/alertmanager-receivers/telegram.token, one line, readable by the
+# container's user (nobody). chat_id is the chat the bot was added to: negative for a group.
+# Times in the messages are in the zone named by ALERTMANAGER_TZ in .env (UTC when unset).
+#
+# The routes and inhibit rules are the ones in alertmanager.yml; see the comments there.
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: telegram
+  group_by: [alertname, model, reason, tenant]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: [severity = "critical"]
+      group_wait: 10s
+      repeat_interval: 1h
+    - matchers: [severity = "info"]
+      receiver: telegram-info
+      repeat_interval: 24h
+
+inhibit_rules:
+  - source_matchers: [alertname = "GatewayDown"]
+    target_matchers:
+      - alertname =~ "Gateway.+"
+      - alertname !~ "GatewayDown|GatewayBackendScrapeDown|GatewayProbeCannotReachGateway|GatewayProbeStale"
+  - source_matchers: [alertname = "GatewayNoHealthyBackends"]
+    target_matchers:
+      - alertname =~ "GatewayCircuitBreakerOpen|GatewayModelAvailability(Fast|Slow)Burn|GatewayHighErrorRate|GatewayTimeToFirstTokenHigh|GatewayProbeFailing"
+  - source_matchers: [alertname = "GatewayModelAvailabilityFastBurn"]
+    target_matchers: [alertname = "GatewayModelAvailabilitySlowBurn"]
+    equal: [model]
+  - source_matchers: [alertname = "GatewayProbeCannotReachGateway"]
+    target_matchers: [alertname = "GatewayProbeFailing"]
+    equal: [origin]
+  - source_matchers: [alertname = "GatewayRateLimitsNotEnforced"]
+    target_matchers: [alertname = "GatewayRateLimitPartitionsNearCeiling"]
+  - source_matchers: [alertname = "GatewayUsageWriterDroppedEvents"]
+    target_matchers: [alertname = "GatewayUsageWriterQueueHigh"]
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/receivers/telegram.token
+        chat_id: -1000000000000
+        parse_mode: HTML
+        message: '{{ template "33pol.telegram.message" . }}'
+        send_resolved: true
+  # Info arrives without a sound and is not followed by a "resolved".
+  - name: telegram-info
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/receivers/telegram.token
+        chat_id: -1000000000000
+        parse_mode: HTML
+        message: '{{ template "33pol.telegram.message" . }}'
+        send_resolved: false
+        disable_notifications: true

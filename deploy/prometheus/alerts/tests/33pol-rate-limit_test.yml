@@ -33,8 +33,8 @@ tests:
                 minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
                 tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
                 that tenant shares both, so one busy key can be refusing all the others. The series
-                carries no caller label; the admin API names the keys. See
-                docs/runbooks/rate-limit-admin.md#refusals
+                carries no caller label; the admin API names the keys.
+              runbook: docs/runbooks/rate-limit-admin.md#refusals
 
   # A tokens-per-minute limit refuses before the router too, so it is counted the same way: in
   # the numerator under its own reason, and added back to the denominator.
@@ -59,8 +59,8 @@ tests:
                 minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
                 tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
                 that tenant shares both, so one busy key can be refusing all the others. The series
-                carries no caller label; the admin API names the keys. See
-                docs/runbooks/rate-limit-admin.md#refusals
+                carries no caller label; the admin API names the keys.
+              runbook: docs/runbooks/rate-limit-admin.md#refusals
 
   # 5 refused for every 95 admitted: below the threshold.
   - name: five percent refused stays quiet
@@ -100,8 +100,8 @@ tests:
                 minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
                 tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
                 that tenant shares both, so one busy key can be refusing all the others. The series
-                carries no caller label; the admin API names the keys. See
-                docs/runbooks/rate-limit-admin.md#refusals
+                carries no caller label; the admin API names the keys.
+              runbook: docs/runbooks/rate-limit-admin.md#refusals
           - exp_labels:
               severity: warning
               reason: rate_limit:model
@@ -112,8 +112,8 @@ tests:
                 minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
                 tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
                 that tenant shares both, so one busy key can be refusing all the others. The series
-                carries no caller label; the admin API names the keys. See
-                docs/runbooks/rate-limit-admin.md#refusals
+                carries no caller label; the admin API names the keys.
+              runbook: docs/runbooks/rate-limit-admin.md#refusals
 
   # All refused, but three decisions in five minutes is not a condition.
   - name: too few decisions is not judged
@@ -167,5 +167,5 @@ tests:
                 minutes. The reason names the limit and the scope that refused: `rate_limit:tenant` is a
                 tenant's request bucket and `token_limit:tenant` its tokens per minute; every key of
                 that tenant shares both, so one busy key can be refusing all the others. The series
-                carries no caller label; the admin API names the keys. See
-                docs/runbooks/rate-limit-admin.md#refusals
+                carries no caller label; the admin API names the keys.
+              runbook: docs/runbooks/rate-limit-admin.md#refusals

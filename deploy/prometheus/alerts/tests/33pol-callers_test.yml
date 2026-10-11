@@ -34,7 +34,8 @@ tests:
               description: >-
                 90% of the rate-limit decisions for key campaign over the last 5 minutes were
                 refusals, and it has not slowed down. The client is retrying without honouring
-                Retry-After. See docs/runbooks/rate-limit-admin.md#retry-storm
+                Retry-After.
+              runbook: docs/runbooks/rate-limit-admin.md#retry-storm
 
   # Refused just as often, but sending less every minute: the client is backing off.
   - name: a key that is slowing down is not a retry storm
@@ -72,7 +73,7 @@ tests:
               description: >-
                 Key campaign of tenant fanus sent 70% of the requests to bge-m3 over the last 5
                 minutes, and at least one other tenant is being rate limited.
-                See docs/runbooks/rate-limit-admin.md#noisy-neighbour
+              runbook: docs/runbooks/rate-limit-admin.md#noisy-neighbour
 
   # The busy key's own tenant is the only one refused: that is GatewayTenantThrottled's case.
   - name: a busy key refused only itself is not a noisy neighbour
@@ -114,7 +115,7 @@ tests:
               description: >-
                 Key campaign of tenant fanus sent 70% of the requests to bge-m3 over the last 5
                 minutes, and at least one other tenant is being rate limited.
-                See docs/runbooks/rate-limit-admin.md#noisy-neighbour
+              runbook: docs/runbooks/rate-limit-admin.md#noisy-neighbour
 
   - name: nobody refused means no noisy neighbour, whatever the shares
     interval: 1m
@@ -154,7 +155,7 @@ tests:
               description: >-
                 Requests admitted under model:qwen3 have averaged 90% of its configured rate for 15
                 minutes. Past 100% every caller of the model is refused.
-                See docs/runbooks/rate-limit-admin.md#model-near-ceiling
+              runbook: docs/runbooks/rate-limit-admin.md#model-near-ceiling
 
   - name: an open breaker lists whose requests failed
     interval: 1m
@@ -176,8 +177,9 @@ tests:
               severity: warning
               model: qwen3
             exp_annotations:
-              summary: Circuit breaker open for one or more models
+              summary: Circuit breaker open for qwen3
+              runbook: docs/runbooks/high-error-rate.md#circuit-breaker-open
               description: >-
-                Model qwen3 circuit is open; see docs/runbooks/high-error-rate.md#circuit-breaker-open
+                The gateway is answering circuit_open for qwen3 without forwarding.
                 Backend failures by caller over the last 10 minutes:
                 easy/main 75%; fanus/campaign 25%

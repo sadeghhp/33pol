@@ -35,7 +35,8 @@ tests:
               summary: Tenant fanus is being rate limited
               description: >-
                 30% of the rate-limit decisions for tenant fanus over the last 5 minutes were
-                refusals. See docs/runbooks/rate-limit-admin.md#tenant-throttled
+                refusals.
+              runbook: docs/runbooks/rate-limit-admin.md#tenant-throttled
 
   # The share is the tenant's, summed over its keys and over every limit that refused: two keys
   # refused 6% of the tenant's decisions each are one tenant at 12%.
@@ -62,7 +63,8 @@ tests:
               summary: Tenant fanus is being rate limited
               description: >-
                 12% of the rate-limit decisions for tenant fanus over the last 5 minutes were
-                refusals. See docs/runbooks/rate-limit-admin.md#tenant-throttled
+                refusals.
+              runbook: docs/runbooks/rate-limit-admin.md#tenant-throttled
 
   # 5 refused for every 95 admitted: below the threshold.
   - name: five percent refused stays quiet
@@ -106,4 +108,5 @@ tests:
               summary: Tenant fanus is being rate limited
               description: >-
                 100% of the rate-limit decisions for tenant fanus over the last 5 minutes were
-                refusals. See docs/runbooks/rate-limit-admin.md#tenant-throttled
+                refusals.
+              runbook: docs/runbooks/rate-limit-admin.md#tenant-throttled

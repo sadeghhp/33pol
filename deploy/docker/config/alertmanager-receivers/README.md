@@ -6,3 +6,6 @@ printf '%s' 'https://hooks.example.com/services/...' > gateway-owner.url
 ```
 
 Alertmanager reads the file each time it notifies, so a changed URL needs no restart.
+
+A Telegram receiver keeps the bot's token here instead, as `telegram.token` (`*.token` files are
+not committed either). The container runs as `nobody`, which has to be able to read it.

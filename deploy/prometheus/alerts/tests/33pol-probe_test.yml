@@ -35,7 +35,8 @@ tests:
               summary: The chat probe for deepseek is failing
               description: >-
                 The probe at gpu1 has had no correct answer from deepseek for 5 minutes. Last HTTP
-                status: 500 (0 means no answer). See docs/runbooks/high-error-rate.md#probe-failing
+                status: 500 (0 means no answer).
+              runbook: docs/runbooks/high-error-rate.md#probe-failing
       - eval_time: 12m
         alertname: GatewayProbeCannotReachGateway
         exp_alerts: []
@@ -62,7 +63,7 @@ tests:
               description: >-
                 GET /v1/models has failed from gpu2 for 3 minutes: the gateway is down,
                 unreachable from there, or refusing the probe's key.
-                See docs/runbooks/all-backends-down.md
+              runbook: docs/runbooks/all-backends-down.md
 
   # The series is still served, but the round it describes ended long ago.
   - name: a probe that stopped probing is reported

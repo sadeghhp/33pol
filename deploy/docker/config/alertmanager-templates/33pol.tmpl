@@ -1,0 +1,91 @@
+{{/*
+  The Telegram message for the gateway's alerts: one message per group, firing alerts first.
+
+    🟡 WARNING · GatewayTimeToFirstTokenHigh
+    Time to first token for Qwen3.8-27B is well above its weekly baseline
+
+    The p95 time to first token for Qwen3.8-27B has been 9.7s for 15 minutes, ...
+    🏷 model=Qwen3.8-27B
+    🕐 since Oct 11 15:30
+
+    📈 Graph · 📕 Runbook
+
+  It is rendered with parse_mode HTML, for which Alertmanager escapes every value itself, so
+  nothing here is piped through `html`. Telegram accepts few tags (b, i, code, a) and takes a line
+  break as written, which is why the actions below trim their own whitespace so carefully.
+
+  A resolved alert shows how long it lasted and leaves its description out: the figures in it are
+  the ones from the last evaluation that still fired, and read as if they were current.
+
+  Telegram refuses a message over 4096 characters, and Alertmanager cuts one there wherever the
+  cut falls, which can be inside a tag. So a group lists at most 5 firing and 8 resolved alerts,
+  and the two links appear once for the group, not once per alert.
+*/}}
+
+{{/* Where a rule's `runbook` annotation (a path in this repository) can be opened. */}}
+{{ define "33pol.runbook_base" }}https://git.mofid.dev/trading-system/33pol/-/blob/main/{{ end }}
+
+{{ define "33pol.severity.icon" -}}
+{{ if eq . "critical" }}🔴{{ else if eq . "warning" }}🟡{{ else if eq . "info" }}🔵{{ else }}🔔{{ end }}
+{{- end }}
+
+{{/*
+  Takes a time. The zone is the container's (TZ, which compose sets from ALERTMANAGER_TZ), and is
+  named only when it is UTC: a local time needs no label, and "+0330" is not one anybody reads.
+*/}}
+{{ define "33pol.time" -}}
+{{ .Local.Format "Jan 2 15:04" }}{{ if eq (.Local.Format "MST") "UTC" }} UTC{{ end }}
+{{- end }}
+
+{{/* Takes a duration. Whole minutes, without the "0s" Go prints after them. */}}
+{{ define "33pol.duration" -}}
+{{ reReplaceAll "^0s$" "under a minute" (reReplaceAll "([hm])0s$" "$1" (reReplaceAll "h0m0s$" "h" (printf "%s" (.Truncate 60000000000)))) }}
+{{- end }}
+
+{{/* The labels that say which thing an alert is about. The rest are in the title or are plumbing. */}}
+{{ define "33pol.labels" -}}
+{{ range $i, $label := (.Labels.Remove (stringSlice "alertname" "severity" "job" "team")).SortedPairs }}{{ if $i }}  {{ end }}{{ $label.Name }}=<code>{{ $label.Value }}</code>{{ end }}
+{{- end }}
+
+{{ define "33pol.telegram.message" -}}
+{{- $firing := .Alerts.Firing -}}
+{{- $resolved := .Alerts.Resolved -}}
+{{- $name := or .GroupLabels.alertname .CommonLabels.alertname "Alerts" -}}
+{{- $severity := or .CommonLabels.severity "alert" -}}
+{{- $summary := .CommonAnnotations.summary -}}
+{{- if $firing -}}
+{{ template "33pol.severity.icon" $severity }} <b>{{ $severity | toUpper }}</b> · {{ $name }}{{ if gt (len $firing) 1 }} · {{ len $firing }} firing{{ end }}
+{{ if $summary }}<b>{{ $summary }}</b>
+{{ end }}
+{{- range $i, $alert := $firing }}{{ if lt $i 5 }}
+{{ if not $summary }}<b>{{ $alert.Annotations.summary }}</b>
+{{ end }}
+{{- with $alert.Annotations.description }}{{ . }}
+{{ end }}
+{{- with (len ($alert.Labels.Remove (stringSlice "alertname" "severity" "job" "team"))) }}🏷 {{ template "33pol.labels" $alert }}
+{{ end -}}
+🕐 since {{ template "33pol.time" $alert.StartsAt }}
+{{ end }}{{ end }}
+{{- if gt (len $firing) 5 }}
+… the first 5 of {{ len $firing }}
+{{ end }}
+{{- end }}
+{{- if $resolved }}
+{{- if $firing }}
+{{ end -}}
+✅ <b>RESOLVED</b> · {{ $name }}{{ if gt (len $resolved) 1 }} · {{ len $resolved }} resolved{{ end }} · was {{ $severity }}
+{{ if $summary }}<b>{{ $summary }}</b>
+{{ end }}
+{{- range $i, $alert := $resolved }}{{ if lt $i 8 }}
+{{ if not $summary }}<b>{{ $alert.Annotations.summary }}</b>
+{{ end }}
+{{- with (len ($alert.Labels.Remove (stringSlice "alertname" "severity" "job" "team"))) }}🏷 {{ template "33pol.labels" $alert }}
+{{ end -}}
+🕐 {{ template "33pol.time" $alert.StartsAt }} → {{ $alert.EndsAt.Local.Format "15:04" }} · lasted {{ template "33pol.duration" ($alert.EndsAt.Sub $alert.StartsAt) }}
+{{ end }}{{ end }}
+{{- if gt (len $resolved) 8 }}
+… the first 8 of {{ len $resolved }}
+{{ end }}
+{{- end }}
+{{ with (index .Alerts 0).GeneratorURL }}📈 <a href="{{ . }}">Graph</a>{{ end }}{{ with .CommonAnnotations.runbook }} · 📕 <a href="{{ template "33pol.runbook_base" }}{{ . }}">Runbook</a>{{ end }}
+{{- end }}

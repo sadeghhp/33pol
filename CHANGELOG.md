@@ -4,6 +4,35 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Alerts — a readable Telegram message, and fewer of them
+
+- **A message layout for Telegram** (`deploy/docker/config/alertmanager-templates/33pol.tmpl`,
+  used by the new `alertmanager.telegram.yml.example`). A message opens with the severity
+  (🔴 critical, 🟡 warning, 🔵 info, ✅ resolved) and the rule's name, then the summary, the
+  figures, the labels that say which model or tenant, since when, and two links: the graph and
+  the runbook. A resolved message says how long the alert lasted and leaves out the figures,
+  which were those of the last evaluation that still fired. Times are in `ALERTMANAGER_TZ`.
+- **Every rule carries its runbook as a `runbook` annotation**, a path in this repository, where
+  it used to end its description with "See docs/…". A receiver that read the path out of the
+  description has to read the annotation.
+- **`GatewayHighErrorRate` says what is failing.** Its description was a pointer to the runbook
+  and nothing else; it now gives the share of requests that failed and the three most frequent
+  model and error-code pairs. It fires on the same condition as before.
+- **`GatewayTimeToFirstTokenHigh` needs 50% above the weekly p95, not 20%,** and stays firing for
+  10 minutes after the p95 drops back. At 20% a busy quarter of an hour fired it and the next
+  one resolved it.
+- **Severity decides how often an alert is repeated**: critical after 10 seconds and then hourly,
+  warning every 12 hours (was 4), info once and without a "resolved".
+- **Inhibit rules.** An alert a firing one already explains is not sent: everything read from the
+  gateway while `GatewayDown` fires, the per-model alerts while `GatewayNoHealthyBackends` fires,
+  a model's slow burn during its fast burn, a probe's per-model failures while it cannot reach
+  the gateway.
+- `GatewayCircuitBreakerOpen`, `GatewayNoHealthyBackends` and `GatewayUsageParseFailures` have
+  descriptions that state the condition; the breaker's summary names the model.
+- **Fixed: `alertmanager.teams.yml.example` did not keep the gateway owner informed.** A route
+  with `continue: true` and nothing after it to continue to delivers to that team alone. The
+  example now ends with a route that takes everything.
+
 ### Admin console — Tenants page, and Rate limits out of Settings
 
 - **New Tenants page.** An Operator key sees one row per tenant: active keys, the shared limit in

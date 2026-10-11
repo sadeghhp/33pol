@@ -4,26 +4,61 @@
 # A rule sends an alert to a team by carrying a `team` label. An alert no route claims stays with
 # gateway-owner, so a new rule is never silently dropped. GatewayTenantThrottled sets `team` to the
 # tenant slug, so a route here is named after the team's tenant.
+#
+# The severity routes and the inhibit rules are the ones in alertmanager.yml; see the comments
+# there. For Telegram receivers, take the receiver blocks from alertmanager.telegram.yml.example.
 
 route:
   receiver: gateway-owner
   group_by: [alertname, model, reason, tenant]
   group_wait: 30s
   group_interval: 5m
-  repeat_interval: 4h
+  repeat_interval: 12h
   routes:
     - matchers: [team = "easy"]
       receiver: team-easy
     - matchers: [team = "fanus"]
       receiver: team-fanus
-      # `continue: true` also keeps the gateway owner informed.
+      # `continue: true` also keeps the gateway owner informed: the alert goes on to the routes
+      # below. It needs the last of them, which takes everything, or a warning would match
+      # nothing further down and reach team-fanus alone.
       continue: true
+    - matchers: [severity = "critical"]
+      group_wait: 10s
+      repeat_interval: 1h
+    - matchers: [severity = "info"]
+      receiver: gateway-owner-info
+      repeat_interval: 24h
+    - receiver: gateway-owner
+
+inhibit_rules:
+  - source_matchers: [alertname = "GatewayDown"]
+    target_matchers:
+      - alertname =~ "Gateway.+"
+      - alertname !~ "GatewayDown|GatewayBackendScrapeDown|GatewayProbeCannotReachGateway|GatewayProbeStale"
+  - source_matchers: [alertname = "GatewayNoHealthyBackends"]
+    target_matchers:
+      - alertname =~ "GatewayCircuitBreakerOpen|GatewayModelAvailability(Fast|Slow)Burn|GatewayHighErrorRate|GatewayTimeToFirstTokenHigh|GatewayProbeFailing"
+  - source_matchers: [alertname = "GatewayModelAvailabilityFastBurn"]
+    target_matchers: [alertname = "GatewayModelAvailabilitySlowBurn"]
+    equal: [model]
+  - source_matchers: [alertname = "GatewayProbeCannotReachGateway"]
+    target_matchers: [alertname = "GatewayProbeFailing"]
+    equal: [origin]
+  - source_matchers: [alertname = "GatewayRateLimitsNotEnforced"]
+    target_matchers: [alertname = "GatewayRateLimitPartitionsNearCeiling"]
+  - source_matchers: [alertname = "GatewayUsageWriterDroppedEvents"]
+    target_matchers: [alertname = "GatewayUsageWriterQueueHigh"]
 
 receivers:
   - name: gateway-owner
     webhook_configs:
       - url_file: /etc/alertmanager/receivers/gateway-owner.url
         send_resolved: true
+  - name: gateway-owner-info
+    webhook_configs:
+      - url_file: /etc/alertmanager/receivers/gateway-owner.url
+        send_resolved: false
   - name: team-easy
     webhook_configs:
       - url_file: /etc/alertmanager/receivers/team-easy.url

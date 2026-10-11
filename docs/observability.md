@@ -271,13 +271,15 @@ After changing the JSON or datasource provisioning, restart Grafana: `docker com
 
 `GatewayRetryStorm` fires for one key when more than 80% of its rate-limit decisions over 5 minutes were refusals and it is sending no slower than 5 minutes earlier, held 5 minutes. It carries the tenant slug as `team`, like `GatewayTenantThrottled`. `GatewayNoisyNeighbour` fires when one key sends more than half of a model's requests while a tenant other than its own is being refused; it stays with the gateway owner. `GatewayModelNearCeiling` fires when a `model` rule has run above 85% of its rate for 15 minutes, with `team: capacity` for a route to whoever owns the backends. See [the runbook](runbooks/rate-limit-admin.md#retry-storm).
 
-`GatewayModelAvailabilityFastBurn` (critical) and `GatewayModelAvailabilitySlowBurn` (warning) judge each model against an objective of 99.9% of requests not ending in a gateway or upstream failure. The fast one needs 14.4 times the allowed failure share over both the last hour and the last 5 minutes; the slow one needs 6 times over 6 hours and 30 minutes. A 4xx the backend returned, a budget refusal and a client that hung up are not failures here. `GatewayTimeToFirstTokenHigh` fires when a model's p95 time to first token has been more than 20% above its own p95 over the last 7 days for 15 minutes.
+`GatewayModelAvailabilityFastBurn` (critical) and `GatewayModelAvailabilitySlowBurn` (warning) judge each model against an objective of 99.9% of requests not ending in a gateway or upstream failure. The fast one needs 14.4 times the allowed failure share over both the last hour and the last 5 minutes; the slow one needs 6 times over 6 hours and 30 minutes. A 4xx the backend returned, a budget refusal and a client that hung up are not failures here. `GatewayTimeToFirstTokenHigh` fires when a model's p95 time to first token has been more than 50% above its own p95 over the last 7 days for 15 minutes, and stays firing for 10 minutes after it drops back, so a model hovering at the line is one alert. `GatewayHighErrorRate` counts every error, the caller's own included, and its description lists the three most frequent model and error-code pairs.
 
 `GatewayRestarted` and `GatewayConfigChanged` are `severity: info`: they are what to look for first when another alert fires. `GatewayCircuitBreakerOpen` now lists the callers whose requests failed, by share.
 
 `GatewayProbeFailing`, `GatewayProbeCannotReachGateway` and `GatewayProbeStale` live in `33pol-probe.yml` and read the [synthetic probe](#synthetic-probe). With no probe scraped they cannot fire.
 
-A rule that fires notifies nobody by itself. The compose observability profile runs Alertmanager beside Prometheus, with one receiver that needs a webhook URL before it delivers anything: see [deploy/docker/README.md](../deploy/docker/README.md#alert-delivery). The Helm chart ships a ServiceMonitor only; routing is the cluster Alertmanager's.
+Every rule states what is wrong in `summary`, the figures in `description`, and where to read on in `runbook`, a path in this repository; a receiver decides how to show them.
+
+A rule that fires notifies nobody by itself. The compose observability profile runs Alertmanager beside Prometheus, with one receiver that needs a webhook URL before it delivers anything: see [deploy/docker/README.md](../deploy/docker/README.md#alert-delivery), which also covers the Telegram receiver and its message layout, how often each severity repeats, and which alerts hold others back. The Helm chart ships a ServiceMonitor only; routing is the cluster Alertmanager's.
 
 Validate rules:
 
@@ -314,7 +316,7 @@ The admin Overview evaluates the same conditions in-process and lists them under
 | `GatewayNoisyNeighbour` | — | warning | one key > 50 % of a model's requests while another tenant is refused, for 5 m |
 | `GatewayModelNearCeiling` | — | warning | a `model` rule above 85 % of its rate, for 15 m |
 | `GatewayModelAvailabilityFastBurn` / `SlowBurn` | — | critical / warning | failure share above 1.44 % over 1 h and 5 m / above 0.6 % over 6 h and 30 m |
-| `GatewayTimeToFirstTokenHigh` | — | warning | p95 over 15 m more than 20 % above the model's 7-day p95, ≥ 20 streams, for 15 m |
+| `GatewayTimeToFirstTokenHigh` | — | warning | p95 over 15 m more than 50 % above the model's 7-day p95, ≥ 20 streams, for 15 m |
 | `GatewayRestarted` / `GatewayConfigChanged` | — | info | process start time / configuration version changed |
 | `GatewayRateLimitPartitionsNearCeiling` | `rate_limit_partitions_near_ceiling` | warning | fuller partition table / ceiling (floored at 1) > 0.8, for 10 m — the rule's own expression |
 | — | `rate_limit_tracker_saturated` | info | the usage tracker dropped at least one decision (a dimension was full); while it lasts |

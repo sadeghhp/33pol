@@ -111,9 +111,16 @@ jobs:
           docker run --rm -v "${PWD}/deploy/docker/config:/config:ro" \
             -v "${PWD}/deploy/prometheus/alerts:/etc/prometheus/alerts:ro" --entrypoint promtool \
             prom/prometheus:v2.55.1 check config --syntax-only /config/prometheus.yml
-          docker run --rm -v "${PWD}/deploy/docker/config:/config:ro" --entrypoint amtool \
-            prom/alertmanager:v0.27.0 check-config /config/alertmanager.yml \
-            /config/alertmanager.teams.yml.example
+          docker run --rm -v "${PWD}/deploy/docker/config:/config:ro" \
+            -v "${PWD}/deploy/docker/config/alertmanager-templates:/etc/alertmanager/templates:ro" \
+            --entrypoint amtool prom/alertmanager:v0.27.0 check-config /config/alertmanager.yml \
+            /config/alertmanager.teams.yml.example /config/alertmanager.telegram.yml.example
+          docker run --rm \
+            -v "${PWD}/deploy/docker/config/alertmanager-templates:/etc/alertmanager/templates:ro" \
+            --entrypoint amtool prom/alertmanager:v0.27.0 template render \
+            --template.glob='/etc/alertmanager/templates/*.tmpl' --template.type=html \
+            --template.data=/etc/alertmanager/templates/tests/group.json \
+            --template.text='{{ template "33pol.telegram.message" . }}'
 
       - name: Test operator scripts
         run: python3 -m unittest discover -s tests/scripts -p "test_*.py"

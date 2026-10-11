@@ -1,13 +1,53 @@
 # promtool test rules deploy/prometheus/alerts/tests/33pol-slo_test.yml
 #
-# The service-level rules (availability burn, time to first token) and the two that report what
-# the process did (restart, configuration change).
+# The service-level rules (availability burn, time to first token), the gateway-wide error rate
+# and the two that report what the process did (restart, configuration change).
 rule_files:
   - ../33pol.yml
 
 evaluation_interval: 1m
 
 tests:
+  # 100 requests a minute, 10 of them errors. The description names what failed, most frequent first.
+  - name: a tenth of all requests failing names the models and codes behind it
+    interval: 1m
+    input_series:
+      - series: 'gateway_inference_requests_total{model="qwen3",status="success",tenant="easy",key="main"}'
+        values: '0+90x30'
+      - series: 'gateway_inference_requests_total{model="qwen3",status="error",tenant="easy",key="main"}'
+        values: '0+10x30'
+      - series: 'gateway_inference_errors_total{model="qwen3",code="upstream_5xx",tenant="easy",key="main"}'
+        values: '0+8x30'
+      - series: 'gateway_inference_errors_total{model="qwen3",code="upstream_4xx",tenant="fanus",key="campaign"}'
+        values: '0+2x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GatewayHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Gateway inference error rate above 5%
+              description: >-
+                10% of the inference requests over the last 5 minutes ended in an error.
+                Most frequent, by count: qwen3 upstream_5xx 40; qwen3 upstream_4xx 10
+              runbook: docs/runbooks/high-error-rate.md
+
+  # Two failures in five requests is 40%, and five requests in five minutes is nobody's outage.
+  - name: a few failures on a quiet gateway are not a high error rate
+    interval: 1m
+    input_series:
+      - series: 'gateway_inference_requests_total{model="qwen3",status="success",tenant="easy",key="main"}'
+        values: '0+0.6x30'
+      - series: 'gateway_inference_requests_total{model="qwen3",status="error",tenant="easy",key="main"}'
+        values: '0+0.4x30'
+      - series: 'gateway_inference_errors_total{model="qwen3",code="upstream_5xx",tenant="easy",key="main"}'
+        values: '0+0.4x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+
   # 5 failures in 100 requests is 50 times the 0.1% budget.
   - name: five percent of a model failing pages within minutes
     interval: 1m
@@ -31,7 +71,8 @@ tests:
               summary: qwen3 is failing fast enough to spend its availability budget in two days
               description: >-
                 5% of the requests to qwen3 over the last hour ended in a gateway or upstream
-                failure, against an objective of 0.1%. See docs/runbooks/high-error-rate.md
+                failure, against an objective of 0.1%.
+              runbook: docs/runbooks/high-error-rate.md
 
   # Errors that are the caller's doing do not spend the budget.
   - name: upstream 4xx and budget refusals are not availability failures
@@ -91,7 +132,7 @@ tests:
               description: >-
                 1% of the requests to qwen3 over the last 6 hours ended in a gateway or upstream
                 failure, against an objective of 0.1%. Not an outage; open a ticket.
-                See docs/runbooks/high-error-rate.md
+              runbook: docs/runbooks/high-error-rate.md
 
   # Every stream answers within a second for a day, then every stream takes between 5 and 10.
   - name: time to first token well above the weekly baseline warns
@@ -118,10 +159,11 @@ tests:
               severity: warning
               model: qwen3
             exp_annotations:
-              summary: Time to first token for qwen3 is 20% above its weekly baseline
+              summary: Time to first token for qwen3 is well above its weekly baseline
               description: >-
-                The p95 time to first token for qwen3 has been 9.75s for 15 minutes, more than 20%
-                above its p95 over the last 7 days. See docs/runbooks/high-error-rate.md#slow-not-failing
+                The p95 time to first token for qwen3 has been 9.75s for 15 minutes, more than 50%
+                above its p95 over the last 7 days (975.7ms).
+              runbook: docs/runbooks/high-error-rate.md#slow-not-failing
 
   - name: a restart is reported once and is not also a configuration change
     interval: 1m
@@ -147,7 +189,7 @@ tests:
               description: >-
                 The gateway started again within the last 15 minutes. Open streams ended, and the
                 adaptive factors and the usage history in the console start from empty.
-                See docs/runbooks/rate-limit-admin.md#after-a-restart
+              runbook: docs/runbooks/rate-limit-admin.md#after-a-restart
       - eval_time: 35m
         alertname: GatewayConfigChanged
         exp_alerts: []
