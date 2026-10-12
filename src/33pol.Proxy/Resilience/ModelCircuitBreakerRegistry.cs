@@ -4,10 +4,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Configuration;
+using Pol33.Core.Models;
 using Pol33.Policy.CircuitBreaker;
 
 namespace Pol33.Proxy.Resilience;
 
+/// <summary>
+/// One circuit breaker per backend. The <c>modelId</c> every member takes is the backend's key
+/// (<see cref="ModelBackends.Key"/>), which for a model with a single backend is the model id.
+/// </summary>
 public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
 {
     private readonly ConcurrentDictionary<string, CircuitBreaker> _breakers = new(StringComparer.Ordinal);
@@ -84,6 +89,7 @@ public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
             if (!knownModelIds.Contains(key))
             {
                 _breakers.TryRemove(key, out _);
+                _lastTransition.TryRemove(key, out _);
             }
         }
     }
@@ -115,7 +121,7 @@ public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
                 + "{HalfOpenProbeTimeoutSeconds}s and its permit was reclaimed for a new probe. Requests "
                 + "for this model were refused while it ran; if probes routinely take this long, raise "
                 + "Gateway:Resilience:CircuitBreakerHalfOpenProbeTimeoutSeconds.",
-                modelId,
+                ModelBackends.Display(modelId),
                 _policyOptions.HalfOpenProbeTimeout.TotalSeconds);
         }
 
@@ -159,13 +165,15 @@ public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
         foreach (var pair in _breakers)
         {
             var snapshot = pair.Value.GetSnapshot();
+            var (modelId, backendName) = ModelBackends.SplitKey(pair.Key);
             list.Add(new CircuitBreakerModelState(
-                pair.Key,
+                modelId,
                 ToMetricState(snapshot.State),
                 snapshot.OpenedAt,
                 snapshot.FailuresInWindow,
                 snapshot.OutcomesInWindow,
-                _lastTransition.TryGetValue(pair.Key, out var at) ? at : null));
+                _lastTransition.TryGetValue(pair.Key, out var at) ? at : null,
+                backendName));
         }
 
         return list;
@@ -179,7 +187,10 @@ public sealed class ModelCircuitBreakerRegistry : ICircuitBreakerStateSource
         }
 
         _lastTransition[modelId] = DateTimeOffset.UtcNow;
-        _metrics.RecordCircuitBreakerTransition(modelId, ToStateLabel(after));
+        _metrics.RecordCircuitBreakerTransition(ModelBackends.SplitKey(modelId).ModelId, ToStateLabel(after));
+
+        // From here on the key is only read by people.
+        modelId = ModelBackends.Display(modelId);
 
         if (after == CircuitState.Open)
         {

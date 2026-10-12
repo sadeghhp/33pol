@@ -76,4 +76,44 @@ public sealed class BackendHealthStoreTests
         flipped.IsHealthy.Should().BeFalse();
         flipped.LastTransitionUtc.Should().Be(t0.AddSeconds(60));
     }
+
+    [Fact]
+    public void IsBackendHealthy_ForTheModel_IsTrueWhileAnyOfItsBackendsIsHealthy()
+    {
+        var store = new BackendHealthStore(Options.Create(new GatewayOptions()));
+        store.SetHealth(new BackendHealth("m1", "http://a", false, 503, "down", DateTimeOffset.UtcNow, BackendName: "a"));
+        store.SetHealth(new BackendHealth("m1", "http://b", true, 200, null, DateTimeOffset.UtcNow, BackendName: "b"));
+
+        store.IsBackendHealthy("m1").Should().BeTrue();
+        store.IsBackendHealthy("m1", "a").Should().BeFalse();
+        store.IsBackendHealthy("m1", "b").Should().BeTrue();
+        store.GetHealth("m1")!.BackendName.Should().Be("b", "a healthy backend's verdict stands for the model");
+        store.GetHealth("m1", "a")!.Error.Should().Be("down");
+
+        store.SetHealth(new BackendHealth("m1", "http://b", false, 503, "down too", DateTimeOffset.UtcNow, BackendName: "b"));
+        store.IsBackendHealthy("m1").Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsBackendHealthy_ForAnUnprobedBackend_IsOptimisticUnlessStrict()
+    {
+        var lenient = new BackendHealthStore(Options.Create(new GatewayOptions()));
+        lenient.IsBackendHealthy("m1", "a").Should().BeTrue();
+
+        var strict = new BackendHealthStore(Options.Create(new GatewayOptions { HealthCheckStrictMode = true }));
+        strict.IsBackendHealthy("m1", "a").Should().BeFalse();
+    }
+
+    [Fact]
+    public void RetainOnly_KeepsBackendsByTheirKey()
+    {
+        var store = new BackendHealthStore(Options.Create(new GatewayOptions()));
+        store.SetHealth(new BackendHealth("m1", "http://a", true, 200, null, DateTimeOffset.UtcNow, BackendName: "a"));
+        store.SetHealth(new BackendHealth("m1", "http://b", true, 200, null, DateTimeOffset.UtcNow, BackendName: "b"));
+
+        store.RetainOnly([ModelBackends.Key("m1", "b")]);
+
+        store.GetHealth("m1", "a").Should().BeNull();
+        store.GetHealth("m1", "b").Should().NotBeNull();
+    }
 }

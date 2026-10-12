@@ -7,6 +7,26 @@ public static class UpstreamSecretRefs
     public static string ForModel(string modelId) =>
         FileModelPrefix + modelId.Trim();
 
+    /// <summary>
+    /// The key a backend's credential is stored under. The default backend's is the model id, so
+    /// the credential of a model written in the one-url shape stays where it always was.
+    /// </summary>
+    public static string StoreKeyForBackend(string modelId, string? backendName) =>
+        ModelBackends.IsDefault(backendName) || string.IsNullOrWhiteSpace(backendName)
+            ? modelId.Trim()
+            : $"{modelId.Trim()}:backend:{backendName.Trim()}";
+
+    public static string ForBackend(string modelId, string? backendName) =>
+        FileModelPrefix + StoreKeyForBackend(modelId, backendName);
+
+    public static bool IsValidForBackend(string? secretRef, string modelId, string? backendName) =>
+        TryParseModelId(secretRef, out var parsed) &&
+        string.Equals(parsed, StoreKeyForBackend(modelId, backendName), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The key the referenced credential is stored under: the model id, or the model id and a
+    /// backend's name (<see cref="StoreKeyForBackend"/>).
+    /// </summary>
     public static bool TryParseModelId(string? secretRef, out string modelId)
     {
         modelId = string.Empty;

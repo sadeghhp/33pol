@@ -25,7 +25,7 @@ public sealed class GatewayBackendHealthMetricsExporter(
         GatewayMeters.Meter.CreateObservableGauge(
             "gateway_backend_health",
             () => ObserveMeasurements(registry, healthStore),
-            description: "Backend health per model (1 = healthy, 0 = unhealthy)");
+            description: "Backend health per model and backend (1 = healthy, 0 = unhealthy)");
 
         GatewayMeters.Meter.CreateObservableGauge(
             "gateway_models_configured",
@@ -41,7 +41,7 @@ public sealed class GatewayBackendHealthMetricsExporter(
     /// gateway is willing to serve, and counting it would hide a registry stopped down to nothing.
     /// </summary>
     public static IEnumerable<Measurement<int>> ObserveConfiguredModels(IModelRegistry registry) =>
-        [new Measurement<int>(registry.GetAllModels().Count(model => model.IsServing()))];
+        [new Measurement<int>(registry.GetAllModels().Count(model => model.IsInService()))];
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -49,12 +49,18 @@ public sealed class GatewayBackendHealthMetricsExporter(
         IModelRegistry registry,
         IBackendHealthStore healthStore)
     {
+        // One series per backend. Aggregated by model (max by (model)) it is what it was when a
+        // model had one url: whether the model can be served at all.
         foreach (var model in registry.GetAllModels())
         {
-            var value = healthStore.IsBackendHealthy(model.Id) ? 1 : 0;
-            yield return new Measurement<int>(
-                value,
-                new KeyValuePair<string, object?>("model", model.Id));
+            foreach (var backend in model.GetBackends())
+            {
+                var value = healthStore.IsBackendHealthy(model.Id, backend.Name) ? 1 : 0;
+                yield return new Measurement<int>(
+                    value,
+                    new KeyValuePair<string, object?>("model", model.Id),
+                    new KeyValuePair<string, object?>("backend", backend.Name));
+            }
         }
     }
 }

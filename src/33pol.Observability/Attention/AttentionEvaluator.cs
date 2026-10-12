@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Configuration;
+using Pol33.Core.Models;
 using Pol33.Core.Models.Overview;
 
 namespace Pol33.Observability.Attention;
@@ -143,14 +144,21 @@ public sealed class AttentionEvaluator(IOptions<GatewayOptions>? options = null)
 
         foreach (var b in backends)
         {
+            // Health and the circuit are per backend, so a model with several raises one item for
+            // each that is in trouble; the concurrency ceiling below is the model's.
+            var key = ModelBackends.Key(b.ModelId, b.Backend);
+            var name = ModelBackends.Display(b.ModelId, b.Backend);
+
             if (!b.IsHealthy)
             {
-                Add(active, "backend_unhealthy:" + b.ModelId, new AttentionItem
+                Add(active, "backend_unhealthy:" + key, new AttentionItem
                 {
                     Severity = AttentionItem.SeverityWarning,
                     Code = "backend_unhealthy",
-                    Title = $"{b.ModelId} is unhealthy",
-                    Detail = string.IsNullOrEmpty(b.Error) ? $"Last probe of {b.Url} failed." : $"{b.Error} ({b.Url})",
+                    Title = $"{name} is unhealthy",
+                    Detail = string.IsNullOrEmpty(b.Url)
+                        ? b.Error ?? "No backend to probe."
+                        : string.IsNullOrEmpty(b.Error) ? $"Last probe of {b.Url} failed." : $"{b.Error} ({b.Url})",
                     ModelId = b.ModelId,
                     Link = Link("routing", ("sub", "backends"), ("model", b.ModelId)),
                 }, TimeSpan.FromSeconds(_options.BackendUnhealthyForSeconds), b.LastTransitionUtc);
@@ -158,11 +166,11 @@ public sealed class AttentionEvaluator(IOptions<GatewayOptions>? options = null)
 
             if (b.CircuitState == "open")
             {
-                Add(active, "circuit_open:" + b.ModelId, new AttentionItem
+                Add(active, "circuit_open:" + key, new AttentionItem
                 {
                     Severity = AttentionItem.SeverityWarning,
                     Code = "circuit_open",
-                    Title = $"Circuit open for {b.ModelId}",
+                    Title = $"Circuit open for {name}",
                     Detail = "Requests are being rejected until a probe succeeds; the upstream failed repeatedly.",
                     ModelId = b.ModelId,
                     Link = Link("routing", ("sub", "backends"), ("model", b.ModelId)),

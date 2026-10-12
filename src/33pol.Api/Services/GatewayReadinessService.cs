@@ -22,7 +22,8 @@ public sealed class GatewayReadinessService(
 
         // Stopped routes are excluded: an operator who took a model out of service did not thereby
         // make the gateway unready, and the health sweep does not probe them either.
-        var enabled = models.Where(model => model.IsServing()).ToList();
+        // So are routes with no backend in service, for the same reason: nothing is probed for them.
+        var enabled = models.Where(model => model.IsInService()).ToList();
 
         // GetHealth, not IsBackendHealthy. The store answers two different questions and only looks
         // like one: IsBackendHealthy is deliberately optimistic for an unprobed model (it returns

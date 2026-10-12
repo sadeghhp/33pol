@@ -10,6 +10,7 @@ export interface ModelRow extends Record<string, unknown> {
 
 export interface BackendRow extends Record<string, unknown> {
   modelId?: string;
+  backend?: string;
   url?: string;
   alias?: string;
   isHealthy?: boolean;
@@ -60,6 +61,7 @@ export function filterBackends<T extends BackendRow>(
     list = list.filter(
       (b) =>
         (b.modelId || '').toLowerCase().includes(q) ||
+        (b.backend || '').toLowerCase().includes(q) ||
         (b.url || '').toLowerCase().includes(q) ||
         (b.alias || '').toLowerCase().includes(q),
     );

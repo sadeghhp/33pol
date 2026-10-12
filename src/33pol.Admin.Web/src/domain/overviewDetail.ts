@@ -140,9 +140,13 @@ export function backendRows(summary: Rec | null, now = Date.now()): BackendRowVi
       const max = num(b.maxConcurrent);
       const ratio = max > 0 ? inFlight / max : null;
       const errorRate = b.errorRate5m === null || b.errorRate5m === undefined ? null : num(b.errorRate5m);
+      // One row per backend. A model with a single url has one backend named "default", which
+      // is not worth showing; any other name tells the rows of one model apart.
+      const backend = text(b.backend);
+      const named = backend !== '' && backend !== 'default';
       return {
-        key: text(b.modelId),
-        modelId: text(b.modelId),
+        key: `${text(b.modelId)}\u001f${backend}`,
+        modelId: named ? `${text(b.modelId)} / ${backend}` : text(b.modelId),
         alias: text(b.alias),
         url: text(b.url),
         dotClass: !healthy ? 'dot-fail' : probed ? 'dot-ok' : 'dot-idle',

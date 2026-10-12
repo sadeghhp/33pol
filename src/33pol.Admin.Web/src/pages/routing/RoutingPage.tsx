@@ -233,7 +233,7 @@ export default function RoutingPage() {
                 <div class="toolbar">
                   <label class="filter-field">
                     <span class="icon"><IconSearch /></span>
-                    <input value={store.backendsFilter()} onInput={(e) => store.setBackendsFilter(e.currentTarget.value)} placeholder="model, url, alias…" aria-label="Filter backends" />
+                    <input value={store.backendsFilter()} onInput={(e) => store.setBackendsFilter(e.currentTarget.value)} placeholder="model, backend, url…" aria-label="Filter backends" />
                   </label>
                   <span class="spacer" />
                   <Button variant="secondary" onClick={() => store.loadBackends({ force: true })}>
@@ -244,12 +244,13 @@ export default function RoutingPage() {
                   <div class="table-wrap">
                     <table class="data-table t-backends">
                       <colgroup>
+                        <col /><col /><col /><col />
                         <col /><col /><col />
-                        <col /><col />
                       </colgroup>
                       <thead>
                         <tr>
-                          <th>Model</th><th>URL</th><th>Alias</th><th>Health</th>
+                          <th>Model</th><th>Backend</th><th>URL</th><th class="num">Context</th>
+                          <th class="num" title="Requests this gateway is forwarding to the backend right now">In flight</th><th>Health</th>
                           <th class="cell-actions"><span class="sr-only">Actions</span></th>
                         </tr>
                       </thead>
@@ -258,12 +259,16 @@ export default function RoutingPage() {
                           {(b) => {
                             const stopped = String(b.state ?? 'serving').toLowerCase() === 'stopped';
                             const modelId = String(b.modelId ?? '');
+                            const backend = String(b.backend ?? 'default');
+                            const context = Number(b.maxContextLength ?? 0);
                             const healthy = !!b.isHealthy;
                             return (
                               <tr>
                                 <td class="cell-code"><span class="cell-code-inner"><code title={modelId}>{modelId}</code></span></td>
+                                <td class="cell-code"><span class="cell-code-inner"><code title={backend}>{backend}</code></span></td>
                                 <td class="cell-code"><span class="cell-code-inner"><code title={String(b.url ?? '')}>{String(b.url ?? '—')}</code></span></td>
-                                <td class="col-truncate" title={String(b.alias ?? '')}>{String(b.alias ?? '—')}</td>
+                                <td class="num">{context > 0 ? context.toLocaleString() : '—'}</td>
+                                <td class="num">{Number(b.inFlight ?? 0).toLocaleString()}</td>
                                 <td>
                                   <span class="cell-health-inner">
                                     <span class="health-dot" classList={{ 'dot-ok': healthy && !stopped, 'dot-fail': !healthy && !stopped, 'dot-idle': stopped }} />
@@ -271,6 +276,16 @@ export default function RoutingPage() {
                                   </span>
                                 </td>
                                 <td class="cell-actions">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    title={stopped
+                                      ? 'Send new requests to this backend again'
+                                      : 'Send no new requests to this backend; the ones in flight finish'}
+                                    onClick={() => void store.setBackendState(modelId, backend, stopped ? 'start' : 'stop')}
+                                  >
+                                    {stopped ? 'Start' : 'Stop'}
+                                  </Button>
                                   <Button variant="ghost" size="sm" onClick={() => {
                                     store.setSubTab('models');
                                     const match = store.filteredModels().find((m) => String(m.id ?? (m.model as { id?: string })?.id) === modelId);

@@ -20,7 +20,8 @@ public sealed class GatewayAdminSummaryReader(
     IBulkheadStateSource? bulkheads = null,
     IAttentionEvaluator? attention = null,
     IOverviewSlowSectionCache? slowSections = null,
-    IOverviewHotSectionSource? hotSections = null) : IAdminSummaryReader
+    IOverviewHotSectionSource? hotSections = null,
+    IBackendInFlightSource? inFlight = null) : IAdminSummaryReader
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly object _memoSync = new();
@@ -112,7 +113,8 @@ public sealed class GatewayAdminSummaryReader(
             return null;
         }
 
-        var circuits = circuitBreakers?.GetStates().ToDictionary(s => s.ModelId, StringComparer.OrdinalIgnoreCase)
+        var circuits = circuitBreakers?.GetStates()
+                .ToDictionary(s => ModelBackends.Key(s.ModelId, s.BackendName), StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, CircuitBreakerModelState>(StringComparer.OrdinalIgnoreCase);
         var bulk = bulkheads?.GetStates().ToDictionary(s => s.ModelId, StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, BulkheadModelState>(StringComparer.OrdinalIgnoreCase);
@@ -123,35 +125,63 @@ public sealed class GatewayAdminSummaryReader(
         var list = new List<BackendOverview>(models.Count);
         foreach (var m in models)
         {
-            var health = healthStore.GetHealth(m.Id);
-            circuits.TryGetValue(m.Id, out var circuit);
             bulk.TryGetValue(m.Id, out var bulkhead);
             WindowModelStats? recent = null;
             fiveMinute?.TryGetValue(m.Id, out recent);
+            var backends = m.GetBackends();
 
-            list.Add(new BackendOverview
+            // A serving model with nothing to forward to has no backend to show as down, and
+            // would otherwise be missing from the one place an operator looks for what is broken.
+            if (backends.Count == 0 && m.IsServing())
             {
-                ModelId = m.Id,
-                Url = m.Url,
-                Alias = m.Aliases.Count > 0 ? m.Aliases[0] : null,
-                IsHealthy = healthStore.IsBackendHealthy(m.Id),
-                StatusCode = health?.StatusCode,
-                Error = health?.Error,
-                LastCheckedUtc = health?.LastCheckedUtc,
-                LastTransitionUtc = health?.LastTransitionUtc,
-                CircuitState = circuit is null ? "unknown" : CircuitLabel(circuit.State),
-                CircuitOpenedAt = circuit?.OpenedAt,
-                CircuitFailures = circuit?.FailuresInWindow ?? 0,
-                CircuitOutcomes = circuit?.OutcomesInWindow ?? 0,
-                CircuitLastTransitionUtc = circuit?.LastTransitionUtc,
-                InFlight = bulkhead?.InFlight ?? 0,
-                Queued = bulkhead?.Queued ?? 0,
-                MaxConcurrent = bulkhead?.MaxConcurrent ?? 0,
-                MaxQueued = bulkhead?.MaxQueued ?? 0,
-                Requests5m = recent?.Requests ?? 0,
-                ErrorRate5m = recent?.ErrorRate,
-                LatencyP95Ms5m = recent?.LatencyP95Ms,
-            });
+                list.Add(new BackendOverview
+                {
+                    ModelId = m.Id,
+                    Backend = string.Empty,
+                    Url = string.Empty,
+                    Alias = m.Aliases.Count > 0 ? m.Aliases[0] : null,
+                    IsHealthy = false,
+                    Error = "This model has no backends, so it serves nothing. Add one, or stop the model.",
+                    Requests5m = recent?.Requests ?? 0,
+                    ErrorRate5m = recent?.ErrorRate,
+                    LatencyP95Ms5m = recent?.LatencyP95Ms,
+                });
+                continue;
+            }
+
+            foreach (var b in backends)
+            {
+                var health = healthStore.GetHealth(m.Id, b.Name);
+                circuits.TryGetValue(ModelBackends.Key(m.Id, b.Name), out var circuit);
+
+                list.Add(new BackendOverview
+                {
+                    ModelId = m.Id,
+                    Backend = b.Name,
+                    Url = b.Url,
+                    State = m.IsServing() && b.IsServing() ? ModelRouteStates.Serving : ModelRouteStates.Stopped,
+                    MaxContextLength = b.MaxContextLength,
+                    BackendInFlight = inFlight?.GetInFlight(m.Id, b.Name) ?? 0,
+                    Alias = m.Aliases.Count > 0 ? m.Aliases[0] : null,
+                    IsHealthy = healthStore.IsBackendHealthy(m.Id, b.Name),
+                    StatusCode = health?.StatusCode,
+                    Error = health?.Error,
+                    LastCheckedUtc = health?.LastCheckedUtc,
+                    LastTransitionUtc = health?.LastTransitionUtc,
+                    CircuitState = circuit is null ? "unknown" : CircuitLabel(circuit.State),
+                    CircuitOpenedAt = circuit?.OpenedAt,
+                    CircuitFailures = circuit?.FailuresInWindow ?? 0,
+                    CircuitOutcomes = circuit?.OutcomesInWindow ?? 0,
+                    CircuitLastTransitionUtc = circuit?.LastTransitionUtc,
+                    InFlight = bulkhead?.InFlight ?? 0,
+                    Queued = bulkhead?.Queued ?? 0,
+                    MaxConcurrent = bulkhead?.MaxConcurrent ?? 0,
+                    MaxQueued = bulkhead?.MaxQueued ?? 0,
+                    Requests5m = recent?.Requests ?? 0,
+                    ErrorRate5m = recent?.ErrorRate,
+                    LatencyP95Ms5m = recent?.LatencyP95Ms,
+                });
+            }
         }
 
         // Trouble first: unhealthy, then open circuits, then by name.
@@ -161,7 +191,8 @@ public sealed class GatewayAdminSummaryReader(
             if (byHealth != 0) return byHealth;
             var byCircuit = (b.CircuitState == "open").CompareTo(a.CircuitState == "open");
             if (byCircuit != 0) return byCircuit;
-            return string.Compare(a.ModelId, b.ModelId, StringComparison.OrdinalIgnoreCase);
+            var byModel = string.Compare(a.ModelId, b.ModelId, StringComparison.OrdinalIgnoreCase);
+            return byModel != 0 ? byModel : string.Compare(a.Backend, b.Backend, StringComparison.OrdinalIgnoreCase);
         });
         return list;
     }

@@ -64,8 +64,19 @@ public sealed class AdminModelTestService(
         Func<string, bool> IsHealthyBody,
         Func<string, string?> SummarizeSuccess);
 
+    public Task<AdminModelTestResponse> TestAsync(
+        string modelId,
+        AdminModelTestRequest? request,
+        CancellationToken cancellationToken = default) =>
+        TestAsync(modelId, backendName: null, request, cancellationToken);
+
+    /// <param name="modelId">The model to try.</param>
+    /// <param name="backendName">Which of its backends; null tries the first.</param>
+    /// <param name="request">An optional prompt or input for the probe.</param>
+    /// <param name="cancellationToken">Cancels the probe.</param>
     public async Task<AdminModelTestResponse> TestAsync(
         string modelId,
+        string? backendName,
         AdminModelTestRequest? request,
         CancellationToken cancellationToken = default)
     {
@@ -81,6 +92,26 @@ public sealed class AdminModelTestService(
                 SuggestedStatusCode = StatusCodes.Status404NotFound,
             }, "model.not_registered");
         }
+
+        // The probe below reads the model's own address and credential, so the copy the registry
+        // handed out is pointed at the backend under test.
+        var backend = backendName is null ? model.GetBackends().FirstOrDefault() : model.FindBackend(backendName);
+        if (backend is null)
+        {
+            return Fail(new AdminModelTestResponse
+            {
+                Ok = false,
+                ModelId = model.Id,
+                Detail = backendName is null
+                    ? $"Model '{model.Id}' has no backends."
+                    : $"Model '{model.Id}' has no backend named '{backendName}'.",
+                Hint = "Reload the models list — the backend may have been removed in another session.",
+                SuggestedStatusCode = StatusCodes.Status404NotFound,
+            }, "model.backend_not_found");
+        }
+
+        model.Url = backend.Url;
+        model.UpstreamAuth = backend.UpstreamAuth;
 
         var modelType = ModelTypes.Resolve(model);
 

@@ -24,6 +24,31 @@ All notable changes to this project are documented here. Version tags follow [Se
   and `GatewayProbeFailing` while that model's server cannot be scraped. A server running
   `alertmanager.local.yml` needs the two rules copied in.
 
+### Routing — several backends for one model
+
+- **A model can have several backends**, each with its own url, upstream key, context length
+  and state. A request goes to a backend that is in service and healthy: the smallest context
+  that holds the request first, then the fewest requests in flight. The gateway never refuses
+  a request on its size estimate. See `docs/multi-backend-models.md`.
+- **Nothing registered changes.** A model written with one `url` has one backend named
+  `default`, and every existing admin call means what it meant. The migration
+  `ModelRouteBackends` adds two nullable columns and backfills nothing; the old columns keep
+  being written, so the previous build still routes after a rollback.
+- **Backends are written one at a time**: `POST /admin/api/models/{id}/backends`, and `PATCH`,
+  `DELETE`, `/stop`, `/start` and `/test` under `/backends/{name}`. `stop` lets the requests in
+  flight finish, and `GET /admin/api/backends` reports `inFlight` per backend, so a rollout can
+  wait for a backend to empty before taking it down.
+- **Health and the circuit breaker are per backend.** One backend failing no longer takes the
+  model out while another can serve it. `gateway_backend_health` and
+  `gateway_circuit_breaker_state` gain a `backend` label; `max by (model)` of either is
+  unchanged.
+- **A model may be left with no backends.** Removing the last one keeps the model, its grants
+  and its price; it is absent from `/v1/models` and shown as needing attention.
+- **A model and a backend carry `labels`**, a map the gateway stores and does not read, so
+  whoever registered a route can recognise it.
+- **The console's Backends & health table** has one row per backend, with its context length
+  and requests in flight, and stops and starts a backend.
+
 ### Console — a menu for a key's models, and a link to 40sotun
 
 - **A key's model access is a menu with a filter**, in place of one checkbox per registered model.

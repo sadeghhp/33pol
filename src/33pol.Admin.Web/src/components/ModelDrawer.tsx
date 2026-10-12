@@ -1,6 +1,6 @@
-import { Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { Button, Drawer, Field, Select } from './primitives';
-import type { ModelEditDraft } from '../domain/routingModels';
+import { hasSeveralBackends, type ModelEditDraft } from '../domain/routingModels';
 import {
   useRoutingModelsStore,
   saveModel,
@@ -36,14 +36,39 @@ export function ModelDrawer(props: ModelDrawerProps) {
           placeholder="provider/model-name"
         />
       </Field>
-      <Field label="Upstream URL">
-        <input
-          type="url"
-          value={store.draft().url}
-          onInput={(e) => updateDraft({ url: e.currentTarget.value })}
-          placeholder="http://host.docker.internal:8080"
-        />
-      </Field>
+      <Show
+        when={!hasSeveralBackends(store.draft())}
+        fallback={
+          <Field
+            label="Backends"
+            hint="This model is served by several backends. Their URL, context length and credential are changed one backend at a time, through the admin API; stop and start them under Backends & health."
+          >
+            <ul class="backend-list">
+              <For each={store.draft()._backends}>
+                {(b) => (
+                  <li>
+                    <code>{b.name}</code>
+                    <code title={b.url}>{b.url}</code>
+                    <span>
+                      {b.maxContextLength > 0 ? `${b.maxContextLength.toLocaleString()} tokens` : 'no context limit set'}
+                      {b.state.toLowerCase() === 'stopped' ? ' · stopped' : ''}
+                    </span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Field>
+        }
+      >
+        <Field label="Upstream URL">
+          <input
+            type="url"
+            value={store.draft().url}
+            onInput={(e) => updateDraft({ url: e.currentTarget.value })}
+            placeholder="http://host.docker.internal:8080"
+          />
+        </Field>
+      </Show>
       <Field label="Model type">
         <Select
           value={store.draft().modelType}
@@ -59,14 +84,16 @@ export function ModelDrawer(props: ModelDrawerProps) {
           placeholder="alias1, alias2"
         />
       </Field>
-      <Field label="Max context">
-        <input
-          type="number"
-          min={1}
-          value={String(store.draft().maxContextLength)}
-          onInput={(e) => updateDraft({ maxContextLength: Number(e.currentTarget.value) || 8192 })}
-        />
-      </Field>
+      <Show when={!hasSeveralBackends(store.draft())}>
+        <Field label="Max context">
+          <input
+            type="number"
+            min={1}
+            value={String(store.draft().maxContextLength)}
+            onInput={(e) => updateDraft({ maxContextLength: Number(e.currentTarget.value) || 8192 })}
+          />
+        </Field>
+      </Show>
       <label class="checkbox-row">
         <input
           type="checkbox"
@@ -75,23 +102,25 @@ export function ModelDrawer(props: ModelDrawerProps) {
         />
         Public access (visible in /v1/models)
       </label>
-      <Field label="Upstream API key">
-        <input
-          type="password"
-          value={store.draft().apiKey}
-          onInput={(e) => updateDraft({ apiKey: e.currentTarget.value })}
-          placeholder={store.draft().hasUpstreamCredential ? 'Leave blank to keep existing' : 'Optional'}
-        />
-      </Field>
-      <Show when={store.draft().hasUpstreamCredential}>
-        <label class="checkbox-row">
+      <Show when={!hasSeveralBackends(store.draft())}>
+        <Field label="Upstream API key">
           <input
-            type="checkbox"
-            checked={store.draft().clearApiKey}
-            onChange={(e) => updateDraft({ clearApiKey: e.currentTarget.checked })}
+            type="password"
+            value={store.draft().apiKey}
+            onInput={(e) => updateDraft({ apiKey: e.currentTarget.value })}
+            placeholder={store.draft().hasUpstreamCredential ? 'Leave blank to keep existing' : 'Optional'}
           />
-          Remove stored credential
-        </label>
+        </Field>
+        <Show when={store.draft().hasUpstreamCredential}>
+          <label class="checkbox-row">
+            <input
+              type="checkbox"
+              checked={store.draft().clearApiKey}
+              onChange={(e) => updateDraft({ clearApiKey: e.currentTarget.checked })}
+            />
+            Remove stored credential
+          </label>
+        </Show>
       </Show>
       <Field label="Input price / 1M tokens">
         <input

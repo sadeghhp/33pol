@@ -40,6 +40,7 @@ public sealed class ModelRouterMiddleware
     private readonly IGatewayMetricsCollector _metricsCollector;
     private readonly ModelCircuitBreakerRegistry _circuitBreakers;
     private readonly BulkheadRegistry _bulkhead;
+    private readonly BackendInFlightTracker _backendInFlight;
     private readonly IRateLimitPolicyResolver _rateLimitPolicyResolver;
     private readonly IDistributedRateLimitStore _rateLimitStore;
     private readonly IInferenceHttpForwarder _forwarder;
@@ -90,8 +91,12 @@ public sealed class ModelRouterMiddleware
         ILogger<ModelRouterMiddleware> logger,
         IRateLimitPlanResolver? rateLimitPlanResolver = null,
         IRateLimitUsageTracker? rateLimitUsage = null,
-        IAdaptiveRateLimitGovernor? rateLimitGovernor = null)
+        IAdaptiveRateLimitGovernor? rateLimitGovernor = null,
+        BackendInFlightTracker? backendInFlight = null)
     {
+        // Optional for the tests that build this middleware by hand; a private tracker balances
+        // just as well, it only is not the one the admin API reads.
+        _backendInFlight = backendInFlight ?? new BackendInFlightTracker();
         _next = next;
         _registry = registry;
         _healthStore = healthStore;
@@ -240,33 +245,22 @@ public sealed class ModelRouterMiddleware
             }
         }
 
-        if (!_healthStore.IsBackendHealthy(modelConfig.Id))
+        // One backend of the model takes the request. Choosing it is also the health and circuit
+        // admission: a backend is only chosen if it is in service, healthy and its breaker lets
+        // this request in.
+        var backend = SelectBackend(context, modelConfig, requestInfo, out var refusal);
+        if (backend is null)
         {
             await RejectAtAdmissionAsync(
                 context,
                 modelConfig.Id,
                 requestInfo.Stream,
-                _errors.Write(
-                    GatewayErrorCode.BackendUnhealthy,
-                    message: $"Backend for model '{modelConfig.Id}' is unhealthy."),
-                outcome: "backend_unhealthy").ConfigureAwait(false);
+                refusal.Error,
+                outcome: refusal.Outcome).ConfigureAwait(false);
             return;
         }
 
-        if (!_circuitBreakers.TryEnter(modelConfig.Id))
-        {
-            _logger.LogWarning(
-                "Rejected request for model {ModelId}: circuit breaker is {CircuitState}",
-                modelConfig.Id,
-                ModelCircuitBreakerRegistry.ToStateLabel(_circuitBreakers.GetBreaker(modelConfig.Id).State));
-            await RejectAtAdmissionAsync(
-                context,
-                modelConfig.Id,
-                requestInfo.Stream,
-                _errors.Write(GatewayErrorCode.CircuitOpen),
-                outcome: "circuit_open").ConfigureAwait(false);
-            return;
-        }
+        var backendKey = ModelBackends.Key(modelConfig.Id, backend.Name);
 
         // Admission consumed the breaker's half-open probe permit. The lease guarantees it is released
         // on every exit path — including thrown exceptions — so the breaker cannot wedge in HalfOpen.
@@ -277,7 +271,7 @@ public sealed class ModelRouterMiddleware
         var rateSubject = RateLimitPartition.ResolveSubject(context);
         using var circuitLease = new CircuitBreakerProbeLease(
             _circuitBreakers,
-            modelConfig.Id,
+            backendKey,
             rateSubject.ApiKeyId ?? rateSubject.PartitionKey);
 
         var bulkheadLease = await _bulkhead.TryAcquireAsync(modelConfig.Id, context.RequestAborted).ConfigureAwait(false);
@@ -303,6 +297,11 @@ public sealed class ModelRouterMiddleware
 
         using (bulkheadLease)
         {
+            // Counted from here, after the wait for a slot, until the response is done: this is
+            // the number the next request's choice of backend reads, and the number that tells an
+            // operator a stopped backend has emptied.
+            using var backendInFlight = _backendInFlight.Enter(modelConfig.Id, backend.Name);
+
             var ratePartitionKey = rateSubject.PartitionKey;
 
             // The stream-concurrency cap is part of rate limiting, so the same master switch governs it;
@@ -434,8 +433,8 @@ public sealed class ModelRouterMiddleware
                 requestBodyBytes,
                 quotaPartition: ratePartitionKey);
 
-            var upstreamBearerToken = _upstreamBearerTokenResolver.ResolveBearerToken(modelConfig.UpstreamAuth);
-            if (modelConfig.UpstreamAuth is not null && string.IsNullOrWhiteSpace(upstreamBearerToken))
+            var upstreamBearerToken = _upstreamBearerTokenResolver.ResolveBearerToken(backend.UpstreamAuth);
+            if (backend.UpstreamAuth is not null && string.IsNullOrWhiteSpace(upstreamBearerToken))
             {
                 // Permanent gateway misconfiguration. Recording it as a backend failure would trip the
                 // breaker on every request and mask the real cause behind an opaque circuit_open error.
@@ -456,7 +455,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: "upstream_auth_missing",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -493,7 +492,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: "budget_exceeded",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -533,7 +532,7 @@ public sealed class ModelRouterMiddleware
             var upstreamStarted = Stopwatch.GetTimestamp();
             var error = await _forwarder.SendAsync(
                 context,
-                modelConfig.Url,
+                backend.Url,
                 upstreamBearerToken,
                 transformer,
                 requestInfo.Stream,
@@ -582,7 +581,7 @@ public sealed class ModelRouterMiddleware
                         requestInfo.Stream,
                         success: false,
                         outcome: "upstream_5xx",
-                        upstreamUrl: modelConfig.Url,
+                        upstreamUrl: backend.Url,
                     usage: usageCapture);
                     return;
                 }
@@ -612,7 +611,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: !clientError,
                     outcome: clientError ? "upstream_4xx" : "success",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -639,7 +638,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: "upstream_timeout",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -699,7 +698,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: stallOutcome,
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -741,7 +740,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: "client_write_timeout",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -780,7 +779,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: "upstream_body_error",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -799,7 +798,7 @@ public sealed class ModelRouterMiddleware
                     requestInfo.Stream,
                     success: false,
                     outcome: "client_canceled",
-                    upstreamUrl: modelConfig.Url,
+                    upstreamUrl: backend.Url,
                     usage: usageCapture);
                 return;
             }
@@ -822,7 +821,7 @@ public sealed class ModelRouterMiddleware
                 requestInfo.Stream,
                 success: false,
                 outcome: "upstream_error",
-                upstreamUrl: modelConfig.Url,
+                upstreamUrl: backend.Url,
                     usage: usageCapture);
             }
             finally
@@ -871,6 +870,90 @@ public sealed class ModelRouterMiddleware
     /// Falls back to the tenant tier alone when no plan resolver is wired — the behaviour before
     /// scoped rules existed, and what the middleware's hand-built test instances get.
     /// </remarks>
+    /// <summary>
+    /// Picks the backend this request is forwarded to and enters its circuit breaker, or says why
+    /// none can take it.
+    /// </summary>
+    /// <remarks>
+    /// The order comes from <see cref="BackendSelector"/>; this walks it until a breaker admits the
+    /// request. An open breaker refuses and the next backend is tried, and a breaker whose break has
+    /// elapsed admits this request as its probe — which is how a backend that failed comes back
+    /// without anything else having to notice.
+    /// </remarks>
+    private ModelBackendConfig? SelectBackend(
+        HttpContext context,
+        ModelConfig model,
+        InferenceRequestInfo request,
+        out (WrittenErrorResponse Error, string Outcome) refusal)
+    {
+        refusal = default;
+
+        var serving = model.GetBackends().Where(b => b.IsServing()).ToList();
+        if (serving.Count == 0)
+        {
+            refusal = (
+                _errors.Write(
+                    GatewayErrorCode.BackendUnhealthy,
+                    message: $"Model '{model.Id}' has no backend in service."),
+                "backend_unhealthy");
+            return null;
+        }
+
+        var available = new List<BackendSelector.Candidate>(serving.Count);
+        foreach (var candidate in serving)
+        {
+            if (_healthStore.IsBackendHealthy(model.Id, candidate.Name))
+            {
+                available.Add(new BackendSelector.Candidate(
+                    candidate,
+                    _backendInFlight.GetInFlight(model.Id, candidate.Name)));
+            }
+        }
+
+        if (available.Count == 0)
+        {
+            refusal = (
+                _errors.Write(
+                    GatewayErrorCode.BackendUnhealthy,
+                    message: $"Backend for model '{model.Id}' is unhealthy."),
+                "backend_unhealthy");
+            return null;
+        }
+
+        // Only a model with a choice to make pays for the estimate.
+        var estimatedTokens = available.Count > 1 ? EstimateContextTokens(context, request) : 0;
+
+        foreach (var candidate in BackendSelector.Order(available, estimatedTokens))
+        {
+            if (_circuitBreakers.TryEnter(ModelBackends.Key(model.Id, candidate.Name)))
+            {
+                return candidate;
+            }
+        }
+
+        _logger.LogWarning(
+            "Rejected request for model {ModelId}: the circuit breaker of every healthy backend refused it ({Backends})",
+            model.Id,
+            string.Join(
+                ", ",
+                available.Select(c =>
+                    c.Backend.Name + "=" + ModelCircuitBreakerRegistry.ToStateLabel(
+                        _circuitBreakers.GetBreaker(ModelBackends.Key(model.Id, c.Backend.Name)).State))));
+        refusal = (_errors.Write(GatewayErrorCode.CircuitOpen), "circuit_open");
+        return null;
+    }
+
+    /// <summary>
+    /// The context a request needs, in tokens: its prompt, approximated from the body's size as the
+    /// rate limiter and the usage capture do, plus the completion it asked for.
+    /// </summary>
+    private static long EstimateContextTokens(HttpContext context, InferenceRequestInfo request)
+    {
+        var body = context.Request.Body;
+        var bodyBytes = body.CanSeek ? body.Length : context.Request.ContentLength ?? 0;
+        return UsageEventFactory.EstimatePromptTokens(bodyBytes) + (request.MaxTokens is > 0 ? request.MaxTokens.Value : 0);
+    }
+
     private RateLimitAcquireResult AcquireStreamSlots(
         in RateLimitSubject subject,
         string modelId,

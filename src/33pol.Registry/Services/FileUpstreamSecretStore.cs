@@ -200,9 +200,12 @@ public sealed class FileUpstreamSecretStore : IUpstreamSecretStore
         var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in models)
         {
-            if (UpstreamSecretRefs.TryParseModelId(model.UpstreamAuth?.SecretRef, out var modelId))
+            foreach (var backend in model.GetBackends())
             {
-                referenced.Add(modelId);
+                if (UpstreamSecretRefs.TryParseModelId(backend.UpstreamAuth?.SecretRef, out var storeKey))
+                {
+                    referenced.Add(storeKey);
+                }
             }
         }
 

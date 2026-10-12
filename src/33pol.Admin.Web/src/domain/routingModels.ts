@@ -15,6 +15,15 @@ export interface ModelRow {
   upstreamAuth: unknown;
   capabilities: unknown[];
   maxContextLength: number;
+  backends: ModelBackend[];
+}
+
+/** One upstream of a model. A model registered with a single URL has one, named "default". */
+export interface ModelBackend {
+  name: string;
+  url: string;
+  maxContextLength: number;
+  state: string;
 }
 
 export interface ModelTypeDescriptor {
@@ -41,6 +50,8 @@ export interface ModelEditDraft {
   _hadPricing: boolean;
   _existing: boolean;
   _originalId: string;
+  /** The model's backends as last loaded; with more than one, the URL fields describe none of them. */
+  _backends: ModelBackend[];
 }
 
 export interface ModelWriteBody {
@@ -90,6 +101,7 @@ export const DEFAULT_MODEL_DRAFT: ModelEditDraft = {
   _hadPricing: false,
   _existing: false,
   _originalId: '',
+  _backends: [],
 };
 
 export function normalizeModelItem(raw: Record<string, unknown>): ModelRow {
@@ -112,7 +124,23 @@ export function normalizeModelItem(raw: Record<string, unknown>): ModelRow {
     upstreamAuth: nested.upstreamAuth ?? null,
     capabilities: Array.isArray(nested.capabilities) ? nested.capabilities : [],
     maxContextLength: Number(nested.maxContextLength ?? 8192),
+    backends: Array.isArray(nested.backends)
+      ? (nested.backends as Record<string, unknown>[]).map((b) => ({
+          name: String(b.name ?? 'default'),
+          url: String(b.url ?? ''),
+          maxContextLength: Number(b.maxContextLength ?? 0),
+          state: String(b.state ?? 'serving'),
+        }))
+      : [],
   };
+}
+
+/**
+ * True when the model has several backends. Its URL, context length and credential then belong to
+ * the backends, each changed on its own, and the drawer edits only what belongs to the model.
+ */
+export function hasSeveralBackends(draft: ModelEditDraft): boolean {
+  return draft._existing && draft._backends.length > 1;
 }
 
 export function resolveModelType(model: ModelRow, types: ModelTypeDescriptor[]): string {
@@ -143,6 +171,7 @@ export function draftFromModel(model: ModelRow, types: ModelTypeDescriptor[]): M
     _hadPricing: !!model.pricing,
     _existing: true,
     _originalId: model.id,
+    _backends: model.backends,
   };
 }
 
@@ -188,13 +217,15 @@ export function buildModelWriteBody(draft: ModelEditDraft): ModelWriteBody {
   ) {
     model.upstreamAuth = draft.upstreamAuth;
   }
-  const apiKey = (draft.apiKey || '').trim();
+  // The gateway refuses a credential sent for a model with several backends: it would not know
+  // which one it is for.
+  const apiKey = hasSeveralBackends(draft) ? '' : (draft.apiKey || '').trim();
   const hasPricing =
     pricingFilled(draft.inputPricePerMillion) && pricingFilled(draft.outputPricePerMillion);
   return {
     model,
     apiKey: apiKey || null,
-    clearApiKey: !!draft.clearApiKey,
+    clearApiKey: !hasSeveralBackends(draft) && !!draft.clearApiKey,
     pricing: hasPricing
       ? {
           inputPricePerMillionTokens: Number(draft.inputPricePerMillion),
@@ -207,7 +238,9 @@ export function buildModelWriteBody(draft: ModelEditDraft): ModelWriteBody {
 
 export function validateModelDraft(draft: ModelEditDraft): string {
   const write = buildModelWriteBody(draft);
-  if (!write.model.id || !write.model.url) return 'Model name and upstream URL are required.';
+  // A model whose backends are managed one by one (several, or none left) is saved without a URL.
+  const urlOptional = draft._existing && draft._backends.length !== 1;
+  if (!write.model.id || (!write.model.url && !urlOptional)) return 'Model name and upstream URL are required.';
   if (/localhost|127\.0\.0\.1/i.test(write.model.url)) {
     return 'Use http://host.docker.internal:<port> when the gateway runs in Docker (not localhost).';
   }
