@@ -552,6 +552,31 @@ sum by (tenant, scope) (rate(gateway_rate_limit_decisions_total{outcome="refused
 - Both tenants are one tenant in practice (keys not yet split by team): see
   [Giving a team its own tenant](#own-tenant).
 
+<a id="key-spike"></a>
+## Key spike
+
+`GatewayKeyRequestSpike` fires for one key when it has averaged at least 120 requests a minute over
+5 minutes and at least twice its own rate over the hour before, held 2 minutes. `GatewayKeyTokenSpike`
+is the same in tokens (`direction="total"`), with a floor of 4 million a minute. Both name the key
+and list its models, and both stay with the gateway owner. Nobody need be refused: the key may be
+inside every limit it has, while the model's concurrency fills and its other callers wait. On
+2026-10-12 `bv-dev` sent 419 requests a minute to DeepSeek-V4.1-Flash, and a third of them were
+answered `bulkhead_full`.
+
+```promql
+sum by (model, status) (rate(gateway_inference_requests_total{tenant="<slug>",key="<label>"}[5m])) * 60
+sum by (model, direction) (rate(gateway_tokens_total{tenant="<slug>",key="<label>"}[5m])) * 60
+gateway_bulkhead_inflight
+```
+
+The first two say what the key is sending and how much of it fails; the third says whether the
+model's concurrency is full.
+
+- A one-off batch job: ask the owner to pace it, or to run it outside working hours.
+- A key that will keep doing this: give it an `api_key` rule (or an `api_key_model` rule for the model
+  it loads) with an RPM, a TPM and a concurrent-streams cap, so its bursts spend its own budget.
+- Several of a team's keys at once: a `tenant_model` rule caps them together.
+
 <a id="model-near-ceiling"></a>
 ## Model near ceiling
 

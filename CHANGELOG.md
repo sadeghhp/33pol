@@ -4,6 +4,26 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Alerts — a key's burst is named
+
+- **`GatewayKeyRequestSpike` and `GatewayKeyTokenSpike`** fire for one key that averages at least
+  120 requests (or 4 million tokens) a minute over 5 minutes and at least twice its rate over the
+  hour before, held 2 minutes. They name the key and list its models. On 2026-10-12 `bv-dev` sent
+  419 requests a minute to DeepSeek-V4.1-Flash inside every limit it had; the model's concurrency
+  filled and no alert said whose traffic it was. See `docs/runbooks/rate-limit-admin.md`,
+  "Key spike".
+
+### Alerts — less flapping on the service-level rules
+
+- **`GatewayModelAvailabilityFastBurn` / `SlowBurn`** need at least 10 (or 20) failures in their
+  long window and keep firing 15 (or 30) minutes after the short window clears. On 2026-10-12 a
+  model taking ten requests a minute paged and resolved every few minutes on one timeout each.
+- **`GatewayTimeToFirstTokenHigh`** needs the p95 to be 2 seconds over the weekly baseline as well
+  as 50% over it, and holds 30 minutes instead of 10. A model at 1.2 s going to 2.2 s no longer warns.
+- **Alertmanager** inhibits `GatewayTimeToFirstTokenHigh` while a fast burn fires for the same model,
+  and `GatewayProbeFailing` while that model's server cannot be scraped. A server running
+  `alertmanager.local.yml` needs the two rules copied in.
+
 ### Routing — several backends for one model
 
 - **A model can have several backends**, each with its own url, upstream key, context length
