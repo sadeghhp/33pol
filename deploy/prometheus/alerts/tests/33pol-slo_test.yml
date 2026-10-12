@@ -127,6 +127,21 @@ tests:
         alertname: GatewayModelAvailabilityFastBurn
         exp_alerts: []
 
+  # Nine failures an hour on a model taking ten requests a minute is 1.5%, over 14.4 times the
+  # budget, and nine timeouts are not an outage. Before the floor of 10 failures this paged and
+  # resolved all afternoon.
+  - name: a few failures on a quiet model do not page
+    interval: 1m
+    input_series:
+      - series: 'gateway_inference_requests_total{model="qwen3",status="success",tenant="easy",key="main"}'
+        values: '0+10x90'
+      - series: 'gateway_inference_errors_total{model="qwen3",code="upstream_timeout",tenant="easy",key="main"}'
+        values: '0+0.15x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: GatewayModelAvailabilityFastBurn
+        exp_alerts: []
+
   # 1% failing is 10 times the budget: over the slow threshold of 6, under the fast one of 14.4.
   - name: one percent failing for hours opens a ticket and does not page
     interval: 1m
@@ -188,6 +203,24 @@ tests:
                 The p95 time to first token for qwen3 has been 9.75s for 15 minutes, more than 50%
                 above its p95 over the last 7 days (950.1ms).
               runbook: docs/runbooks/high-error-rate.md#slow-not-failing
+
+  # The same day at under a second, then every stream between 1 and 2.5 seconds: the p95 more
+  # than doubles but moves by less than 2 seconds, and nobody waits noticeably longer.
+  - name: a rise of under two seconds in time to first token does not warn
+    interval: 1m
+    input_series:
+      - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="1"}'
+        values: '0+1000x1440 1440000x60'
+      - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="2.5"}'
+        values: '0+1000x1440 1440000+100x60'
+      - series: 'gateway_time_to_first_token_seconds_bucket{model="qwen3",le="+Inf"}'
+        values: '0+1000x1440 1440000+100x60'
+      - series: 'gateway_time_to_first_token_seconds_count{model="qwen3"}'
+        values: '0+1000x1440 1440000+100x60'
+    alert_rule_test:
+      - eval_time: 1490m
+        alertname: GatewayTimeToFirstTokenHigh
+        exp_alerts: []
 
   - name: a restart is reported once and is not also a configuration change
     interval: 1m

@@ -406,6 +406,12 @@ groups:
       # Two burn rates, each held over a long and a short window: the long one makes it
       # significant, the short one makes it stop firing once the failures stop. 14.4 times the
       # budget spends 2% of a month's allowance in an hour; 6 times spends 5% in six hours.
+      #
+      # A floor on the failures themselves, not only on the requests: on a model taking ten
+      # requests a minute one timeout in five minutes is over 14.4 times the budget, and the alert
+      # paged and resolved every few minutes (Qwen3.8-27B, 2026-10-12). `keep_firing_for` holds it
+      # through the minutes the short window happens to hold no failure, so a model failing on and
+      # off is one alert.
       - alert: GatewayModelAvailabilityFastBurn
         expr: |
           (
@@ -421,7 +427,10 @@ groups:
           )
           and
             sum by (model) (increase(gateway_inference_requests_total[1h])) >= 50
+          and
+            sum by (model) (increase(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[1h])) >= 10
         for: 2m
+        keep_firing_for: 15m
         labels:
           severity: critical
         annotations:
@@ -445,7 +454,10 @@ groups:
           )
           and
             sum by (model) (increase(gateway_inference_requests_total[6h])) >= 100
+          and
+            sum by (model) (increase(gateway_inference_errors_total{code=~"upstream_5xx|upstream_timeout|upstream_first_byte_timeout|upstream_body_error|upstream_error|stream_idle_timeout|backend_unhealthy|circuit_open|bulkhead_full|unhandled"}[6h])) >= 20
         for: 15m
+        keep_firing_for: 30m
         labels:
           severity: warning
         annotations:
@@ -459,16 +471,21 @@ groups:
       # small embedding model and a large reasoning one. The baseline is the recording rule in the
       # group below. The histogram's buckets are coarse, so the floor of 20 streams keeps a quiet
       # model's p95 from being one slow request, and the margin is 50%: at 20% a busy quarter of an
-      # hour moved the p95 within one bucket and fired. `keep_firing_for` holds the alert through a
-      # dip under the line, so a model hovering at it is one alert and not a firing every half hour.
+      # hour moved the p95 within one bucket and fired. The p95 must also be 2 seconds over the
+      # baseline: a model whose usual p95 is a second went to two and warned many times a day
+      # without anyone waiting noticeably longer (2026-10-12). `keep_firing_for` holds the alert
+      # through a dip under the line, so a model hovering at it is one alert and not one an hour.
       - alert: GatewayTimeToFirstTokenHigh
         expr: |
           histogram_quantile(0.95, sum by (model, le) (rate(gateway_time_to_first_token_seconds_bucket[15m])))
             > 1.5 * gateway:time_to_first_token_seconds:p95_7d
           and
+          histogram_quantile(0.95, sum by (model, le) (rate(gateway_time_to_first_token_seconds_bucket[15m])))
+            > gateway:time_to_first_token_seconds:p95_7d + 2
+          and
             sum by (model) (increase(gateway_time_to_first_token_seconds_count[15m])) >= 20
         for: 15m
-        keep_firing_for: 10m
+        keep_firing_for: 30m
         labels:
           severity: warning
         annotations:

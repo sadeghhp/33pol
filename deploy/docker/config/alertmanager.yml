@@ -44,6 +44,14 @@ inhibit_rules:
   - source_matchers: [alertname = "GatewayModelAvailabilityFastBurn"]
     target_matchers: [alertname = "GatewayModelAvailabilitySlowBurn"]
     equal: [model]
+  # A model that is failing is also slow; the failure is the alert to read.
+  - source_matchers: [alertname = "GatewayModelAvailabilityFastBurn"]
+    target_matchers: [alertname = "GatewayTimeToFirstTokenHigh"]
+    equal: [model]
+  # A model server that cannot be scraped is down, and the probe failing on it says so again.
+  - source_matchers: [alertname = "GatewayBackendScrapeDown"]
+    target_matchers: [alertname = "GatewayProbeFailing"]
+    equal: [model]
   # A probe that cannot list the models fails every model it would have probed.
   - source_matchers: [alertname = "GatewayProbeCannotReachGateway"]
     target_matchers: [alertname = "GatewayProbeFailing"]
