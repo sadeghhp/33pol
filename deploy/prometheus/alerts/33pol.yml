@@ -280,6 +280,58 @@ groups:
             {{ $value | humanizePercentage }} of the requests to {{ $labels.model }} over the last
             5 minutes, and at least one other tenant is being rate limited.
           runbook: docs/runbooks/rate-limit-admin.md#noisy-neighbour
+      # One key suddenly sending far more than it did: the burst that loads a backend's GPUs before
+      # any limit refuses it. The noisy-neighbour rule above needs somebody refused, and on
+      # 2026-10-12 nobody was: bv-dev went to 419 requests a minute on DeepSeek-V4.1-Flash, the
+      # model's concurrency filled and other callers waited, and no alert named the key. The floor
+      # is 2 requests a second averaged over 5 minutes, above every other key's busiest 5 minutes
+      # that week (90 a minute); the second half asks for twice the key's rate over the hour before,
+      # so a key that is always busy is not reported all day. A key with no requests in that hour is
+      # compared with zero. Bursts last minutes, so it is held 2 minutes, not 5. It stays with the
+      # gateway owner: the key may be inside every limit it has, and the fix is usually one.
+      - alert: GatewayKeyRequestSpike
+        expr: |
+          sum by (tenant, key) (rate(gateway_inference_requests_total{key!=""}[5m])) * 60 >= 120
+          and
+            sum by (tenant, key) (rate(gateway_inference_requests_total{key!=""}[5m]))
+              >= 2 * (
+                sum by (tenant, key) (rate(gateway_inference_requests_total{key!=""}[1h] offset 5m))
+                or sum by (tenant, key) (rate(gateway_inference_requests_total{key!=""}[5m])) * 0
+              )
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Key {{ $labels.key }} of tenant {{ $labels.tenant }} is sending {{ $value | printf "%.0f" }} requests a minute
+          description: >-
+            Key {{ $labels.key }} of tenant {{ $labels.tenant }} averaged
+            {{ $value | printf "%.0f" }} requests a minute over the last 5 minutes, at least twice
+            its rate over the hour before. By model:
+            {{ range $i, $m := query (printf `sort_desc(sum by (model) (rate(gateway_inference_requests_total{tenant=%q,key=%q}[5m])) * 60 > 0)` $labels.tenant $labels.key) }}{{ if $i }}; {{ end }}{{ $m.Labels.model }} {{ $m.Value | printf "%.0f" }}/min{{ end }}
+          runbook: docs/runbooks/rate-limit-admin.md#key-spike
+      # The same jump measured in tokens, which is what a backend's GPUs spend: a few requests with
+      # very long prompts load a model as much as a flood of short ones. The floor is 4 million
+      # tokens a minute over 5 minutes; the busiest keys of that week peaked at 6 to 9 million.
+      - alert: GatewayKeyTokenSpike
+        expr: |
+          sum by (tenant, key) (rate(gateway_tokens_total{key!="",direction="total"}[5m])) * 60 >= 4e6
+          and
+            sum by (tenant, key) (rate(gateway_tokens_total{key!="",direction="total"}[5m]))
+              >= 2 * (
+                sum by (tenant, key) (rate(gateway_tokens_total{key!="",direction="total"}[1h] offset 5m))
+                or sum by (tenant, key) (rate(gateway_tokens_total{key!="",direction="total"}[5m])) * 0
+              )
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Key {{ $labels.key }} of tenant {{ $labels.tenant }} is using {{ $value | humanize }} tokens a minute
+          description: >-
+            Key {{ $labels.key }} of tenant {{ $labels.tenant }} averaged {{ $value | humanize }}
+            tokens a minute over the last 5 minutes, at least twice its rate over the hour before.
+            By model:
+            {{ range $i, $m := query (printf `sort_desc(sum by (model) (rate(gateway_tokens_total{tenant=%q,key=%q,direction="total"}[5m])) * 60 > 0)` $labels.tenant $labels.key) }}{{ if $i }}; {{ end }}{{ $m.Labels.model }} {{ $m.Value | humanize }}/min{{ end }}
+          runbook: docs/runbooks/rate-limit-admin.md#key-spike
       # A model rule's bucket is shared by every caller of the model, so this is the model
       # approaching the ceiling set for it, before anybody is refused. `team: capacity` lets an
       # Alertmanager route send it to whoever owns the backends.

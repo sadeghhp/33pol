@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Alerts — a key's burst is named
+
+- **`GatewayKeyRequestSpike` and `GatewayKeyTokenSpike`** fire for one key that averages at least
+  120 requests (or 4 million tokens) a minute over 5 minutes and at least twice its rate over the
+  hour before, held 2 minutes. They name the key and list its models. On 2026-10-12 `bv-dev` sent
+  419 requests a minute to DeepSeek-V4.1-Flash inside every limit it had; the model's concurrency
+  filled and no alert said whose traffic it was. See `docs/runbooks/rate-limit-admin.md`,
+  "Key spike".
+
 ### Console — a menu for a key's models, and a link to 40sotun
 
 - **A key's model access is a menu with a filter**, in place of one checkbox per registered model.

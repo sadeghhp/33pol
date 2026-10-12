@@ -26,7 +26,7 @@ docker run --rm -v "${alerts}:/alerts:ro" --entrypoint promtool "${prometheus}" 
   test rules /alerts/tests/33pol-rate-limit_test.yml \
     /alerts/tests/33pol-scrape_test.yml /alerts/tests/33pol-tenant-throttled_test.yml \
     /alerts/tests/33pol-callers_test.yml /alerts/tests/33pol-slo_test.yml \
-    /alerts/tests/33pol-probe_test.yml
+    /alerts/tests/33pol-probe_test.yml /alerts/tests/33pol-key-spike_test.yml
 
 # The observability profile mounts these as they are, so a config that does not load
 # is a Prometheus that does not start, or one that fires alerts nobody receives.
