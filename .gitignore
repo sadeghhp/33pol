@@ -68,6 +68,9 @@ deploy/docker/.deploy/
 errors/*
 verify-release-test.log
 src/33pol.Admin.Web/node_modules/
+# Playwright's output of a local e2e run
+src/33pol.Admin.Web/test-results/
+src/33pol.Admin.Web/playwright-report/
 
 # Python bytecode from the operator scripts and their tests
 __pycache__/

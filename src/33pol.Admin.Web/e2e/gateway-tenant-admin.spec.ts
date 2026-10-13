@@ -1,7 +1,18 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { ADMIN_E2E_KEY, signInThroughGate } from './fixtures/gateway-auth';
 
 const asOperator = { Authorization: `Bearer ${ADMIN_E2E_KEY}` };
+
+/** As if 40sotun were deployed beside the gateway; returns the sign-outs the console sent it. */
+async function stubSotun40(page: Page): Promise<string[]> {
+  const signOuts: string[] = [];
+  await page.route('**/admin/40sotun/healthz', (route) => route.fulfill({ status: 200, body: '{"ok":true}' }));
+  await page.route('**/admin/40sotun/api/session', (route) => {
+    signOuts.push(route.request().method());
+    return route.fulfill({ status: 204 });
+  });
+  return signOuts;
+}
 
 /** A tenant of its own with an admin key, an application key and a limit on that key. */
 async function seedTenant(request: APIRequestContext) {
@@ -27,6 +38,7 @@ async function seedTenant(request: APIRequestContext) {
 
 test("a tenant's own admin key signs in and sees only its tenant", async ({ page, request }) => {
   const { slug, adminSecret } = await seedTenant(request);
+  await stubSotun40(page);
 
   await signInThroughGate(page, adminSecret);
 
@@ -35,6 +47,8 @@ test("a tenant's own admin key signs in and sees only its tenant", async ({ page
   await expect(page).toHaveURL(/#\/usage/);
   await expect(page.getByRole('tab')).toHaveText(['Usage & cost', 'API keys', 'Limits']);
   await expect(page.locator('.topbar .key-tag').first()).toContainText(`Team ${slug}`);
+  // 40sotun runs the GPUs every tenant shares: not this key's to open.
+  await expect(page.locator('.rail-link', { hasText: '40sotun' })).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Limits' }).click();
   const limits = page.locator('#panel-limits');
@@ -57,8 +71,15 @@ test("a tenant's own admin key signs in and sees only its tenant", async ({ page
 });
 
 test('an operator key still gets the whole console', async ({ page }) => {
+  const signOuts = await stubSotun40(page);
   await signInThroughGate(page);
   await expect(page).toHaveURL(/#\/dashboard/);
   await expect(page.getByRole('tab', { name: 'Rate limits' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Limits', exact: true })).toHaveCount(0);
+  await expect(page.locator('.rail-link', { hasText: '40sotun' })).toBeVisible();
+
+  // Signing out ends the 40sotun session too, so the next key does not inherit it.
+  signOuts.length = 0;
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(() => signOuts).toEqual(['DELETE']);
 });

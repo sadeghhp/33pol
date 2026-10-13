@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import { createApiClient, type ApiClient, type ApiError } from '../api/client';
 import type { ToastItem } from '../components/primitives';
 import { SESSION_URL, normalizeSession, setSession } from './session';
+import { closeSotun40Session } from './sotun40';
 
 const STORAGE_KEY = '33pol-admin-key';
 
@@ -40,6 +41,8 @@ export function keyPrefix(): string {
 
 export function persistApiKey(key: string): void {
   const trimmed = key.trim();
+  // A 40sotun session opened with another key, or before signing out, would carry on as that key.
+  if (trimmed !== apiKey()) closeSotun40Session();
   setApiKeySignal(trimmed);
   if (trimmed) localStorage.setItem(STORAGE_KEY, trimmed);
   else localStorage.removeItem(STORAGE_KEY);

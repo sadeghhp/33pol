@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Console — 40sotun is the operator's
+
+- **The 40sotun link is shown to an operator key only.** A tenant's own admin key no longer sees
+  it in the rail; 40sotun manages the GPUs every tenant shares.
+- **Signing in, changing the key or signing out ends the browser's 40sotun session.** 40sotun keeps
+  a session cookie of its own for 8 hours, so a 40sotun tab opened after switching from the
+  operator's key to a tenant's still acted as the operator.
+
 ### Access — paid providers are closed until opened
 
 First part of the OpenRouter proposal (access rules). No existing grant changes what it allows.

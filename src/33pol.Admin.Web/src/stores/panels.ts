@@ -1,5 +1,8 @@
 import { createSignal } from 'solid-js';
 import { apiClient, handleApiError, pushToast } from './auth';
+import { SOTUN40_PATH } from './sotun40';
+
+export { SOTUN40_PATH, closeSotun40Session } from './sotun40';
 
 /** A monitoring tool the gateway serves under /admin (Grafana, Prometheus). */
 export interface PanelLink {
@@ -10,12 +13,6 @@ export interface PanelLink {
 }
 
 const SESSION_URL = '/admin/api/panels/session';
-
-/**
- * 40sotun, the GPU and model console. It is not the gateway's: the edge in front sends this path
- * to a separate deployment, which signs people in itself with the same admin key.
- */
-export const SOTUN40_PATH = '/admin/40sotun/';
 
 const [panels, setPanels] = createSignal<PanelLink[]>([]);
 const [sotun40, setSotun40] = createSignal(false);

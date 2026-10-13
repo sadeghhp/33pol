@@ -7,7 +7,7 @@ vi.mock('./auth', () => ({
   pushToast: vi.fn(),
 }));
 
-import { clearPanels, loadSotun40, normalizePanelsResponse, openPanel, usePanels, type PanelLink } from './panels';
+import { clearPanels, closeSotun40Session, loadSotun40, normalizePanelsResponse, openPanel, usePanels, type PanelLink } from './panels';
 
 const grafana: PanelLink = { id: 'grafana', label: 'Grafana', path: '/admin/grafana/', reachable: true };
 
@@ -90,5 +90,24 @@ describe('loadSotun40', () => {
 
     await loadSotun40(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     expect(usePanels().sotun40()).toBe(false);
+  });
+});
+
+describe('closeSotun40Session', () => {
+  it('signsTheBrowserOutOf40sotun', () => {
+    const send = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+
+    closeSotun40Session(send);
+
+    expect(send).toHaveBeenCalledWith('/admin/40sotun/api/session', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { 'x-sotun40-request': '1' },
+    });
+  });
+
+  it('saysNothingWhenThereIsNo40sotun', async () => {
+    closeSotun40Session(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await Promise.resolve();
   });
 });
