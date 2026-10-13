@@ -72,6 +72,8 @@ export function Shell(props: { children: unknown }) {
   const { panels, sotun40 } = usePanels();
   const session = useSession();
   const nav = () => NAV.filter((item) => (isTenantAdmin() ? item.tenant : !item.tenantOnly));
+  // 40sotun manages the GPUs every tenant shares: offered to an operator, and only once the gateway said so.
+  const showSotun40 = () => sotun40() && session()?.operator === true;
 
   setVerifyConnection(verifyConnection);
   useConnectionLifecycle();
@@ -194,7 +196,7 @@ export function Shell(props: { children: unknown }) {
                   </For>
                 </div>
               </Show>
-              <Show when={sotun40()}>
+              <Show when={showSotun40()}>
                 <div class="rail-nav rail-panels" role="group" aria-label="GPUs and models">
                   <span class="rail-group-label">GPUs and models</span>
                   <button

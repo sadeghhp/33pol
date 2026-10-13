@@ -61,7 +61,7 @@ assets are self-hosted fonts only (Alpine is not published).
 An Admin key of the operator tenant gets every section. An Admin key of any other tenant gets
 **Usage**, **API keys** and **Limits**, all scoped to its tenant; the other sections are left out
 of the menu, and opening one by its address leads back to Usage. The tenant's name is shown beside
-the key in the top bar. The console learns which of the two a key is from `GET /admin/api/session`
+the key in the top bar, and the **40sotun** link is not offered. The console learns which of the two a key is from `GET /admin/api/session`
 at sign-in and keeps the answer in the browser beside the key, so a reload draws the right menu at
 once.
 
@@ -108,15 +108,20 @@ the console's CSP: see the threat model below.
 
 ### 40sotun (GPUs and models)
 
-The rail shows a **40sotun** link, under **GPUs and models**, when the GPU and model console is
-deployed beside the gateway. It opens `/admin/40sotun/` in a new tab.
+The rail shows a **40sotun** link, under **GPUs and models**, to an operator key when the GPU and
+model console is deployed beside the gateway. It opens `/admin/40sotun/` in a new tab.
 
 40sotun is not a panel. The gateway does not forward to it and holds no setting for it: the edge
 sends that path to a separate deployment ([deploy/haproxy/haproxy.cfg](../deploy/haproxy/haproxy.cfg)),
-and the hub signs people in itself with an admin key. So there is no panel session, and the link
-is not limited to the Operator role. The console decides whether to show it by asking
+and the hub signs people in itself with an admin key (by default only the operator tenant's). So
+there is no panel session. The console decides whether to show it from the key's session (an
+operator) and by asking
 `GET /admin/40sotun/healthz` once per sign-in, without its key. With no hub on the host the edge
 answers 503, with no edge the gateway answers 404, and either way there is no link.
+
+The hub's session is a cookie of its own and outlives the console's key. Whenever the console's key
+changes (sign-in, another key, sign-out) it sends `DELETE /admin/40sotun/api/session`, so the next
+40sotun tab signs in as the key now in use rather than the one before.
 
 ### Logs vs Errors
 
