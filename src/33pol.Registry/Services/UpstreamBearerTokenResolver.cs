@@ -38,6 +38,16 @@ public sealed class UpstreamBearerTokenResolver(
 
         var name = upstreamAuth.EnvVar.Trim();
 
+        // A backend that names a paid provider's variable is asking for that provider's company
+        // key. One stored from the Providers page replaces the environment's for every such
+        // backend at once, which is what makes the key replaceable without a restart.
+        if (ProviderSecretKeys.ProviderNamedBy(upstreamAuth) is { } provider &&
+            secretStore.TryGet(ProviderSecretKeys.StoreKey(provider), out var providerKey) &&
+            !string.IsNullOrWhiteSpace(providerKey))
+        {
+            return providerKey;
+        }
+
         // Enforced here, at the point of use, and not only on the admin write path. The admin API
         // applies this policy, but the file and database ingestion paths validate only that the name
         // is a syntactically valid identifier — and the identifier grammar happily accepts

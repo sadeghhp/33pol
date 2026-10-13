@@ -34,6 +34,9 @@ public sealed class ControlPlaneCommands(
                     Backend = b.Name,
                     Url = b.Url,
                     MaxContextLength = b.MaxContextLength,
+                    Priority = BackendPriorities.Normalize(b.Priority),
+                    UpstreamModel = b.UpstreamModel,
+                    Provider = ModelProviders.ResolveBackend(m, b),
                     InFlight = inFlight?.GetInFlight(m.Id, b.Name) ?? 0,
                     Labels = b.Labels,
                     // A stopped backend is not probed, so its health is stale by definition; the

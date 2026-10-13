@@ -44,7 +44,7 @@ public sealed class ModelProvidersTests
     [Fact]
     public void TryNormalize_RejectsAnUnknownProvider_AndAcceptsBlank()
     {
-        ModelProviders.TryNormalize("openai", out _, out var error).Should().BeFalse();
+        ModelProviders.TryNormalize("together", out _, out var error).Should().BeFalse();
         error.Should().Contain("not recognised");
 
         ModelProviders.TryNormalize(" ", out var blank, out _).Should().BeTrue();

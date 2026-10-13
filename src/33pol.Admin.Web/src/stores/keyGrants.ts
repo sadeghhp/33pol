@@ -9,6 +9,7 @@ import {
   type AccessCheckResult,
   type GrantModel,
   type ModelGrantsResponse,
+  parseKeyCap,
   type ProviderAccessItem,
 } from '../domain/keyGrants';
 import { apiClient, handleApiError, pushToast } from './auth';
@@ -31,6 +32,8 @@ const [tenantAllowed, setTenantAllowed] = createSignal<string[] | null>(null);
 const [providers, setProviders] = createSignal<ProviderAccessItem[] | null>(null);
 // The switches as the editor has them; written on save.
 const [providerOpen, setProviderOpenState] = createSignal<Record<string, boolean>>({});
+// The monthly caps as typed, per provider; blank is no cap of the key's own. Written on save.
+const [providerCap, setProviderCapState] = createSignal<Record<string, string>>({});
 const [check, setCheck] = createSignal<AccessCheckResult | null>(null);
 const [checking, setChecking] = createSignal(false);
 const [loading, setLoading] = createSignal(false);
@@ -71,6 +74,7 @@ export function useKeyGrantsStore() {
     deniedChoices,
     providers,
     isProviderOpen: isOpen,
+    providerCap: (provider: string) => providerCap()[provider] ?? '',
     summary,
     check,
     checking,
@@ -151,6 +155,8 @@ export async function openKeyAccessDrawer(key: Record<string, unknown>): Promise
     setTenantAllowed(allowed);
     setProviders(held);
     setProviderOpenState(Object.fromEntries((held ?? []).map((p) => [p.provider, p.open && p.tenantOpen])));
+    setProviderCapState(Object.fromEntries(
+      (held ?? []).map((p) => [p.provider, p.monthlyCapUsd == null ? '' : String(p.monthlyCapUsd)])));
     setSelected([...(body?.modelIds ?? [])]);
     setPatterns([...(body?.patterns ?? [])]);
     setDenied([...(body?.deniedModelIds ?? [])]);
@@ -168,6 +174,7 @@ function resetDraft(): void {
   setTenantAllowed(null);
   setProviders(null);
   setProviderOpenState({});
+  setProviderCapState({});
   setCheck(null);
 }
 
@@ -190,6 +197,10 @@ export function toggleModel(modelId: string): void {
 
 export function setProviderOpen(provider: string, open: boolean): void {
   setProviderOpenState({ ...providerOpen(), [provider]: open });
+}
+
+export function setProviderCap(provider: string, text: string): void {
+  setProviderCapState({ ...providerCap(), [provider]: text });
 }
 
 export const hasPattern = (pattern: string) => patterns().some((p) => p.toLowerCase() === pattern.toLowerCase());
@@ -244,10 +255,21 @@ export async function saveGrants(): Promise<boolean> {
     // provider to switch, and must still be able to save the list.
     for (const provider of providers() ?? []) {
       const open = isOpen(provider.provider);
-      if (open === (provider.open && provider.tenantOpen)) continue;
+      const cap = parseKeyCap(providerCap()[provider.provider] ?? '', provider.tenantMonthlyCapUsd);
+      if (cap.error) {
+        pushToast(`${provider.displayName}: ${cap.error}`, 'error');
+        return false;
+      }
+      const capChanged = cap.value !== (provider.monthlyCapUsd ?? null);
+      if (open === (provider.open && provider.tenantOpen) && !capChanged) continue;
       await apiClient.apiJson(
         `/admin/api/keys/${encodeURIComponent(id)}/provider-access/${encodeURIComponent(provider.provider)}`,
-        { method: 'PUT', headers, body: JSON.stringify({ open }) },
+        {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(
+            !capChanged ? { open } : cap.value == null ? { open, clearCap: true } : { open, monthlyCapUsd: cap.value }),
+        },
       );
     }
     await apiClient.apiJson(`/admin/api/keys/${encodeURIComponent(id)}/model-grants`, {

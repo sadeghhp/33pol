@@ -43,8 +43,39 @@ public sealed class RateCardAdminService(
                 404);
         }
 
+        decimal? cachedInput = null;
+        decimal? perRequest = null;
+        if (pricing.CachedInputPricePerMillionTokens is { } rawCached)
+        {
+            if (!TryNormalize(rawCached, "cachedInputPricePerMillionTokens", out var normalizedCached, out error))
+            {
+                return ModelPricingUpdateResult.Fail(error!, 400);
+            }
+
+            cachedInput = normalizedCached;
+        }
+
+        if (pricing.PricePerRequest is { } rawPerRequest)
+        {
+            if (!TryNormalize(rawPerRequest, "pricePerRequest", out var normalizedPerRequest, out error))
+            {
+                return ModelPricingUpdateResult.Fail(error!, 400);
+            }
+
+            perRequest = normalizedPerRequest;
+        }
+
         await rateCards
-            .UpsertForModelAsync(model.Id, input, output, cancellationToken)
+            .UpsertForModelAsync(
+                model.Id,
+                new ModelPricing
+                {
+                    InputPricePerMillionTokens = input,
+                    OutputPricePerMillionTokens = output,
+                    CachedInputPricePerMillionTokens = cachedInput,
+                    PricePerRequest = perRequest,
+                },
+                cancellationToken)
             .ConfigureAwait(false);
 
         return ModelPricingUpdateResult.Ok($"Pricing updated for model '{model.Id}'.");
@@ -80,6 +111,8 @@ public sealed class RateCardAdminService(
             {
                 InputPricePerMillionTokens = pair.Value.InputPricePerMillionTokens,
                 OutputPricePerMillionTokens = pair.Value.OutputPricePerMillionTokens,
+                CachedInputPricePerMillionTokens = pair.Value.CachedInputPricePerMillionTokens,
+                PricePerRequest = pair.Value.PricePerRequest,
                 Currency = pair.Value.Currency,
             },
             StringComparer.OrdinalIgnoreCase);

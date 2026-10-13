@@ -17,6 +17,18 @@ public static class AdminProviderEndpoints
             .RequireAuthorization(GatewayAuthPolicies.Operator);
 
         group.MapGet("/catalog", ListProviders);
+
+        // The paid providers the gateway manages: state, access, spend, settings, catalogue.
+        group.MapGet(string.Empty, ListManagedProviders);
+        group.MapGet("/{providerId}/access", GetProviderAccess);
+        group.MapPut("/{providerId}/access/{tenantId:guid}", PutProviderAccess);
+        group.MapGet("/{providerId}/spend", GetProviderSpend);
+        group.MapPut("/{providerId}/settings", PutProviderSettings);
+        group.MapPut("/{providerId}/key", PutProviderKey);
+        group.MapDelete("/{providerId}/key", DeleteProviderKey);
+        group.MapPost("/{providerId}/balance/refresh", RefreshProviderBalance);
+        group.MapGet("/{providerId}/catalog", GetProviderCatalog);
+        group.MapPost("/{providerId}/catalog/add", AddProviderModels);
         // Provider model discovery is POST-only so env var names never appear in URLs or access logs.
         group.MapPost("/{providerId}/models", PostProviderModels);
         group.MapGet("/{providerId}/models", ProviderModelsGetNotAllowed);
@@ -26,6 +38,183 @@ public static class AdminProviderEndpoints
         group.MapGet("/openrouter/models", ProviderModelsGetNotAllowed);
 
         return endpoints;
+    }
+
+    private static Task<IResult> ListManagedProviders(ProviderAdminService providers, CancellationToken cancellationToken) =>
+        HandleAsync(async () => Results.Json(await providers.ListAsync(cancellationToken).ConfigureAwait(false)));
+
+    private static Task<IResult> GetProviderAccess(
+        string providerId,
+        ProviderAdminService providers,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+            Results.Json(await providers.GetTenantAccessAsync(providerId, cancellationToken).ConfigureAwait(false)));
+
+    /// <summary>
+    /// Opens or closes a tenant for a provider and sets its monthly cap. The operator's decision:
+    /// it is what lets that tenant spend the company's credit at all.
+    /// </summary>
+    private static Task<IResult> PutProviderAccess(
+        string providerId,
+        Guid tenantId,
+        HttpContext httpContext,
+        ProviderAdminService providers,
+        Pol33.Core.Abstractions.IProviderAccessAdminService access,
+        Pol33.Core.Abstractions.IAuditLogger audit,
+        [FromBody] Pol33.Core.Models.SetProviderAccessRequest? request,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+        {
+            var provider = ProviderAdminService.RequireProvider(providerId).Id;
+            if (request is null)
+            {
+                return Results.BadRequest(new { message = "A body with 'open' is required." });
+            }
+
+            var actor = AdminActor.FromHttpContext(httpContext);
+            var change = await access.SetTenantAccessAsync(tenantId, provider, request.Open, cancellationToken)
+                .ConfigureAwait(false);
+            audit.LogAdminAction(
+                "tenant.provider_access.set",
+                actor.ToAuditEntry(new { TenantId = tenantId, change.Provider, change.Open, change.PreviousOpen }));
+
+            if (request.ChangesCap)
+            {
+                var cap = await access
+                    .SetTenantCapAsync(tenantId, provider, request.ClearCap ? null : request.MonthlyCapUsd, cancellationToken)
+                    .ConfigureAwait(false);
+                audit.LogAdminAction(
+                    "tenant.provider_cap.set",
+                    actor.ToAuditEntry(new { TenantId = tenantId, cap.Provider, cap.MonthlyCapUsd, cap.PreviousMonthlyCapUsd }));
+            }
+
+            return Results.Json(await providers.GetTenantAccessAsync(provider, cancellationToken).ConfigureAwait(false));
+        });
+
+    private static Task<IResult> GetProviderSpend(
+        string providerId,
+        int? days,
+        ProviderAdminService providers,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+            Results.Json(await providers.GetSpendAsync(providerId, days ?? 30, cancellationToken).ConfigureAwait(false)));
+
+    private static Task<IResult> PutProviderSettings(
+        string providerId,
+        HttpContext httpContext,
+        ProviderAdminService providers,
+        Pol33.Core.Abstractions.IAuditLogger audit,
+        [FromBody] Pol33.Core.Models.SetProviderSettingsRequest? request,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+        {
+            if (request is null)
+            {
+                return Results.BadRequest(new { message = "A body is required." });
+            }
+
+            var saved = await providers.SetSettingsAsync(providerId, request, cancellationToken).ConfigureAwait(false);
+            audit.LogAdminAction(
+                "provider.settings.set",
+                AdminActor.FromHttpContext(httpContext).ToAuditEntry(
+                    new { saved.Provider, saved.LowBalanceUsd, saved.NewModelsStartStopped }));
+            return Results.Json(await providers.ListAsync(cancellationToken).ConfigureAwait(false));
+        });
+
+    private static Task<IResult> PutProviderKey(
+        string providerId,
+        HttpContext httpContext,
+        ProviderAdminService providers,
+        Pol33.Core.Abstractions.IAuditLogger audit,
+        [FromBody] Pol33.Core.Models.SetProviderKeyRequest? request,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+        {
+            await providers.SetKeyAsync(providerId, request?.ApiKey, cancellationToken).ConfigureAwait(false);
+
+            // That a key was replaced, and by whom. Never the key, nor any part of it.
+            audit.LogAdminAction(
+                "provider.key.set",
+                AdminActor.FromHttpContext(httpContext).ToAuditEntry(new { Provider = providerId }));
+            return Results.Json(await providers.ListAsync(cancellationToken).ConfigureAwait(false));
+        });
+
+    private static Task<IResult> DeleteProviderKey(
+        string providerId,
+        HttpContext httpContext,
+        ProviderAdminService providers,
+        Pol33.Core.Abstractions.IAuditLogger audit,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+        {
+            await providers.ClearKeyAsync(providerId, cancellationToken).ConfigureAwait(false);
+            audit.LogAdminAction(
+                "provider.key.clear",
+                AdminActor.FromHttpContext(httpContext).ToAuditEntry(new { Provider = providerId }));
+            return Results.Json(await providers.ListAsync(cancellationToken).ConfigureAwait(false));
+        });
+
+    private static Task<IResult> RefreshProviderBalance(
+        string providerId,
+        ProviderAdminService providers,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+            Results.Json(await providers.RefreshBalanceAsync(providerId, cancellationToken).ConfigureAwait(false)));
+
+    private static Task<IResult> GetProviderCatalog(
+        string providerId,
+        string? q,
+        ProviderAdminService providers,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+            Results.Json(await providers.GetCatalogAsync(providerId, q, cancellationToken).ConfigureAwait(false)));
+
+    private static Task<IResult> AddProviderModels(
+        string providerId,
+        HttpContext httpContext,
+        ProviderAdminService providers,
+        Pol33.Core.Abstractions.IAuditLogger audit,
+        [FromBody] Pol33.Core.Models.AddProviderModelsRequest? request,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+        {
+            var actor = AdminActor.FromHttpContext(httpContext);
+            var result = await providers
+                .AddModelsAsync(providerId, request?.Models ?? [], actor, cancellationToken)
+                .ConfigureAwait(false);
+            audit.LogAdminAction(
+                "provider.models.add",
+                actor.ToAuditEntry(new
+                {
+                    Provider = providerId,
+                    Added = result.Results.Where(r => r.Added).Select(r => r.Id).ToList(),
+                    Refused = result.Results.Where(r => !r.Added).Select(r => r.Id).ToList(),
+                }));
+            return Results.Json(result);
+        });
+
+    private static async Task<IResult> HandleAsync(Func<Task<IResult>> handle)
+    {
+        try
+        {
+            return await handle().ConfigureAwait(false);
+        }
+        catch (ProviderAdminException ex)
+        {
+            return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.BadRequest(new { message = ex.Message });
+        }
     }
 
     private static IResult ListProviders()

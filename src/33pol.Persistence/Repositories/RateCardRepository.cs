@@ -70,24 +70,39 @@ public sealed class RateCardRepository(GatewayDbContext dbContext) : IRateCardRe
     /// <see cref="GatewayWriteTransaction"/> so two concurrent upserts for a new model cannot both
     /// pass the "no active card" probe and insert twice (or collide on the slug's unique index).
     /// </summary>
-    public async Task UpsertForModelAsync(
+    public Task UpsertForModelAsync(
         string modelId,
         decimal inputPricePerMillionTokens,
         decimal outputPricePerMillionTokens,
+        CancellationToken cancellationToken = default) =>
+        UpsertForModelAsync(
+            modelId,
+            new ModelPricing
+            {
+                InputPricePerMillionTokens = inputPricePerMillionTokens,
+                OutputPricePerMillionTokens = outputPricePerMillionTokens,
+            },
+            cancellationToken);
+
+    public async Task UpsertForModelAsync(
+        string modelId,
+        ModelPricing pricing,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(pricing);
         await GatewayWriteTransaction.RunAsync(
             dbContext,
-            ct => ApplyUpsertForModelAsync(modelId, inputPricePerMillionTokens, outputPricePerMillionTokens, ct),
+            ct => ApplyUpsertForModelAsync(modelId, pricing, ct),
             cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ApplyUpsertForModelAsync(
         string modelId,
-        decimal inputPricePerMillionTokens,
-        decimal outputPricePerMillionTokens,
+        ModelPricing pricing,
         CancellationToken cancellationToken)
     {
+        var inputPricePerMillionTokens = pricing.InputPricePerMillionTokens;
+        var outputPricePerMillionTokens = pricing.OutputPricePerMillionTokens;
         var now = DateTimeOffset.UtcNow;
 
         var existing = await dbContext.RateCards
@@ -104,6 +119,9 @@ public sealed class RateCardRepository(GatewayDbContext dbContext) : IRateCardRe
         {
             existing.InputPricePerMillionTokens = inputPricePerMillionTokens;
             existing.OutputPricePerMillionTokens = outputPricePerMillionTokens;
+            existing.CachedInputPricePerMillionTokens =
+                pricing.CachedInputPricePerMillionTokens ?? existing.CachedInputPricePerMillionTokens;
+            existing.PricePerRequest = pricing.PricePerRequest ?? existing.PricePerRequest;
             existing.UpdatedAt = now;
         }
         else
@@ -117,6 +135,8 @@ public sealed class RateCardRepository(GatewayDbContext dbContext) : IRateCardRe
                 ModelId = modelId,
                 InputPricePerMillionTokens = inputPricePerMillionTokens,
                 OutputPricePerMillionTokens = outputPricePerMillionTokens,
+                CachedInputPricePerMillionTokens = pricing.CachedInputPricePerMillionTokens,
+                PricePerRequest = pricing.PricePerRequest ?? 0m,
                 Currency = DefaultCurrency,
                 EffectiveFrom = now,
                 EffectiveUntil = null,

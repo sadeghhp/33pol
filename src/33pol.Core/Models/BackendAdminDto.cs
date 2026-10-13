@@ -18,6 +18,15 @@ public sealed class BackendAdminDto
     /// </summary>
     public int InFlight { get; init; }
 
+    /// <summary><see cref="BackendPriorities"/>: primary, or standby (used only when no primary can serve).</summary>
+    public string Priority { get; init; } = BackendPriorities.Primary;
+
+    /// <summary>The model name sent to this backend when it differs from the model's id.</summary>
+    public string? UpstreamModel { get; init; }
+
+    /// <summary>Who this backend's requests are billed by (<see cref="ModelProviders"/>).</summary>
+    public string Provider { get; init; } = ModelProviders.SelfHosted;
+
     public IReadOnlyDictionary<string, string> Labels { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 

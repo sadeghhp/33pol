@@ -57,6 +57,8 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IModelGrantRepository, ModelGrantRepository>();
         services.AddScoped<IApiKeyModelGrantRepository, ApiKeyModelGrantRepository>();
         services.AddScoped<IProviderAccessRepository, ProviderAccessRepository>();
+        services.AddScoped<IProviderSpendRepository, ProviderSpendRepository>();
+        services.AddScoped<IProviderSettingsRepository, ProviderSettingsRepository>();
         services.AddScoped<IApiKeyLifecycleEventRepository, ApiKeyLifecycleEventRepository>();
         services.AddScoped<IDailyUsageRollupRepository, DailyUsageRollupRepository>();
         services.AddScoped<IBillingEventRepository, BillingEventRepository>();

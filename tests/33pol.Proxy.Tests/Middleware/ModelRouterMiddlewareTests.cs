@@ -442,7 +442,7 @@ public sealed class ModelRouterMiddlewareTests
         context.Response.Headers[GatewayHeaders.ErrorCode].ToString().Should().Be(expectedCode);
         // The refusal is counted like the other admission rejections so it reaches the Overview —
         // and stored, so the Overview count and the Errors tab agree on it.
-        requestTracker.Received(1).RecordRejectedRequest("m1", reason, Arg.Any<MetricCaller>());
+        requestTracker.Received(1).RecordRejectedRequest("m1", reason, Arg.Any<MetricCaller>(), Arg.Any<string>());
         errorRecorder.Received(1).Record(Arg.Is<GatewayErrorRecord>(r =>
             r.Outcome == reason && r.ModelId == "m1" && r.StatusCode == StatusCodes.Status403Forbidden));
     }
@@ -1342,7 +1342,7 @@ public sealed class ModelRouterMiddlewareTests
         await middleware.InvokeAsync(CreateContext(
             HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));
 
-        tracker.Received(1).RecordRejectedRequest("m1", "backend_unhealthy", Arg.Any<MetricCaller>());
+        tracker.Received(1).RecordRejectedRequest("m1", "backend_unhealthy", Arg.Any<MetricCaller>(), ModelProviders.SelfHosted);
         recent.Received(1).Record(Arg.Is<RecentRequestEntry>(e =>
             e.ModelId == "m1" && e.StatusCode >= 400 && !e.IsInFlight));
     }
@@ -1370,7 +1370,7 @@ public sealed class ModelRouterMiddlewareTests
         await middleware.InvokeAsync(CreateContext(
             HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));
 
-        tracker.Received(1).RecordRejectedRequest("m1", "circuit_open", Arg.Any<MetricCaller>());
+        tracker.Received(1).RecordRejectedRequest("m1", "circuit_open", Arg.Any<MetricCaller>(), ModelProviders.SelfHosted);
         recent.Received(1).Record(Arg.Any<RecentRequestEntry>());
     }
 
@@ -1396,7 +1396,7 @@ public sealed class ModelRouterMiddlewareTests
             await middleware.InvokeAsync(CreateContext(
                 HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));
 
-            tracker.Received(1).RecordRejectedRequest("m1", "bulkhead_full", Arg.Any<MetricCaller>());
+            tracker.Received(1).RecordRejectedRequest("m1", "bulkhead_full", Arg.Any<MetricCaller>(), ModelProviders.SelfHosted);
             recent.Received(1).Record(Arg.Is<RecentRequestEntry>(e => e.StatusCode == 429));
         }
         finally
@@ -1568,7 +1568,7 @@ public sealed class ModelRouterMiddlewareTests
         await middleware.InvokeAsync(context);
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status502BadGateway);
-        tracker.Received(1).RecordRejectedRequest("m1", "backend_unhealthy", Arg.Any<MetricCaller>());
+        tracker.Received(1).RecordRejectedRequest("m1", "backend_unhealthy", Arg.Any<MetricCaller>(), ModelProviders.SelfHosted);
         forwarder.ReceivedCalls().Should().BeEmpty();
     }
 

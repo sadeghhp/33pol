@@ -38,6 +38,12 @@ internal sealed class BillingEventEntityConfiguration : IEntityTypeConfiguration
         builder.Property(e => e.TotalCost)
             .HasPrecision(18, 6);
 
+        builder.Property(e => e.Provider)
+            .HasMaxLength(64);
+
+        builder.Property(e => e.CostSource)
+            .HasMaxLength(16);
+
         builder.HasIndex(e => new { e.TenantId, e.RecordedAt });
 
         builder.HasIndex(e => new { e.ApiKeyId, e.RecordedAt });

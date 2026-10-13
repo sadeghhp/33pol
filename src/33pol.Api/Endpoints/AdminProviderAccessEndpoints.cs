@@ -75,6 +75,17 @@ public static class AdminProviderAccessEndpoints
                 AdminActor.FromHttpContext(httpContext).ToAuditEntry(
                     new { TenantId = tenantId, change.Provider, change.Open, change.PreviousOpen }));
 
+            if (request.ChangesCap)
+            {
+                var cap = await access
+                    .SetTenantCapAsync(tenantId, provider, request.ClearCap ? null : request.MonthlyCapUsd, cancellationToken)
+                    .ConfigureAwait(false);
+                audit.LogAdminAction(
+                    "tenant.provider_cap.set",
+                    AdminActor.FromHttpContext(httpContext).ToAuditEntry(
+                        new { TenantId = tenantId, cap.Provider, cap.MonthlyCapUsd, cap.PreviousMonthlyCapUsd }));
+            }
+
             return Results.Json(await access.GetTenantAccessAsync(tenantId, cancellationToken).ConfigureAwait(false));
         }
         catch (ArgumentException ex)
@@ -113,6 +124,17 @@ public static class AdminProviderAccessEndpoints
                 "api_key.provider_access.set",
                 AdminActor.FromHttpContext(httpContext).ToAuditEntry(
                     new { TenantId = tenantId, KeyId = id, change.Provider, change.Open, change.PreviousOpen }));
+
+            if (request.ChangesCap)
+            {
+                var cap = await access
+                    .SetApiKeyCapAsync(tenantId, id, provider, request.ClearCap ? null : request.MonthlyCapUsd, cancellationToken)
+                    .ConfigureAwait(false);
+                audit.LogAdminAction(
+                    "api_key.provider_cap.set",
+                    AdminActor.FromHttpContext(httpContext).ToAuditEntry(
+                        new { TenantId = tenantId, KeyId = id, cap.Provider, cap.MonthlyCapUsd, cap.PreviousMonthlyCapUsd }));
+            }
 
             return Results.Json(await access.GetApiKeyAccessAsync(tenantId, id, cancellationToken).ConfigureAwait(false));
         });

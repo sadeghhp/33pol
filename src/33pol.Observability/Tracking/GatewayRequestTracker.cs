@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Pol33.Core.Abstractions;
+using Pol33.Core.Models;
 using Pol33.Core.Models.Overview;
 using Pol33.Core.Observability;
 using Pol33.Observability.Metrics;
@@ -48,41 +49,48 @@ public sealed class GatewayRequestTracker(
     public void RecordRejectedRequest(string modelId, string errorCode) =>
         RecordRejectedRequest(modelId, errorCode, MetricCaller.Anonymous);
 
-    public void RecordRejectedRequest(string modelId, string errorCode, MetricCaller caller)
+    public void RecordRejectedRequest(string modelId, string errorCode, MetricCaller caller) =>
+        RecordRejectedRequest(modelId, errorCode, caller, ModelProviders.SelfHosted);
+
+    public void RecordRejectedRequest(string modelId, string errorCode, MetricCaller caller, string provider)
     {
         runtimeState.RecordRequestRejected(modelId, ToReason(errorCode));
 
         var resolved = _callers.Resolve(caller);
-        GatewayMeters.InferenceRequests.Add(1, RequestTags(modelId, "error", resolved));
-        GatewayMeters.InferenceErrors.Add(1, ErrorTags(modelId, errorCode, resolved));
+        GatewayMeters.InferenceRequests.Add(1, RequestTags(modelId, "error", resolved, provider));
+        GatewayMeters.InferenceErrors.Add(1, ErrorTags(modelId, errorCode, resolved, provider));
     }
 
     // The active-request and active-stream gauges stay on the model alone. Open streams per caller
     // are a gauge of their own, gateway_key_open_streams, kept by CallerOpenStreams.
-    private static TagList RequestTags(string modelId, string status, MetricCaller caller) =>
+    // The provider is the one that served the request: a model's own, or its standby's.
+    private static TagList RequestTags(string modelId, string status, MetricCaller caller, string provider) =>
         new()
         {
             { "model", modelId },
             { "status", status },
             { "tenant", caller.Tenant },
             { "key", caller.Key },
+            { "provider", provider },
         };
 
-    private static TagList ErrorTags(string modelId, string code, MetricCaller caller) =>
+    private static TagList ErrorTags(string modelId, string code, MetricCaller caller, string provider) =>
         new()
         {
             { "model", modelId },
             { "code", code },
             { "tenant", caller.Tenant },
             { "key", caller.Key },
+            { "provider", provider },
         };
 
-    private static TagList DurationTags(string modelId, MetricCaller caller) =>
+    private static TagList DurationTags(string modelId, MetricCaller caller, string provider) =>
         new()
         {
             { "model", modelId },
             { "tenant", caller.Tenant },
             { "key", caller.Key },
+            { "provider", provider },
         };
 
     /// <summary>
@@ -95,7 +103,7 @@ public sealed class GatewayRequestTracker(
         "backend_unhealthy" => RejectionReason.BackendUnhealthy,
         "circuit_open" => RejectionReason.CircuitOpen,
         "insufficient_scope" or "provider_closed_for_tenant" or "provider_closed_for_key"
-            or "model_not_on_tenant_list" or "model_not_on_key_list" => RejectionReason.GrantDenied,
+            or "model_not_on_tenant_list" or "model_not_on_key_list" or "spend_cap_reached" => RejectionReason.GrantDenied,
         "model_stopped" => RejectionReason.ModelStopped,
         _ => null,
     };
@@ -113,6 +121,7 @@ public sealed class GatewayRequestTracker(
         private bool? _success;
         private bool _canceled;
         private string? _errorCode;
+        private string _provider = ModelProviders.SelfHosted;
 
         public InferenceScope(
             GatewayRuntimeState runtimeState,
@@ -138,6 +147,14 @@ public sealed class GatewayRequestTracker(
             _canceled = false;
         }
 
+        public void SetProvider(string provider)
+        {
+            if (!string.IsNullOrWhiteSpace(provider))
+            {
+                _provider = provider;
+            }
+        }
+
         public void SetClientCanceled()
         {
             _success = false;
@@ -160,8 +177,8 @@ public sealed class GatewayRequestTracker(
             if (_canceled)
             {
                 _runtimeState.RecordRequestCanceled(_modelId, elapsed.TotalMilliseconds, _isStreaming, _tenantId);
-                GatewayMeters.InferenceRequests.Add(1, RequestTags(_modelId, "canceled", _caller));
-                GatewayMeters.InferenceDuration.Record(elapsed.TotalSeconds, DurationTags(_modelId, _caller));
+                GatewayMeters.InferenceRequests.Add(1, RequestTags(_modelId, "canceled", _caller, _provider));
+                GatewayMeters.InferenceDuration.Record(elapsed.TotalSeconds, DurationTags(_modelId, _caller, _provider));
                 GatewayMeters.ActiveRequests.Add(-1, new KeyValuePair<string, object?>("model", _modelId));
                 if (_isStreaming)
                 {
@@ -174,14 +191,14 @@ public sealed class GatewayRequestTracker(
             _runtimeState.RecordRequestComplete(_modelId, success, elapsed.TotalMilliseconds, _isStreaming, _tenantId);
 
             var status = success ? "success" : "error";
-            GatewayMeters.InferenceRequests.Add(1, RequestTags(_modelId, status, _caller));
+            GatewayMeters.InferenceRequests.Add(1, RequestTags(_modelId, status, _caller, _provider));
 
             if (!success)
             {
-                GatewayMeters.InferenceErrors.Add(1, ErrorTags(_modelId, _errorCode ?? "unknown", _caller));
+                GatewayMeters.InferenceErrors.Add(1, ErrorTags(_modelId, _errorCode ?? "unknown", _caller, _provider));
             }
 
-            GatewayMeters.InferenceDuration.Record(elapsed.TotalSeconds, DurationTags(_modelId, _caller));
+            GatewayMeters.InferenceDuration.Record(elapsed.TotalSeconds, DurationTags(_modelId, _caller, _provider));
 
             GatewayMeters.ActiveRequests.Add(-1, new KeyValuePair<string, object?>("model", _modelId));
 

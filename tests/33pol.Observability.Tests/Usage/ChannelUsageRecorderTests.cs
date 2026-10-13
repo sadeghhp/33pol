@@ -36,7 +36,7 @@ public sealed class ChannelUsageRecorderTests
         quota.Received(1).CommitUsage(
             "tenant-a", "gpt-4o", 15, "req-1", Arg.Any<DateTimeOffset?>());
         await persistence.Received(1).PersistAsync(Arg.Is<UsageEvent>(e => e.RequestId == "req-1"), Arg.Any<CancellationToken>());
-        metrics.Received(1).RecordTokenUsage("gpt-4o", 10, 5, Arg.Any<MetricCaller>());
+        metrics.Received(1).RecordTokenUsage("gpt-4o", 10, 5, Arg.Any<MetricCaller>(), Arg.Any<string?>());
     }
 
     [Fact]
@@ -61,8 +61,8 @@ public sealed class ChannelUsageRecorderTests
         });
         recorder.Enqueue(new UsageEvent { RequestId = "req-anon", ModelId = "gpt-4o", PromptTokens = 3 });
 
-        metrics.Received(1).RecordTokenUsage("gpt-4o", 10, 5, new MetricCaller("fanus", "Fanus-MMT-Campaign"));
-        metrics.Received(1).RecordTokenUsage("gpt-4o", 3, 0, MetricCaller.Anonymous);
+        metrics.Received(1).RecordTokenUsage("gpt-4o", 10, 5, new MetricCaller("fanus", "Fanus-MMT-Campaign"), Arg.Any<string?>());
+        metrics.Received(1).RecordTokenUsage("gpt-4o", 3, 0, MetricCaller.Anonymous, Arg.Any<string?>());
     }
 
     /// <summary>
@@ -259,7 +259,7 @@ public sealed class ChannelUsageRecorderTests
             Arg.Is<UsageEvent>(e => e.RequestId == $"req-{channelCapacity}"),
             Arg.Any<CancellationToken>());
         // Token metrics count only accepted events, so gateway_tokens_total cannot outrun billed usage.
-        metrics.Received(channelCapacity).RecordTokenUsage("m1", 1, 0, Arg.Any<MetricCaller>());
+        metrics.Received(channelCapacity).RecordTokenUsage("m1", 1, 0, Arg.Any<MetricCaller>(), Arg.Any<string?>());
     }
 
     [Fact]

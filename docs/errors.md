@@ -45,6 +45,7 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 | 403 | `permission_error` | `provider_closed_for_tenant` |
 | 403 | `permission_error` | `provider_closed_for_key` |
 | 403 | `permission_error` | `model_not_on_key_list` |
+| 403 | `permission_error` | `spend_cap_reached` |
 | 404 | `invalid_request_error` | `model_not_found` |
 | 502 | `backend_error` | `backend_unhealthy` |
 | 502 | `backend_error` | `upstream_error` |
@@ -59,6 +60,7 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 | The model is served by a paid provider the **tenant** is not opened for | 403 | `provider_closed_for_tenant` |
 | The model is served by a paid provider the **key** is not opened for | 403 | `provider_closed_for_key` |
 | No allow entry on the **key's model list** matches the model, or a deny entry does | 403 | `model_not_on_key_list` |
+| The key's or the tenant's **monthly cap** at the model's provider is used up | 403 | `spend_cap_reached` |
 | The model is not on a restricted **tenant's model list** | 403 | `insufficient_scope` |
 | Model blocked by **plan/feature/policy** (not scope) | 400 | `model_not_allowed` |
 
@@ -67,6 +69,11 @@ carries `error.details.reason` (the tenant-list refusal as `model_not_on_tenant_
 `error.details.provider`. A key without a grant used to be answered `insufficient_scope`; a
 client that matched on that code for a missing grant should match `model_not_on_key_list` too.
 See [Paid providers](security.md#paid-providers).
+
+`spend_cap_reached` is checked last, after a backend is chosen, and carries
+`error.details.scope` (`api_key` or `tenant`). It is 403 and not 429 on purpose: the cap does not
+lift on a retry, and a client that fails over on 429 would move the spend to where it is not
+counted. It clears when the calendar month (UTC) ends or the cap is raised.
 
 ## Phase 4 codes
 

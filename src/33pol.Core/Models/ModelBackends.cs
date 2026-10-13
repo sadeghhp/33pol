@@ -93,6 +93,8 @@ public static partial class ModelBackends
             backend.Name = string.IsNullOrWhiteSpace(backend.Name) ? DefaultName : backend.Name.Trim();
             backend.Url = backend.Url?.Trim() ?? string.Empty;
             backend.State = ModelRouteStates.Normalize(backend.State);
+            backend.Priority = BackendPriorities.Normalize(backend.Priority);
+            backend.UpstreamModel = string.IsNullOrWhiteSpace(backend.UpstreamModel) ? null : backend.UpstreamModel.Trim();
             backend.Labels ??= new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
@@ -238,6 +240,8 @@ public static partial class ModelBackends
             UpstreamAuth = CloneAuth(backend.UpstreamAuth),
             MaxContextLength = backend.MaxContextLength,
             State = ModelRouteStates.Normalize(backend.State),
+            UpstreamModel = backend.UpstreamModel,
+            Priority = BackendPriorities.Normalize(backend.Priority),
             Labels = backend.Labels is null
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(backend.Labels, StringComparer.Ordinal),

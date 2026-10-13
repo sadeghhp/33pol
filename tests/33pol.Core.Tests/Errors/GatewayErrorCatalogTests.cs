@@ -18,6 +18,7 @@ public sealed class GatewayErrorCatalogTests
         { GatewayErrorCode.ProviderClosedForTenant, 403, "permission_error", 3 },
         { GatewayErrorCode.ProviderClosedForKey, 403, "permission_error", 3 },
         { GatewayErrorCode.ModelNotOnKeyList, 403, "permission_error", 3 },
+        { GatewayErrorCode.SpendCapReached, 403, "permission_error", 3 },
         { GatewayErrorCode.ModelNotFound, 404, "invalid_request_error", 3 },
         { GatewayErrorCode.BackendUnhealthy, 502, "backend_error", 3 },
         { GatewayErrorCode.UpstreamError, 502, "backend_error", 3 },

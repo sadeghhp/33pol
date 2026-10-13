@@ -17,6 +17,17 @@ public interface IModelGrantService
         string canonicalModelId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Whether a paid provider is open for both the tenant and the key. Asked for a standby
+    /// backend, whose provider is not the one the model's own check read.
+    /// </summary>
+    Task<bool> IsProviderOpenAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string provider,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(!Pol33.Core.Models.ModelProviders.IsPaid(provider));
+
     void InvalidateTenantGrants(Guid tenantId);
 
     /// <summary>Drops the cached provider switches of a tenant and its keys.</summary>

@@ -20,5 +20,8 @@ public sealed class ProviderAccessEntity
 
     public bool IsOpen { get; set; }
 
+    /// <summary>USD the tenant, or the key, may spend at the provider in a calendar month; null for no cap.</summary>
+    public decimal? MonthlyCapUsd { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 }

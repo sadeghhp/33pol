@@ -12,6 +12,50 @@ All notable changes to this project are documented here. Version tags follow [Se
   a session cookie of its own for 8 hours, so a 40sotun tab opened after switching from the
   operator's key to a tenant's still acted as the operator.
 
+### Providers — cost, caps, a Providers page and standby
+
+Phases 2 to 4 of the OpenRouter proposal, and four more providers.
+
+- **Five paid providers**: `openrouter`, `openai`, `deepseek`, `deepgram`, `elevenlabs`, each
+  read from a backend's address and each closed until a tenant and a key are opened. A model that
+  was registered at `api.openai.com` or `api.deepseek.com` was read as self-hosted; **it is now a
+  paid model and is refused until its tenant and its keys are opened.** Deepgram and ElevenLabs
+  are gated and capped and cannot be called yet: the gateway does not forward their speech APIs.
+- **The cost a provider reports is the cost stored** (`usage.cost`, OpenRouter). The model's price
+  is the fallback, and now prices cached prompt tokens at their own rate
+  (`cachedInputPricePerMillionTokens`) and adds a per-call price (`pricePerRequest`).
+  `billing_events` records the provider, the cached tokens and where the cost came from.
+- **A monthly cap in USD per key and per tenant, for each provider.** A request reserves its
+  estimated cost before it is forwarded, so requests in flight together cannot overshoot. At the
+  cap the answer is 403 `spend_cap_reached`, saying whose cap it was. A key's cap cannot exceed
+  its tenant's. Set with `monthlyCapUsd` (or `clearCap`) on the provider-access routes.
+- **The balance is read every 5 minutes** for OpenRouter and DeepSeek
+  (`Gateway:Providers:BalancePollSeconds`). OpenAI offers none an API key can read.
+- **Six alerts** in `33pol-providers.yml`: credit low, credit exhausted (402), key rejected (401),
+  spend spike, tenant near cap, balance unknown. Runbook: `docs/runbooks/providers.md`.
+- **A `provider` label** on `gateway_inference_requests_total`, `gateway_inference_errors_total`,
+  `gateway_inference_duration_seconds`, `gateway_tokens_total` and
+  `gateway_billed_cost_dollars_total`. A query that matches these series by their full label set
+  needs the label added; sums and `by (...)` clauses are unaffected.
+- **Providers page** (operators): each provider's connection, credit, spend and who can spend;
+  tabs for Models (add from the catalogue with price and context filled in), Access (open a
+  tenant, set its cap), Spend (by tenant, key, model and day) and Settings (replace the company
+  key, alert level, whether new models start stopped). The key access editor gains the cap; Routing
+  marks paid models and standby backends and asks before sending a paid test request.
+- **One company key per provider.** A backend that names the provider's variable
+  (`OPENROUTER_API_KEY`, …) is sent the key stored from Settings when there is one, the
+  environment's otherwise.
+- **Standby backends**: `priority: "standby"` and `upstreamModel` on a backend. A standby takes a
+  request only when no primary backend can, only for a key opened for the standby's provider, and
+  the cost counts against that key's cap. Responses carry `X-33pol-Provider`, and
+  `X-33pol-Standby: true` when a standby served.
+- Migration `ProviderCostAndCaps`: columns on `rate_cards`, `provider_access` and
+  `billing_events`; tables `provider_spend_daily` and `provider_settings`.
+
+Not in this change: forwarding Deepgram and ElevenLabs speech requests, a provider filter on the
+Usage report (the page shows the month's paid total and links to each provider's Spend tab), and
+a console form for adding a standby backend (it is an admin API call; see the runbook).
+
 ### Access — paid providers are closed until opened
 
 First part of the OpenRouter proposal (access rules). No existing grant changes what it allows.

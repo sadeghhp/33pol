@@ -18,6 +18,7 @@ public sealed class Phase3ErrorGoldenTests
         GatewayErrorCode.ProviderClosedForTenant,
         GatewayErrorCode.ProviderClosedForKey,
         GatewayErrorCode.ModelNotOnKeyList,
+        GatewayErrorCode.SpendCapReached,
         GatewayErrorCode.ModelNotFound,
         GatewayErrorCode.BackendUnhealthy,
         GatewayErrorCode.UpstreamError,

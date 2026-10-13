@@ -16,6 +16,10 @@ public sealed class ProviderAccessAdminService : IProviderAccessAdminService
     private readonly IApiKeyRepository _apiKeys;
     private readonly IModelRegistry _registry;
     private readonly IModelGrantService _grantService;
+    private readonly IProviderSpendCapService? _spendCaps;
+
+    /// <summary>The largest cap accepted; beyond it the figure is a typing mistake, not a cap.</summary>
+    public const decimal MaxMonthlyCapUsd = 10_000_000m;
 
     public ProviderAccessAdminService(
         IProviderAccessRepository providerAccess,
@@ -23,8 +27,11 @@ public sealed class ProviderAccessAdminService : IProviderAccessAdminService
         IApiKeyModelGrantRepository apiKeyGrants,
         IApiKeyRepository apiKeys,
         IModelRegistry registry,
-        IModelGrantService grantService)
+        IModelGrantService grantService,
+        // Optional: absent where billing is not composed, and then nothing is capped or spent.
+        IProviderSpendCapService? spendCaps = null)
     {
+        _spendCaps = spendCaps;
         _providerAccess = providerAccess;
         _tenantGrants = tenantGrants;
         _apiKeyGrants = apiKeyGrants;
@@ -38,8 +45,82 @@ public sealed class ProviderAccessAdminService : IProviderAccessAdminService
         CancellationToken cancellationToken = default)
     {
         var access = await _providerAccess.ListByTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
-        return Describe(access, apiKeyId: null);
+        return await DescribeAsync(tenantId, access, apiKeyId: null, cancellationToken).ConfigureAwait(false);
     }
+
+    public async Task<ProviderCapChange> SetTenantCapAsync(
+        Guid tenantId,
+        string provider,
+        decimal? monthlyCapUsd,
+        CancellationToken cancellationToken = default)
+    {
+        var paid = RequirePaidProvider(provider);
+        var cap = NormalizeCap(monthlyCapUsd);
+        var previous = await _providerAccess.SetCapAsync(tenantId, null, paid, cap, cancellationToken)
+            .ConfigureAwait(false);
+        Invalidate(tenantId, paid);
+        return new ProviderCapChange(paid, cap, previous);
+    }
+
+    public async Task<ProviderCapChange> SetApiKeyCapAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string provider,
+        decimal? monthlyCapUsd,
+        CancellationToken cancellationToken = default)
+    {
+        var paid = RequirePaidProvider(provider);
+        await RequireInferenceKeyAsync(tenantId, apiKeyId, cancellationToken).ConfigureAwait(false);
+        var cap = NormalizeCap(monthlyCapUsd);
+
+        if (cap is { } keyCap)
+        {
+            // A key cap above the tenant's would never be reached, and would read as a promise the
+            // tenant's cap then breaks.
+            var access = await _providerAccess.ListByTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
+            var tenantCap = CapOf(access, null, paid);
+            if (tenantCap is { } ceiling && keyCap > ceiling)
+            {
+                throw new ArgumentException(
+                    $"The key's cap ({keyCap:0.##} USD) cannot exceed the tenant's {ModelProviders.DisplayName(paid)} cap "
+                    + $"({ceiling:0.##} USD).",
+                    nameof(monthlyCapUsd));
+            }
+        }
+
+        var previous = await _providerAccess.SetCapAsync(tenantId, apiKeyId, paid, cap, cancellationToken)
+            .ConfigureAwait(false);
+        Invalidate(tenantId, paid);
+        return new ProviderCapChange(paid, cap, previous);
+    }
+
+    private void Invalidate(Guid tenantId, string provider)
+    {
+        _grantService.InvalidateProviderAccess(tenantId);
+        _spendCaps?.Invalidate(tenantId, provider);
+    }
+
+    private static decimal? NormalizeCap(decimal? monthlyCapUsd)
+    {
+        if (monthlyCapUsd is not { } cap)
+        {
+            return null;
+        }
+
+        if (cap < 0m || cap > MaxMonthlyCapUsd)
+        {
+            throw new ArgumentException(
+                $"monthlyCapUsd must be between 0 and {MaxMonthlyCapUsd:0}.",
+                nameof(monthlyCapUsd));
+        }
+
+        return decimal.Round(cap, 2, MidpointRounding.AwayFromZero);
+    }
+
+    private static decimal? CapOf(IReadOnlyList<ProviderAccessRecord> access, Guid? apiKeyId, string provider) =>
+        access.FirstOrDefault(a =>
+            a.ApiKeyId == apiKeyId &&
+            string.Equals(a.Provider, provider, StringComparison.OrdinalIgnoreCase))?.MonthlyCapUsd;
 
     public async Task<ProviderAccessChange> SetTenantAccessAsync(
         Guid tenantId,
@@ -61,7 +142,7 @@ public sealed class ProviderAccessAdminService : IProviderAccessAdminService
     {
         await RequireInferenceKeyAsync(tenantId, apiKeyId, cancellationToken).ConfigureAwait(false);
         var access = await _providerAccess.ListByTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
-        return Describe(access, apiKeyId);
+        return await DescribeAsync(tenantId, access, apiKeyId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<ProviderAccessChange> SetApiKeyAccessAsync(
@@ -141,23 +222,44 @@ public sealed class ProviderAccessAdminService : IProviderAccessAdminService
         };
     }
 
-    private static ProviderAccessResponse Describe(IReadOnlyList<ProviderAccessRecord> access, Guid? apiKeyId) =>
-        new()
+    private async Task<ProviderAccessResponse> DescribeAsync(
+        Guid tenantId,
+        IReadOnlyList<ProviderAccessRecord> access,
+        Guid? apiKeyId,
+        CancellationToken cancellationToken)
+    {
+        var items = new List<ProviderAccessItem>(ModelProviders.All.Count);
+        foreach (var provider in ModelProviders.All)
         {
-            Providers = ModelProviders.All
-                .Select(provider => new ProviderAccessItem
-                {
-                    Provider = provider,
-                    DisplayName = ModelProviders.DisplayName(provider),
-                    Paid = ModelProviders.IsPaid(provider),
-                    Open = ModelGrantEvaluator.IsProviderOpen(access, apiKeyId, provider),
-                    TenantOpen = ModelGrantEvaluator.IsProviderOpen(access, null, provider),
-                    OpenKeyCount = access.Count(a =>
-                        a.ApiKeyId is not null && a.IsOpen &&
-                        string.Equals(a.Provider, provider, StringComparison.OrdinalIgnoreCase)),
-                })
-                .ToList(),
-        };
+            var paid = ModelProviders.IsPaid(provider);
+
+            // Spend is only read for a provider the tenant has ever been given a row for; the
+            // others have none to show.
+            var touched = paid && access.Any(a => string.Equals(a.Provider, provider, StringComparison.OrdinalIgnoreCase));
+            var spend = touched && _spendCaps is not null
+                ? await _spendCaps.GetMonthSpendAsync(tenantId, provider, cancellationToken).ConfigureAwait(false)
+                : ProviderMonthSpend.Empty;
+
+            items.Add(new ProviderAccessItem
+            {
+                Provider = provider,
+                DisplayName = ModelProviders.DisplayName(provider),
+                Paid = paid,
+                Open = ModelGrantEvaluator.IsProviderOpen(access, apiKeyId, provider),
+                TenantOpen = ModelGrantEvaluator.IsProviderOpen(access, null, provider),
+                OpenKeyCount = access.Count(a =>
+                    a.ApiKeyId is not null && a.IsOpen &&
+                    string.Equals(a.Provider, provider, StringComparison.OrdinalIgnoreCase)),
+                MonthlyCapUsd = CapOf(access, apiKeyId, provider),
+                SpentThisMonthUsd = apiKeyId is { } keyId ? spend.ForKey(keyId) : spend.TenantTotal,
+                TenantMonthlyCapUsd = CapOf(access, null, provider),
+                TenantSpentThisMonthUsd = spend.TenantTotal,
+                Forwardable = !ModelProviders.TryGetPaid(provider, out var definition) || definition.Forwardable,
+            });
+        }
+
+        return new ProviderAccessResponse { Providers = items };
+    }
 
     private static string RequirePaidProvider(string provider)
     {

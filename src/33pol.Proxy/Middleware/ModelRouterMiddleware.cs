@@ -47,6 +47,7 @@ public sealed class ModelRouterMiddleware
     private readonly InferenceForwardTimeouts _forwardTimeouts;
     private readonly IUpstreamBearerTokenResolver _upstreamBearerTokenResolver;
     private readonly IBudgetEnforcementService _budgetEnforcement;
+    private readonly IProviderSpendCapService _spendCaps;
     private readonly IGatewayErrorRecorder _errorRecorder;
     private readonly ILogger<ModelRouterMiddleware> _logger;
 
@@ -92,8 +93,11 @@ public sealed class ModelRouterMiddleware
         IRateLimitPlanResolver? rateLimitPlanResolver = null,
         IRateLimitUsageTracker? rateLimitUsage = null,
         IAdaptiveRateLimitGovernor? rateLimitGovernor = null,
-        BackendInFlightTracker? backendInFlight = null)
+        BackendInFlightTracker? backendInFlight = null,
+        IProviderSpendCapService? spendCaps = null)
     {
+        // Optional for the same reason: without one, no paid provider is capped.
+        _spendCaps = spendCaps ?? new NoOpProviderSpendCapService();
         // Optional for the tests that build this middleware by hand; a private tracker balances
         // just as well, it only is not the one the admin API reads.
         _backendInFlight = backendInFlight ?? new BackendInFlightTracker();
@@ -213,6 +217,15 @@ public sealed class ModelRouterMiddleware
                 : "alias");
         _metricsCollector.RecordInferenceRouted(modelConfig.Id, ClassifyRoute(context.Request.Path), requestInfo.Stream);
 
+        // The caller, when there is one. Read here as well as in the access check below: a public
+        // model skips that check, and a standby backend and a spend cap still need to know the key.
+        Guid? callerTenantId = Guid.TryParse(context.User.FindFirstValue(GatewayAuthClaims.TenantId), out var claimTenant)
+            ? claimTenant
+            : null;
+        Guid? callerApiKeyId = Guid.TryParse(context.User.FindFirstValue(GatewayAuthClaims.ApiKeyId), out var claimKey)
+            ? claimKey
+            : null;
+
         if (_authState.IsAuthenticationRequired && !modelConfig.AllowsPublicGatewayAccess())
         {
             if (context.User.Identity?.IsAuthenticated != true ||
@@ -259,19 +272,35 @@ public sealed class ModelRouterMiddleware
         // One backend of the model takes the request. Choosing it is also the health and circuit
         // admission: a backend is only chosen if it is in service, healthy and its breaker lets
         // this request in.
-        var backend = SelectBackend(context, modelConfig, requestInfo, out var refusal);
-        if (backend is null)
+        var selection = await SelectBackendAsync(context, modelConfig, requestInfo, callerTenantId, callerApiKeyId)
+            .ConfigureAwait(false);
+        if (selection.Backend is not { } backend)
         {
             await RejectAtAdmissionAsync(
                 context,
                 modelConfig.Id,
                 requestInfo.Stream,
-                refusal.Error,
-                outcome: refusal.Outcome).ConfigureAwait(false);
+                selection.Error!,
+                outcome: selection.Outcome!).ConfigureAwait(false);
             return;
         }
 
         var backendKey = ModelBackends.Key(modelConfig.Id, backend.Name);
+
+        // Who is paid for this request: the model's provider, or the standby's when a standby took
+        // it. Told to the caller on every response, so being carried by a standby is visible.
+        var servedProvider = ModelProviders.ResolveBackend(modelConfig, backend);
+        context.Response.Headers[GatewayHeaders.Provider] = servedProvider;
+        if (selection.OnStandby)
+        {
+            context.Response.Headers[GatewayHeaders.Standby] = "true";
+            _metricsCollector.RecordStandbyServed(modelConfig.Id, servedProvider);
+            _logger.LogInformation(
+                "Model {ModelId}: no primary backend could take the request; forwarding to standby {Backend} ({Provider})",
+                modelConfig.Id,
+                backend.Name,
+                servedProvider);
+        }
 
         // Admission consumed the breaker's half-open probe permit. The lease guarantees it is released
         // on every exit path — including thrown exceptions — so the breaker cannot wedge in HalfOpen.
@@ -412,6 +441,7 @@ public sealed class ModelRouterMiddleware
                 requestInfo.Stream,
                 scopeTenantId,
                 CallerOf(context));
+            inferenceScope.SetProvider(servedProvider);
 
             var requestId = ResolveRequestId(context);
 
@@ -442,7 +472,8 @@ public sealed class ModelRouterMiddleware
                 started,
                 usageTenant,
                 requestBodyBytes,
-                quotaPartition: ratePartitionKey);
+                quotaPartition: ratePartitionKey,
+                provider: servedProvider);
 
             var upstreamBearerToken = _upstreamBearerTokenResolver.ResolveBearerToken(backend.UpstreamAuth);
             if (backend.UpstreamAuth is not null && string.IsNullOrWhiteSpace(upstreamBearerToken))
@@ -508,6 +539,60 @@ public sealed class ModelRouterMiddleware
                 return;
             }
 
+            // The monthly cap on a paid provider, per key and per tenant. Reserved like the budget
+            // above and for the same reason; it is the last gate because it is the only one that
+            // has to be handed back if a later one refuses.
+            if (ModelProviders.IsPaid(servedProvider) &&
+                callerTenantId is { } capTenantId && callerApiKeyId is { } capApiKeyId)
+            {
+                var spend = await _spendCaps.TryReserveAsync(
+                    capTenantId,
+                    capApiKeyId,
+                    servedProvider,
+                    requestId,
+                    modelConfig.Id,
+                    requestInfo.MaxTokens,
+                    requestBodyBytes,
+                    context.RequestAborted).ConfigureAwait(false);
+                if (!spend.IsAllowed)
+                {
+                    _budgetEnforcement.ReleaseReservation(requestId);
+
+                    var capScope = spend.Scope == ProviderSpendScope.ApiKey ? "api_key" : "tenant";
+                    var providerName = ModelProviders.DisplayName(servedProvider);
+                    inferenceScope.SetOutcome(false, "spend_cap_reached");
+                    _metricsCollector.RecordForwardAttempt(modelConfig.Id, "spend_cap_reached");
+                    _metricsCollector.RecordSpendCapRejection(
+                        servedProvider,
+                        capScope,
+                        usageTenant?.TenantSlug,
+                        modelConfig.Id);
+                    await context.WriteGatewayErrorAsync(
+                        _errors.Write(
+                            GatewayErrorCode.SpendCapReached,
+                            message: spend.Scope == ProviderSpendScope.ApiKey
+                                ? $"This API key has used its monthly {providerName} cap of {spend.CapUsd:0.##} USD. A tenant admin can raise it."
+                                : $"This tenant has used its monthly {providerName} cap of {spend.CapUsd:0.##} USD. An operator can raise it.",
+                            details: new Dictionary<string, object>
+                            {
+                                ["reason"] = "spend_cap_reached",
+                                ["provider"] = servedProvider,
+                                ["scope"] = capScope,
+                            }),
+                        context.RequestAborted).ConfigureAwait(false);
+                    RecordRecentRequest(
+                        context,
+                        modelConfig.Id,
+                        started,
+                        requestInfo.Stream,
+                        success: false,
+                        outcome: "spend_cap_reached",
+                        upstreamUrl: backend.Url,
+                        usage: usageCapture);
+                    return;
+                }
+            }
+
             // Only a successful forward produces a usage event, and only that event's persistence
             // settles the reservation. Every other exit — including a thrown exception — must hand
             // the headroom back here; relying on the TTL meant a failed request held budget for the
@@ -523,7 +608,8 @@ public sealed class ModelRouterMiddleware
             var transformer = new StreamingHttpTransformer(
                 requestInfo.Stream,
                 requestInfo.Model,
-                modelConfig.Id,
+                // The name this backend knows the model by, when it is not the model's own id.
+                string.IsNullOrWhiteSpace(backend.UpstreamModel) ? modelConfig.Id : backend.UpstreamModel,
                 usageCapture,
                 stripClientAuthHeaders: true,
                 upstreamBearerToken: upstreamBearerToken,
@@ -557,6 +643,15 @@ public sealed class ModelRouterMiddleware
             {
                 var upstreamStatus = context.Response.StatusCode;
                 InferenceAccessLog.SetUpstreamStatus(context, upstreamStatus);
+
+                // 402 is an account out of credit and 401 a key the provider no longer accepts.
+                // Both are answers, so the breaker does not count them and the model stays "up";
+                // this counter is what tells an operator every caller is being refused.
+                if (ModelProviders.IsPaid(servedProvider) &&
+                    upstreamStatus is StatusCodes.Status401Unauthorized or StatusCodes.Status402PaymentRequired)
+                {
+                    _metricsCollector.RecordProviderAccountRefusal(servedProvider, upstreamStatus);
+                }
 
                 // Usage capture runs during response disposal, inside SendAsync, so by now we know
                 // whether an event was actually enqueued. If it was not (unparseable or absent usage)
@@ -847,6 +942,7 @@ public sealed class ModelRouterMiddleware
                     // Idempotent: releasing a request id the ledger no longer holds is a no-op, so
                     // this is safe even if usage settlement won the race.
                     _budgetEnforcement.ReleaseReservation(requestId);
+                    _spendCaps.Release(requestId);
                 }
             }
             }
@@ -889,32 +985,101 @@ public sealed class ModelRouterMiddleware
     /// The order comes from <see cref="BackendSelector"/>; this walks it until a breaker admits the
     /// request. An open breaker refuses and the next backend is tried, and a breaker whose break has
     /// elapsed admits this request as its probe — which is how a backend that failed comes back
-    /// without anything else having to notice.
+    /// without anything else having to notice. Primary backends come first; a standby is tried
+    /// only when none of them took the request.
     /// </remarks>
-    private ModelBackendConfig? SelectBackend(
+    private async ValueTask<BackendSelection> SelectBackendAsync(
         HttpContext context,
         ModelConfig model,
         InferenceRequestInfo request,
-        out (WrittenErrorResponse Error, string Outcome) refusal)
+        Guid? tenantId,
+        Guid? apiKeyId)
     {
-        refusal = default;
-
         var serving = model.GetBackends().Where(b => b.IsServing()).ToList();
         if (serving.Count == 0)
         {
-            refusal = (
+            return BackendSelection.Refused(
                 _errors.Write(
                     GatewayErrorCode.BackendUnhealthy,
                     message: $"Model '{model.Id}' has no backend in service."),
                 "backend_unhealthy");
-            return null;
         }
 
-        var available = new List<BackendSelector.Candidate>(serving.Count);
-        foreach (var candidate in serving)
+        // Primary backends share the traffic. A standby is asked only when none of them can take
+        // the request, so a paid standby costs nothing while the model's own hardware is serving.
+        // A model with nothing but standbys treats them as its backends.
+        var primaries = serving.Where(b => !b.IsStandby()).ToList();
+        var standbys = primaries.Count == 0 ? [] : serving.Where(b => b.IsStandby()).ToList();
+        if (primaries.Count == 0)
+        {
+            primaries = serving;
+        }
+
+        var chosen = TryEnterOneOf(context, model, request, primaries, out var healthy);
+        if (chosen is not null)
+        {
+            return BackendSelection.Chosen(chosen, onStandby: false);
+        }
+
+        if (standbys.Count > 0)
+        {
+            var permitted = new List<ModelBackendConfig>(standbys.Count);
+            foreach (var standby in standbys)
+            {
+                if (await MayUseStandbyAsync(context, model, standby, tenantId, apiKeyId).ConfigureAwait(false))
+                {
+                    permitted.Add(standby);
+                }
+            }
+
+            chosen = TryEnterOneOf(context, model, request, permitted, out _);
+            if (chosen is not null)
+            {
+                return BackendSelection.Chosen(chosen, onStandby: true);
+            }
+        }
+
+        // No standby took it either, or the caller may not use one: the answer is the one the
+        // model's own backends give, exactly as it was before standbys existed.
+        if (healthy.Count == 0)
+        {
+            return BackendSelection.Refused(
+                _errors.Write(
+                    GatewayErrorCode.BackendUnhealthy,
+                    message: $"Backend for model '{model.Id}' is unhealthy."),
+                "backend_unhealthy");
+        }
+
+        _logger.LogWarning(
+            "Rejected request for model {ModelId}: the circuit breaker of every healthy backend refused it ({Backends})",
+            model.Id,
+            string.Join(
+                ", ",
+                healthy.Select(b =>
+                    b.Name + "=" + ModelCircuitBreakerRegistry.ToStateLabel(
+                        _circuitBreakers.GetBreaker(ModelBackends.Key(model.Id, b.Name)).State))));
+        return BackendSelection.Refused(_errors.Write(GatewayErrorCode.CircuitOpen), "circuit_open");
+    }
+
+    /// <summary>
+    /// Enters the circuit breaker of the first of <paramref name="backends"/> that is healthy and
+    /// whose breaker admits the request, in the order <see cref="BackendSelector"/> gives.
+    /// </summary>
+    /// <param name="healthy">The backends that were healthy, whether or not a breaker admitted one.</param>
+    private ModelBackendConfig? TryEnterOneOf(
+        HttpContext context,
+        ModelConfig model,
+        InferenceRequestInfo request,
+        IReadOnlyList<ModelBackendConfig> backends,
+        out List<ModelBackendConfig> healthy)
+    {
+        healthy = [];
+        var available = new List<BackendSelector.Candidate>(backends.Count);
+        foreach (var candidate in backends)
         {
             if (_healthStore.IsBackendHealthy(model.Id, candidate.Name))
             {
+                healthy.Add(candidate);
                 available.Add(new BackendSelector.Candidate(
                     candidate,
                     _backendInFlight.GetInFlight(model.Id, candidate.Name)));
@@ -923,11 +1088,6 @@ public sealed class ModelRouterMiddleware
 
         if (available.Count == 0)
         {
-            refusal = (
-                _errors.Write(
-                    GatewayErrorCode.BackendUnhealthy,
-                    message: $"Backend for model '{model.Id}' is unhealthy."),
-                "backend_unhealthy");
             return null;
         }
 
@@ -942,16 +1102,51 @@ public sealed class ModelRouterMiddleware
             }
         }
 
-        _logger.LogWarning(
-            "Rejected request for model {ModelId}: the circuit breaker of every healthy backend refused it ({Backends})",
-            model.Id,
-            string.Join(
-                ", ",
-                available.Select(c =>
-                    c.Backend.Name + "=" + ModelCircuitBreakerRegistry.ToStateLabel(
-                        _circuitBreakers.GetBreaker(ModelBackends.Key(model.Id, c.Backend.Name)).State))));
-        refusal = (_errors.Write(GatewayErrorCode.CircuitOpen), "circuit_open");
         return null;
+    }
+
+    /// <summary>
+    /// Whether this caller may be carried by <paramref name="standby"/>. A self-hosted standby is
+    /// for everyone the model is for. A paid one is only for a key that is opened for its provider,
+    /// with its tenant: being on the model's list was never a decision to spend at a provider.
+    /// </summary>
+    private async ValueTask<bool> MayUseStandbyAsync(
+        HttpContext context,
+        ModelConfig model,
+        ModelBackendConfig standby,
+        Guid? tenantId,
+        Guid? apiKeyId)
+    {
+        var provider = ModelProviders.ResolveBackend(model, standby);
+        if (!ModelProviders.IsPaid(provider) || !_authState.IsAuthenticationRequired)
+        {
+            // A gateway that asks for no key has no switches to be opened by.
+            return true;
+        }
+
+        if (tenantId is not { } tenant || apiKeyId is not { } key)
+        {
+            // Keyless traffic to a public model: there is nobody to charge.
+            return false;
+        }
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var modelGrants = scope.ServiceProvider.GetRequiredService<IModelGrantService>();
+        return await modelGrants.IsProviderOpenAsync(tenant, key, provider, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>The backend a request goes to, or the answer when none can take it.</summary>
+    private readonly record struct BackendSelection(
+        ModelBackendConfig? Backend,
+        bool OnStandby,
+        WrittenErrorResponse? Error,
+        string? Outcome)
+    {
+        public static BackendSelection Chosen(ModelBackendConfig backend, bool onStandby) =>
+            new(backend, onStandby, null, null);
+
+        public static BackendSelection Refused(WrittenErrorResponse error, string outcome) =>
+            new(null, false, error, outcome);
     }
 
     /// <summary>
@@ -1018,7 +1213,11 @@ public sealed class ModelRouterMiddleware
         await context.WriteGatewayErrorAsync(error, context.RequestAborted, retryAfterSeconds)
             .ConfigureAwait(false);
 
-        _requestTracker.RecordRejectedRequest(modelId, outcome, CallerOf(context));
+        // Refused before a backend was chosen, so the provider is the model's own.
+        var provider = _registry.TryGetModel(modelId, out var refusedModel) && refusedModel is not null
+            ? ModelProviders.Resolve(refusedModel)
+            : ModelProviders.SelfHosted;
+        _requestTracker.RecordRejectedRequest(modelId, outcome, CallerOf(context), provider);
         RecordRecentRequest(context, modelId, started, isStreaming, success: false, outcome: outcome);
     }
 
@@ -1274,7 +1473,7 @@ public sealed class ModelRouterMiddleware
         // A permanently misconfigured upstream will never recover on its own, unlike a backend
         // having a bad minute — it needs an operator, so it is ranked above an ordinary 5xx.
         "upstream_auth_missing" => GatewayLogLevel.Critical,
-        "upstream_4xx" or "budget_exceeded" or "backend_unhealthy" or "circuit_open"
+        "upstream_4xx" or "budget_exceeded" or "spend_cap_reached" or "backend_unhealthy" or "circuit_open"
             or "bulkhead_full" or "stream_concurrency" or "client_write_timeout" => GatewayLogLevel.Warning,
         // Counted against the breaker, so it is ranked with the other backend failures rather than
         // left at the Warning a 200-status streaming stall would otherwise get.
@@ -1311,6 +1510,7 @@ public sealed class ModelRouterMiddleware
         "model_not_on_key_list" => $"Rejected: model '{modelId}' is not on the API key's model list.",
         "stream_concurrency" => $"Rejected: streaming concurrency limit reached for model '{modelId}'.",
         "budget_exceeded" => $"Rejected: budget exhausted for model '{modelId}'.",
+        "spend_cap_reached" => $"Rejected: the monthly spend cap for the provider of model '{modelId}' is used up.",
         "upstream_auth_missing" => $"Upstream auth token not configured for model '{modelId}'.",
         _ => $"Upstream returned {statusCode} for model '{modelId}'.",
     };

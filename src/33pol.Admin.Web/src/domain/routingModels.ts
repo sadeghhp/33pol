@@ -16,6 +16,8 @@ export interface ModelRow {
   capabilities: unknown[];
   maxContextLength: number;
   backends: ModelBackend[];
+  /** Who serves the model: `self-hosted`, or a paid provider's id. */
+  provider: string;
 }
 
 /** One upstream of a model. A model registered with a single URL has one, named "default". */
@@ -24,7 +26,25 @@ export interface ModelBackend {
   url: string;
   maxContextLength: number;
   state: string;
+  /** `standby` takes traffic only when no primary backend can. */
+  priority?: string;
+  /** The model name sent to this backend when it is not the model's id. */
+  upstreamModel?: string | null;
 }
+
+export const SELF_HOSTED = 'self-hosted';
+
+const PROVIDER_NAMES: Record<string, string> = {
+  openrouter: 'OpenRouter',
+  openai: 'OpenAI',
+  deepseek: 'DeepSeek',
+  deepgram: 'Deepgram',
+  elevenlabs: 'ElevenLabs',
+};
+
+export const isPaidProvider = (provider: string | null | undefined) => !!provider && provider !== SELF_HOSTED;
+
+export const providerName = (provider: string) => PROVIDER_NAMES[provider] ?? provider;
 
 export interface ModelTypeDescriptor {
   value: string;
@@ -130,8 +150,11 @@ export function normalizeModelItem(raw: Record<string, unknown>): ModelRow {
           url: String(b.url ?? ''),
           maxContextLength: Number(b.maxContextLength ?? 0),
           state: String(b.state ?? 'serving'),
+          priority: String(b.priority ?? 'primary'),
+          upstreamModel: b.upstreamModel ? String(b.upstreamModel) : null,
         }))
       : [],
+    provider: String(raw.provider ?? nested.provider ?? SELF_HOSTED),
   };
 }
 

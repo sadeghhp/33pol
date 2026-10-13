@@ -129,6 +129,33 @@ public static class GatewayMeters
     public static readonly Counter<double> BilledCostDollars =
         Meter.CreateCounter<double>("gateway_billed_cost_dollars_total");
 
+    /// <summary>
+    /// Cost of requests written to the ledger for a paid provider, by provider. The spend-spike
+    /// alert compares a day of it with the days before.
+    /// </summary>
+    public static readonly Counter<double> ProviderSpendDollars =
+        Meter.CreateCounter<double>("gateway_provider_spend_dollars_total");
+
+    /// <summary>Requests written to the ledger for a paid provider.</summary>
+    public static readonly Counter<long> ProviderRequests =
+        Meter.CreateCounter<long>("gateway_provider_requests_total");
+
+    /// <summary>
+    /// Answers from a paid provider that mean the account is refused: 402 (no credit), 401 and
+    /// 403 (key not accepted). The circuit breaker does not count these, so this is where an
+    /// empty account shows.
+    /// </summary>
+    public static readonly Counter<long> ProviderAccountRefusals =
+        Meter.CreateCounter<long>("gateway_provider_account_refusals_total");
+
+    /// <summary>Requests a monthly provider cap refused, by the scope whose cap it was.</summary>
+    public static readonly Counter<long> SpendCapRejections =
+        Meter.CreateCounter<long>("gateway_provider_spend_cap_rejections_total");
+
+    /// <summary>Requests a standby backend carried because no primary could.</summary>
+    public static readonly Counter<long> StandbyServed =
+        Meter.CreateCounter<long>("gateway_standby_served_total");
+
     private static int _reconciliationDiscrepancies;
     private static double _reconciliationCostDrift;
 

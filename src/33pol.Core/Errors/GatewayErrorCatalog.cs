@@ -74,6 +74,14 @@ public static class GatewayErrorCatalog
                 "The model is not on the API key's model list.",
                 Phase: 3,
                 Param: "model"),
+            // 403, not 429: the cap does not lift on a retry, and a client that fails over on 429
+            // would only move the spend somewhere it is not counted.
+            [GatewayErrorCode.SpendCapReached] = new(
+                403,
+                "permission_error",
+                "The monthly spend cap for this model's provider is used up.",
+                Phase: 3,
+                Param: "model"),
             [GatewayErrorCode.ModelNotFound] = new(
                 404,
                 "invalid_request_error",

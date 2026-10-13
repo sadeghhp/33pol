@@ -43,6 +43,13 @@ public static class BillingEventFactory
             costs?.OutputCost,
             costs?.TotalCost,
             usageEvent.DurationMs,
-            recordedAt);
+            recordedAt)
+        {
+            Provider = string.IsNullOrWhiteSpace(usageEvent.Provider) ? null : usageEvent.Provider,
+            CachedPromptTokens = usageEvent.CachedPromptTokens,
+            CostSource = costs is null
+                ? null
+                : usageEvent.ReportedCost is not null ? BillingCostSources.Reported : BillingCostSources.RateCard,
+        };
     }
 }

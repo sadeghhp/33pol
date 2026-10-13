@@ -14,6 +14,10 @@ public sealed class RateCardEntity
 
     public decimal OutputPricePerMillionTokens { get; set; }
 
+    public decimal? CachedInputPricePerMillionTokens { get; set; }
+
+    public decimal PricePerRequest { get; set; }
+
     public required string Currency { get; set; }
 
     public DateTimeOffset EffectiveFrom { get; set; }

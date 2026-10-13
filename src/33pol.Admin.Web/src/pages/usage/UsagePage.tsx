@@ -1,9 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import { useSearchParams } from '@solidjs/router';
+import { A, useSearchParams } from '@solidjs/router';
 import { Button, Field, Select } from '../../components/primitives';
 import { IconActivity, IconBarChart, IconClock, IconDollarSign, IconDownload, IconHash, IconKey } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
 import { fetchAllKeys } from '../../stores/keys';
+import { loadProviders, useProvidersStore } from '../../stores/providers';
+import { isTenantAdmin } from '../../stores/session';
 import {
   activateUsagePage,
   applyHashUsageParams,
@@ -17,10 +19,16 @@ export default function UsagePage() {
   const [params] = useSearchParams();
   const [keyOptions, setKeyOptions] = createSignal<{ value: string; label: string }[]>([]);
   const [modelOptions, setModelOptions] = createSignal<{ value: string; label: string }[]>([]);
+  // What was paid to outside providers this month, whatever range the report below is set to.
+  // An operator's view: a tenant's own key cannot read the providers.
+  const paid = useProvidersStore();
+  const paidProviders = createMemo(() => paid.providers().filter((p) => p.requestsThisMonth > 0 || p.openTenantCount > 0));
+  const paidTotal = createMemo(() => paidProviders().reduce((sum, p) => sum + p.spentThisMonthUsd, 0));
 
   onMount(async () => {
     applyHashUsageParams(params);
     activateUsagePage();
+    if (!isTenantAdmin()) void loadProviders();
     try {
       // Every tenant's keys for an operator: the report spans all tenants, so its filter must too.
       const { items } = await fetchAllKeys();
@@ -95,6 +103,23 @@ export default function UsagePage() {
           </p>
         </div>
       </header>
+
+      <Show when={!isTenantAdmin() && paidProviders().length > 0}>
+        <p class="notice">
+          <strong>Paid providers, this month: {formatCost(paidTotal())}.</strong>{' '}
+          <For each={paidProviders()}>
+            {(p, i) => (
+              <>
+                {i() > 0 ? ' · ' : ''}
+                <A class="rl-link" href={`/providers/${encodeURIComponent(p.provider)}`}>
+                  {p.displayName} {formatCost(p.spentThisMonthUsd)}
+                </A>
+              </>
+            )}
+          </For>
+          . Included in the totals below; each provider's page splits it by tenant, key and model.
+        </p>
+      </Show>
 
       <div class="chip-row" role="group" aria-label="Date presets">
         <button type="button" class={presetActive(7) ? 'preset active' : 'preset'} onClick={() => store.setPreset(7)}>Last 7 days</button>

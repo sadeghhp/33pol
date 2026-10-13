@@ -1,5 +1,5 @@
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
-import { useSearchParams } from '@solidjs/router';
+import { A, useSearchParams } from '@solidjs/router';
 import { ModelDrawer } from '../../components/ModelDrawer';
 import { Button, Dialog, Tabs } from '../../components/primitives';
 import {
@@ -18,7 +18,7 @@ import {
 } from '../../components/icons';
 import { formatNum } from '../../domain/format';
 import { pushToast } from '../../stores/auth';
-import { formatModelPrice, normalizeModelItem } from '../../domain/routingModels';
+import { formatModelPrice, isPaidProvider, normalizeModelItem, providerName } from '../../domain/routingModels';
 import {
   activateRoutingPage,
   disposeRoutingPage,
@@ -42,6 +42,10 @@ export default function RoutingPage() {
   const [params] = useSearchParams();
   const [confirmAction, setConfirmAction] = createSignal<{ id: string; action: 'stop' | 'start' } | null>(null);
   const [removeTarget, setRemoveTarget] = createSignal<string | null>(null);
+  // A test sends a real request. For a paid model that is money, so it is said before it is sent.
+  const [paidTest, setPaidTest] = createSignal<{ id: string; provider: string } | null>(null);
+  const startTest = (id: string, provider: string) =>
+    isPaidProvider(provider) ? setPaidTest({ id, provider }) : void testModel(id);
   const [busy, setBusy] = createSignal(false);
 
   const refreshModels = () => void store.loadModels({ force: true });
@@ -125,6 +129,9 @@ export default function RoutingPage() {
                   <a class="action secondary" href="/v1/models" target="_blank" rel="noopener">
                     <span class="icon"><IconExternalLink /></span> /v1/models
                   </a>
+                  <A class="action secondary" href="/providers" title="Add a model from a paid provider's catalogue, with its price filled in">
+                    Add from a provider
+                  </A>
                   <Button variant="secondary" onClick={refreshModels}>
                     <span class="icon"><IconRefresh /></span> Refresh
                   </Button>
@@ -171,7 +178,15 @@ export default function RoutingPage() {
                                     </button>
                                   </span>
                                 </td>
-                                <td><span class="tag">{row.modelType ?? 'Text generation'}</span></td>
+                                <td>
+                                  <span class="tag">{row.modelType ?? 'Text generation'}</span>
+                                  <Show when={isPaidProvider(row.provider)}>
+                                    {' '}
+                                    <span class="tag level-warning" title={`Served by ${providerName(row.provider)}: each request is billed`}>
+                                      Paid
+                                    </span>
+                                  </Show>
+                                </td>
                                 <td class="col-truncate" title={row.aliases.join(', ')}>{row.aliases.join(', ') || '—'}</td>
                                 <td class="num">{row.maxContextLength ? formatNum(row.maxContextLength) : '—'}</td>
                                 <td class="num">{formatModelPrice(row.pricing)}</td>
@@ -184,7 +199,7 @@ export default function RoutingPage() {
                                 <td><span class="status-chip" classList={{ fail: stopped, ok: !stopped }}>{stopped ? 'Stopped' : 'Serving'}</span></td>
                                 <td class="cell-actions">
                                   <span class="row-actions">
-                                    <button type="button" class="icon-btn" title="Test model" aria-label="Test model" onClick={() => void testModel(id)}>
+                                    <button type="button" class="icon-btn" title="Test model" aria-label="Test model" onClick={() => startTest(id, row.provider)}>
                                       <span class="icon"><IconPlay /></span>
                                     </button>
                                     <Show when={!stopped}>
@@ -265,7 +280,17 @@ export default function RoutingPage() {
                             return (
                               <tr>
                                 <td class="cell-code"><span class="cell-code-inner"><code title={modelId}>{modelId}</code></span></td>
-                                <td class="cell-code"><span class="cell-code-inner"><code title={backend}>{backend}</code></span></td>
+                                <td class="cell-code">
+                                  <span class="cell-code-inner"><code title={backend}>{backend}</code></span>
+                                  <Show when={String(b.priority ?? 'primary') === 'standby'}>
+                                    {' '}
+                                    <span class="tag" title="Takes a request only when no primary backend of the model can">standby</span>
+                                  </Show>
+                                  <Show when={isPaidProvider(String(b.provider ?? ''))}>
+                                    {' '}
+                                    <span class="tag level-warning">Paid · {providerName(String(b.provider))}</span>
+                                  </Show>
+                                </td>
                                 <td class="cell-code"><span class="cell-code-inner"><code title={String(b.url ?? '')}>{String(b.url ?? '—')}</code></span></td>
                                 <td class="num">{context > 0 ? context.toLocaleString() : '—'}</td>
                                 <td class="num">{Number(b.inFlight ?? 0).toLocaleString()}</td>
@@ -343,6 +368,26 @@ export default function RoutingPage() {
         <div class="modal-actions">
           <Button variant="secondary" onClick={() => setRemoveTarget(null)}>Cancel</Button>
           <Button variant="danger" onClick={runRemove} disabled={busy()}>Remove</Button>
+        </div>
+      </Dialog>
+
+      <Dialog open={!!paidTest()} title="Send a paid test request?" onClose={() => setPaidTest(null)}>
+        <p>
+          “{paidTest()?.id}” is served by {providerName(paidTest()?.provider ?? '')}. The test sends one real request
+          with the company key, and {providerName(paidTest()?.provider ?? '')} charges for it.
+        </p>
+        <div class="modal-actions">
+          <Button variant="secondary" onClick={() => setPaidTest(null)}>Cancel</Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              const target = paidTest();
+              setPaidTest(null);
+              if (target) void testModel(target.id);
+            }}
+          >
+            Send the test
+          </Button>
         </div>
       </Dialog>
 

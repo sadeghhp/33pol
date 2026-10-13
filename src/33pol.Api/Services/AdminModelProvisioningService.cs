@@ -764,6 +764,8 @@ public sealed class AdminModelProvisioningService(
             Url = string.IsNullOrWhiteSpace(source.Url) ? existing?.Url ?? string.Empty : source.Url.Trim(),
             MaxContextLength = source.MaxContextLength,
             State = existing?.State ?? source.State,
+            UpstreamModel = string.IsNullOrWhiteSpace(source.UpstreamModel) ? null : source.UpstreamModel.Trim(),
+            Priority = source.Priority,
             Labels = source.Labels ?? new Dictionary<string, string>(StringComparer.Ordinal),
             UpstreamAuth = ModelBackends.CloneAuth(source.UpstreamAuth ?? existing?.UpstreamAuth),
         };

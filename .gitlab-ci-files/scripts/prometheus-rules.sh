@@ -17,7 +17,8 @@ config="${root}/deploy/docker/config"
 
 echo "== promtool check rules"
 docker run --rm -v "${alerts}:/alerts:ro" --entrypoint promtool "${prometheus}" \
-  check rules /alerts/33pol.yml /alerts/33pol-writer.yml /alerts/33pol-scrape.yml /alerts/33pol-probe.yml
+  check rules /alerts/33pol.yml /alerts/33pol-writer.yml /alerts/33pol-scrape.yml /alerts/33pol-probe.yml \
+    /alerts/33pol-providers.yml
 
 # check rules only parses. These evaluate the expressions against synthetic series,
 # which is what catches a rule that is valid and can never fire.
@@ -26,7 +27,8 @@ docker run --rm -v "${alerts}:/alerts:ro" --entrypoint promtool "${prometheus}" 
   test rules /alerts/tests/33pol-rate-limit_test.yml \
     /alerts/tests/33pol-scrape_test.yml /alerts/tests/33pol-tenant-throttled_test.yml \
     /alerts/tests/33pol-callers_test.yml /alerts/tests/33pol-slo_test.yml \
-    /alerts/tests/33pol-probe_test.yml /alerts/tests/33pol-key-spike_test.yml
+    /alerts/tests/33pol-probe_test.yml /alerts/tests/33pol-key-spike_test.yml \
+    /alerts/tests/33pol-providers_test.yml
 
 # The observability profile mounts these as they are, so a config that does not load
 # is a Prometheus that does not start, or one that fires alerts nobody receives.

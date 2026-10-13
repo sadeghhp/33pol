@@ -143,7 +143,18 @@ public sealed class SqliteRateCardTests
 
         await using (var db = PersistenceTestDbContextFactory.CreateSqlite(connectionString))
         {
-            await new RateCardRepository(db).UpsertForModelAsync("GPT-4o", 3m, 15m);
+            // Written in SQL, as the schema of that migration had it: the repository writes
+            // columns that were added later.
+            var now = DateTimeOffset.UtcNow.UtcTicks;
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                INSERT INTO rate_cards
+                    (Id, Slug, Name, ModelId, InputPricePerMillionTokens, OutputPricePerMillionTokens,
+                     Currency, EffectiveFrom, EffectiveUntil, IsActive, CreatedAt, UpdatedAt)
+                VALUES ({0}, 'gpt-4o', 'GPT-4o', 'GPT-4o', '3.0', '15.0', 'USD', {1}, NULL, 1, {1}, {1})
+                """,
+                Guid.NewGuid().ToString().ToUpperInvariant(),
+                now - TimeSpan.TicksPerMinute);
         }
 
         await using (var db = PersistenceTestDbContextFactory.CreateSqlite(connectionString))

@@ -12,4 +12,12 @@ public interface IInferenceRequestScope : IDisposable
     /// never as an error: the gateway and the backend both did their jobs.
     /// </summary>
     void SetClientCanceled() => SetOutcome(false, "client_canceled");
+
+    /// <summary>
+    /// Names the provider of the backend the request was forwarded to, for the request, error and
+    /// duration series. Unset reads as self-hosted.
+    /// </summary>
+    void SetProvider(string provider)
+    {
+    }
 }

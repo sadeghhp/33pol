@@ -18,7 +18,11 @@ internal static class BillingEntityMapper
             entity.EffectiveUntil,
             entity.IsActive,
             entity.CreatedAt,
-            entity.UpdatedAt);
+            entity.UpdatedAt)
+        {
+            CachedInputPricePerMillionTokens = entity.CachedInputPricePerMillionTokens,
+            PricePerRequest = entity.PricePerRequest,
+        };
 
     public static PlanRecord ToRecord(PlanEntity entity) =>
         new(
@@ -60,7 +64,12 @@ internal static class BillingEntityMapper
             entity.OutputCost,
             entity.TotalCost,
             entity.DurationMs,
-            entity.RecordedAt);
+            entity.RecordedAt)
+        {
+            Provider = entity.Provider,
+            CachedPromptTokens = entity.CachedPromptTokens,
+            CostSource = entity.CostSource,
+        };
 
     public static RateCardEntity ToEntity(RateCardRecord record) =>
         new()
@@ -71,6 +80,8 @@ internal static class BillingEntityMapper
             ModelId = record.ModelId,
             InputPricePerMillionTokens = record.InputPricePerMillionTokens,
             OutputPricePerMillionTokens = record.OutputPricePerMillionTokens,
+            CachedInputPricePerMillionTokens = record.CachedInputPricePerMillionTokens,
+            PricePerRequest = record.PricePerRequest,
             Currency = record.Currency,
             EffectiveFrom = record.EffectiveFrom,
             EffectiveUntil = record.EffectiveUntil,
@@ -125,5 +136,8 @@ internal static class BillingEntityMapper
             TotalCost = record.TotalCost,
             DurationMs = record.DurationMs,
             RecordedAt = record.RecordedAt,
+            Provider = record.Provider,
+            CachedPromptTokens = record.CachedPromptTokens,
+            CostSource = record.CostSource,
         };
 }

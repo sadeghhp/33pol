@@ -296,9 +296,11 @@ Every admin mutation calls `IAuditLogger`, implemented by `FileAuditLogger`, whi
 
 ## Paid providers
 
-Every model belongs to a provider: `self-hosted`, or `openrouter` when one of its backends is at
-`openrouter.ai`. An operator can set `provider` on the model to correct that reading. Other
-upstreams are read as self-hosted.
+Every model belongs to a provider: `self-hosted`, or one of `openrouter`, `openai`, `deepseek`,
+`deepgram` and `elevenlabs`, read from the address of its primary backends (`openrouter.ai`,
+`api.openai.com`, `api.deepseek.com`, `api.deepgram.com`, `api.elevenlabs.io`). An operator can
+set `provider` on the model to correct that reading. Any other upstream is read as self-hosted.
+The rules below are the same for every paid provider; OpenRouter is the example.
 
 A key reaches an OpenRouter model only when all of these hold, checked in this order:
 
@@ -326,9 +328,34 @@ Only a trailing `*` is accepted, and a bare `*` is refused.
 `GET /admin/api/access/check?keyId=&model=` answers what the gateway would say to that key for
 that model now, with the reason and the list entry that decided.
 
+### Monthly caps
+
+Both provider-access routes take `monthlyCapUsd` beside `open` (`clearCap: true` removes it; left
+out, it stays). The tenant's cap is across all of its keys; a key's cap cannot exceed it. Spend is
+counted per calendar month in UTC from what each request cost, and a request reserves its
+estimated cost before it is forwarded. At the cap the answer is 403 `spend_cap_reached`. No cap
+means no limit of the gateway's own: the provider account's credit is then the only one.
+
+An operator sets a tenant's switch and cap for any tenant on Providers › Access
+(`PUT /admin/api/providers/{provider}/access/{tenantId}`).
+
+### The company key
+
+One key per provider, read from the provider's variable (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`,
+`DEEPSEEK_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`) or stored encrypted from
+Providers › Settings, which takes precedence. A backend that names the provider's variable gets
+that key; no model holds a copy. Replacing it is audited as `provider.key.set` without the key.
+
+### Standby
+
+A backend with `priority: "standby"` is used only when no primary backend of its model can take
+the request. When it is at a paid provider, only a key whose tenant and key are both opened for
+that provider is carried, and the cost counts against its cap. Other keys get the model's own
+"backend unhealthy" answer. See [the providers runbook](runbooks/providers.md#standby).
+
 Actions recorded: `api_key.create`, `api_key.update`, `api_key.revoke`, `api_key.revoke_batch`,
 `api_key.archive`, `api_key.unarchive`, `api_key.delete`, `api_key.model_grants.replace`,
-`tenant.model_grants.replace`, `tenant.provider_access.set` and `api_key.provider_access.set` (both with the previous value), `tenant.create`, `tenant.update`, `tenant.keys.move`, `cors.update`, `rate_limits.update`, `config.reload`,
+`tenant.model_grants.replace`, `tenant.provider_access.set` and `api_key.provider_access.set` (both with the previous value), `tenant.provider_cap.set` and `api_key.provider_cap.set` (likewise), `provider.settings.set`, `provider.key.set`, `provider.key.clear`, `provider.models.add`, `tenant.create`, `tenant.update`, `tenant.keys.move`, `cors.update`, `rate_limits.update`, `config.reload`,
 `maintenance.backup`, `model.renamed`, `model.pricing.update`, and the `upstream_secret.*`
 lifecycle events.
 

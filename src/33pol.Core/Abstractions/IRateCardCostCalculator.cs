@@ -7,6 +7,17 @@ public interface IRateCardCostCalculator
     BillingCostBreakdown Calculate(RateCardRecord rateCard, long promptTokens, long completionTokens);
 
     /// <summary>
+    /// As above, pricing <paramref name="cachedPromptTokens"/> of the prompt at the card's cached
+    /// rate. The card's per-request price is added to the input side.
+    /// </summary>
+    BillingCostBreakdown Calculate(
+        RateCardRecord rateCard,
+        long promptTokens,
+        long completionTokens,
+        long cachedPromptTokens) =>
+        Calculate(rateCard, promptTokens, completionTokens);
+
+    /// <summary>
     /// Prices a response whose upstream reported only a combined token total, with no input/output
     /// split.
     /// </summary>

@@ -543,19 +543,21 @@ public sealed class BillingUsagePersistenceHandlerTests
             },
         ]);
 
-        metrics.Received(1).RecordBilledCost("acme", "gpt-4o", "eng", Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9));
-        metrics.Received(1).RecordBilledCost(BillingMetricLabels.AnonymousTenant, "gpt-4o", BillingMetricLabels.NoCostCenter, Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9));
-        metrics.Received(1).RecordBilledCost(BillingMetricLabels.UnknownTenant, "gpt-4o", BillingMetricLabels.NoCostCenter, Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9));
+        metrics.Received(1).RecordBilledCost("acme", "gpt-4o", "eng", Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9), ModelProviders.SelfHosted);
+        metrics.Received(1).RecordBilledCost(BillingMetricLabels.AnonymousTenant, "gpt-4o", BillingMetricLabels.NoCostCenter, Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9), ModelProviders.SelfHosted);
+        metrics.Received(1).RecordBilledCost(BillingMetricLabels.UnknownTenant, "gpt-4o", BillingMetricLabels.NoCostCenter, Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9), ModelProviders.SelfHosted);
         metrics.DidNotReceive().RecordBilledCost(
             Arg.Any<string>(),
             "unpriced",
             Arg.Any<string>(),
-            Arg.Any<double>());
+            Arg.Any<double>(),
+            Arg.Any<string>());
         metrics.DidNotReceive().RecordBilledCost(
             Arg.Is<string>(s => s == tenantId.ToString()),
             Arg.Any<string>(),
             Arg.Any<string>(),
-            Arg.Any<double>());
+            Arg.Any<double>(),
+            Arg.Any<string>());
     }
 
     /// <summary>
@@ -604,7 +606,8 @@ public sealed class BillingUsagePersistenceHandlerTests
             BillingMetricLabels.UnknownTenant,
             "gpt-4o",
             "eng",
-            Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9));
+            Arg.Is<double>(c => Math.Abs(c - 1d) < 1e-9),
+            ModelProviders.SelfHosted);
     }
 
     [Fact]
@@ -626,7 +629,7 @@ public sealed class BillingUsagePersistenceHandlerTests
 
         var metricsThrew = false;
         var metrics = Substitute.For<IGatewayMetricsCollector>();
-        metrics.When(m => m.RecordBilledCost(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<double>()))
+        metrics.When(m => m.RecordBilledCost(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<double>(), Arg.Any<string>()))
             .Do(_ =>
             {
                 metricsThrew = true;

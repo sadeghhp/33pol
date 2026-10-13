@@ -42,4 +42,8 @@ public interface IRequestTracker
     /// <inheritdoc cref="RecordRejectedRequest(string, string)"/>
     void RecordRejectedRequest(string modelId, string errorCode, MetricCaller caller) =>
         RecordRejectedRequest(modelId, errorCode);
+
+    /// <summary>As above, naming the model's provider on the request and error series.</summary>
+    void RecordRejectedRequest(string modelId, string errorCode, MetricCaller caller, string provider) =>
+        RecordRejectedRequest(modelId, errorCode, caller);
 }

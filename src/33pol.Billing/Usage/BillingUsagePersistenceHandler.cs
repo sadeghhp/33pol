@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Billing;
+using Pol33.Billing.RateCards;
 using Pol33.Core.Models;
 using Pol33.Core.Usage;
 
@@ -27,7 +28,11 @@ public sealed class BillingUsagePersistenceHandler(
     // Optional. When present, each newly persisted priced event increments the billed-cost counter
     // under the tenant slug (never the id, and never an API key).
     IGatewayMetricsCollector? metrics = null,
-    ITenantRepository? tenants = null) : IUsagePersistenceHandler
+    ITenantRepository? tenants = null,
+    // Optional. When present, what each request cost at a paid provider is added to that
+    // provider's spend table, which is what the monthly caps are held against.
+    IProviderSpendRepository? providerSpend = null,
+    IProviderSpendCapService? spendCaps = null) : IUsagePersistenceHandler
 {
     public async ValueTask PersistAsync(UsageEvent usageEvent, CancellationToken cancellationToken = default)
     {
@@ -83,6 +88,7 @@ public sealed class BillingUsagePersistenceHandler(
                 if (!appendedIds.Contains(record.RequestId))
                 {
                     reservationLedger.Release(record.RequestId);
+                    spendCaps?.Release(record.RequestId);
                 }
             }
         }
@@ -96,6 +102,10 @@ public sealed class BillingUsagePersistenceHandler(
         // skip the rollup. A thrown error here is retried as a duplicate, the retry appends nothing,
         // and the batch returns success with the spend missing from daily_usage_rollups.
         await RecordBilledCostsAsync(usageEvents, records, appended, cancellationToken).ConfigureAwait(false);
+
+        // Before anything that can throw: the rows are committed, and a retry of this batch
+        // appends nothing and so would never reach this line again.
+        await RecordProviderSpendAsync(appended, cancellationToken).ConfigureAwait(false);
 
         // One touch per distinct api key, using its latest timestamp in this batch.
         foreach (var group in appended
@@ -277,7 +287,12 @@ public sealed class BillingUsagePersistenceHandler(
                 var costCenter = string.IsNullOrWhiteSpace(record.CostCenter)
                     ? BillingMetricLabels.NoCostCenter
                     : record.CostCenter;
-                metrics.RecordBilledCost(tenantSlug, record.ModelId, costCenter, (double)record.TotalCost.Value);
+                metrics.RecordBilledCost(
+                    tenantSlug,
+                    record.ModelId,
+                    costCenter,
+                    (double)record.TotalCost.Value,
+                    record.Provider ?? ModelProviders.SelfHosted);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -291,6 +306,85 @@ public sealed class BillingUsagePersistenceHandler(
                 "Billed-cost metrics were not recorded for {EventCount} persisted event(s). "
                 + "The ledger rows are already stored and rollups will still be updated.",
                 appended.Count);
+        }
+    }
+
+    /// <summary>
+    /// Adds the batch's paid-provider cost to the spend table, then lets go of the reservations
+    /// those requests held against their caps.
+    /// </summary>
+    /// <remarks>
+    /// The order is the one budgets use: the cost is written, the cached figure is discarded, and
+    /// only then is the reservation released. A failure to write is logged and the reservations
+    /// are released anyway; the ledger row exists, so the spend can be rebuilt from it, and a
+    /// reservation that outlives its request would refuse callers for something already paid for.
+    /// </remarks>
+    private async Task RecordProviderSpendAsync(
+        IReadOnlyList<BillingEventRecord> appended,
+        CancellationToken cancellationToken)
+    {
+        var paid = appended
+            .Where(r => !string.IsNullOrWhiteSpace(r.Provider) && ModelProviders.IsPaid(r.Provider!))
+            .ToList();
+        if (paid.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (providerSpend is not null)
+            {
+                var deltas = paid
+                    .GroupBy(r => (
+                        Date: DateOnly.FromDateTime(r.RecordedAt.UtcDateTime),
+                        r.TenantId,
+                        r.ApiKeyId,
+                        Provider: r.Provider!.ToLowerInvariant(),
+                        Model: r.ModelId))
+                    .Select(g => new ProviderSpendDelta(
+                        g.Key.Date,
+                        g.Key.TenantId,
+                        g.Key.ApiKeyId,
+                        g.Key.Provider,
+                        g.Key.Model,
+                        g.Sum(r => r.TotalCost ?? 0m),
+                        g.Count()))
+                    .ToList();
+
+                await providerSpend.IncrementAsync(deltas, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(
+                ex,
+                "Provider spend was not recorded for {EventCount} persisted event(s). The ledger rows are stored; "
+                + "the monthly caps will under-count until provider_spend_daily is rebuilt from billing_events.",
+                paid.Count);
+        }
+        finally
+        {
+            if (spendCaps is not null)
+            {
+                foreach (var group in paid.Where(r => r.TenantId is not null).GroupBy(r => (r.TenantId, r.Provider)))
+                {
+                    spendCaps.Invalidate(group.Key.TenantId!.Value, group.Key.Provider!);
+                }
+
+                foreach (var record in paid)
+                {
+                    spendCaps.Release(record.RequestId);
+                }
+            }
+        }
+
+        if (metrics is not null)
+        {
+            foreach (var group in paid.GroupBy(r => r.Provider!.ToLowerInvariant()))
+            {
+                metrics.RecordProviderSpend(group.Key, (double)group.Sum(r => r.TotalCost ?? 0m), group.Count());
+            }
         }
     }
 
@@ -357,10 +451,24 @@ public sealed class BillingUsagePersistenceHandler(
         return byModel;
     }
 
+    /// <remarks>
+    /// What the upstream says it charged comes first. It is the amount on the provider's invoice:
+    /// it already reflects cached tokens, the route the provider picked and prices that are not
+    /// per token, none of which a hand-kept price can follow. The model's price is the fallback
+    /// for a response that carries no cost.
+    /// </remarks>
     private BillingCostBreakdown? PriceEvent(
         UsageEvent usageEvent,
         Dictionary<string, RateCardRecord?> pricedByModel)
     {
+        if (usageEvent.ReportedCost is { } reported)
+        {
+            // The upstream reports one figure, not a split; it is carried on the output side, as
+            // an unsplit token total is.
+            var cost = decimal.Round(reported, RateCardCostCalculator.CostScale);
+            return new BillingCostBreakdown(0m, cost, cost, "USD");
+        }
+
         if (string.IsNullOrWhiteSpace(usageEvent.ModelId) ||
             !pricedByModel.TryGetValue(usageEvent.ModelId, out var rateCard) ||
             rateCard is null)
@@ -372,7 +480,11 @@ public sealed class BillingUsagePersistenceHandler(
         // rates; the calculator applies the conservative (dearer-rate) policy.
         return usageEvent.TokenSource == UsageTokenSource.TotalOnly
             ? costCalculator.CalculateFromTotalTokens(rateCard, usageEvent.TotalTokens)
-            : costCalculator.Calculate(rateCard, usageEvent.PromptTokens, usageEvent.CompletionTokens);
+            : costCalculator.Calculate(
+                rateCard,
+                usageEvent.PromptTokens,
+                usageEvent.CompletionTokens,
+                usageEvent.CachedPromptTokens);
     }
 
     private async Task CheckBudgetWarningsAsync(Guid tenantId, CancellationToken cancellationToken)

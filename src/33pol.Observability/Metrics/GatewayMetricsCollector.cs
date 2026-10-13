@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Billing;
+using Pol33.Core.Models;
 using Pol33.Core.Models.Overview;
 using Pol33.Core.Observability;
 using Pol33.Core.RateLimiting;
@@ -121,6 +122,60 @@ public sealed class GatewayMetricsCollector(
     public void RecordTokenUsage(string modelId, long promptTokens, long completionTokens, MetricCaller caller) =>
         GatewayTokenMetricsRecorder.Record(modelId, promptTokens, completionTokens, _callers.Resolve(caller));
 
+    public void RecordTokenUsage(
+        string modelId,
+        long promptTokens,
+        long completionTokens,
+        MetricCaller caller,
+        string? provider) =>
+        GatewayTokenMetricsRecorder.Record(
+            modelId,
+            promptTokens,
+            completionTokens,
+            _callers.Resolve(caller),
+            string.IsNullOrWhiteSpace(provider) ? ModelProviders.SelfHosted : provider);
+
+    public void RecordProviderSpend(string provider, double costDollars, int requests)
+    {
+        if (string.IsNullOrWhiteSpace(provider))
+        {
+            return;
+        }
+
+        var tag = new KeyValuePair<string, object?>("provider", provider);
+        if (requests > 0)
+        {
+            GatewayMeters.ProviderRequests.Add(requests, tag);
+        }
+
+        if (costDollars > 0 && !double.IsNaN(costDollars) && !double.IsInfinity(costDollars))
+        {
+            GatewayMeters.ProviderSpendDollars.Add(costDollars, tag);
+        }
+    }
+
+    public void RecordProviderAccountRefusal(string provider, int upstreamStatus) =>
+        GatewayMeters.ProviderAccountRefusals.Add(
+            1,
+            new KeyValuePair<string, object?>("provider", provider),
+            new KeyValuePair<string, object?>("upstream_status", upstreamStatus));
+
+    public void RecordSpendCapRejection(string provider, string scope, string? tenantSlug, string modelId) =>
+        GatewayMeters.SpendCapRejections.Add(
+            1,
+            new KeyValuePair<string, object?>("provider", provider),
+            new KeyValuePair<string, object?>("scope", scope),
+            new KeyValuePair<string, object?>("tenant", string.IsNullOrWhiteSpace(tenantSlug)
+                ? BillingMetricLabels.UnknownTenant
+                : tenantSlug),
+            new KeyValuePair<string, object?>("model", modelId));
+
+    public void RecordStandbyServed(string modelId, string provider) =>
+        GatewayMeters.StandbyServed.Add(
+            1,
+            new KeyValuePair<string, object?>("model", modelId),
+            new KeyValuePair<string, object?>("provider", provider));
+
     public void RecordUsageParseFailure(string modelId)
     {
         Interlocked.Increment(ref _parseFailures);
@@ -222,7 +277,10 @@ public sealed class GatewayMetricsCollector(
         GatewayMeters.BillingReconciliationRuns.Add(1);
     }
 
-    public void RecordBilledCost(string tenantSlug, string modelId, string costCenter, double costDollars)
+    public void RecordBilledCost(string tenantSlug, string modelId, string costCenter, double costDollars) =>
+        RecordBilledCost(tenantSlug, modelId, costCenter, costDollars, ModelProviders.SelfHosted);
+
+    public void RecordBilledCost(string tenantSlug, string modelId, string costCenter, double costDollars, string provider)
     {
         if (costDollars <= 0 || double.IsNaN(costDollars) || double.IsInfinity(costDollars))
         {
@@ -242,6 +300,9 @@ public sealed class GatewayMetricsCollector(
             new KeyValuePair<string, object?>("model", modelId),
             new KeyValuePair<string, object?>("cost_center", string.IsNullOrWhiteSpace(costCenter)
                 ? BillingMetricLabels.NoCostCenter
-                : costCenter));
+                : costCenter),
+            new KeyValuePair<string, object?>("provider", string.IsNullOrWhiteSpace(provider)
+                ? ModelProviders.SelfHosted
+                : provider));
     }
 }
