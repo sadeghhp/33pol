@@ -259,13 +259,14 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 | Routing — Models | `GET/POST/PATCH/DELETE /admin/api/models` (write body: `{ model, apiKey?, clearApiKey? }`; GET returns `{ model, hasUpstreamCredential }`), `POST /admin/api/models/{id}/stop` and `/start` (take a route out of service / put it back), `POST /admin/api/models/{id}/test` (type-specific health check) |
 | Routing — Backends | `GET /admin/api/backends` (one row per backend of each model, with `backend`, `maxContextLength`, `inFlight`), `POST /admin/api/models/{id}/backends/{name}/stop` and `/start`. See `docs/multi-backend-models.md` |
 | API keys | `GET/POST /admin/api/keys` (`?includeArchived=true` to see filed-away keys), `PATCH …/keys/{id}`, `GET …/keys/{id}/usage`, `GET …/keys/{id}/lifecycle`, `POST …/revoke`, `POST …/keys/{id}/archive` and `/unarchive`, `DELETE …/keys/{id}` (body `{ confirmKeyPrefix }`), `GET/PUT …/keys/{id}/model-grants` |
-| Tenant model access | `GET/PUT /admin/api/tenant/model-grants` (optional ceiling; empty = all registry models) |
+| Tenant model access | `GET/PUT /admin/api/tenant/model-grants` (optional ceiling; empty = all self-hosted models) |
 | Sign-in | `GET /admin/api/session` (Admin): `tenantId`, `tenantSlug`, `tenantName`, `operator`. Also the periodic session check |
 | Limits | `GET /admin/api/tenant/rate-limits` (Admin): `tenant`, `enabled`, `default`, the tenant's plan under `plans`, and the `rules` on the tenant and its keys; `GET /admin/api/keys` for the key labels |
+| Paid providers | `GET /admin/api/tenant/provider-access`, `PUT …/tenant/provider-access/{provider}` (Operator), `GET/PUT …/keys/{id}/provider-access[/{provider}]`, `GET /admin/api/access/check?keyId=&model=`. See `docs/security.md`, "Paid providers" |
 | Logs | `GET /admin/api/logs?limit=&level=&search=` (response carries `count`, `total`, `capacity`), `DELETE /admin/api/logs` (audited) |
 | Errors | `GET /admin/api/errors/groups`, `GET /admin/api/errors` (occurrences; `?fingerprint=`, `?requestId=`), `GET /admin/api/errors/{id}`, `GET /admin/api/errors/facets`, `GET /admin/api/errors/export?format=json\|csv`, `DELETE /admin/api/errors?confirm=true[&scope=all]` (audited) |
 
-**Per-key model access:** Inference keys start with **no models** allowed. Open **Model access** on a key, tick the models it may call in the menu, and save. `GET /v1/models` and inference only expose models in that allowlist (intersected with tenant policy when the tenant is restricted).
+**Per-key model access:** Inference keys start with **no models** allowed. Open **Model access** on a key, tick the models it may call in the menu, and save. The editor reads top to bottom in the order the gateway checks: the provider switches, the models (ticked ids, prefixes, "all models of a provider", and models held back), then a box that asks the gateway what it answers this key for one model. A model of a paid provider carries a **Paid** tag and cannot be ticked while the key's switch for that provider is off. `GET /v1/models` and inference only expose models in that allowlist (intersected with tenant policy when the tenant is restricted).
 
 The menu is read from the gateway each time the drawer opens (`GET /admin/api/models`, `/admin/api/backends`, and the tenant's own `model-grants`), so it follows the registry:
 

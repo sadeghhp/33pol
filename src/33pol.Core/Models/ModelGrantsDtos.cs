@@ -5,6 +5,15 @@ public sealed class ModelGrantsResponse
     public required IReadOnlyList<string> ModelIds { get; init; }
 
     /// <summary>
+    /// API key only: allow entries that end in <c>*</c> — a prefix (<c>qwen/*</c>) or every model
+    /// of a provider (<c>openrouter:*</c>).
+    /// </summary>
+    public IReadOnlyList<string> Patterns { get; init; } = [];
+
+    /// <summary>API key only: models held back from the key even when a pattern allows them.</summary>
+    public IReadOnlyList<string> DeniedModelIds { get; init; } = [];
+
+    /// <summary>
     /// Tenant: true when no explicit tenant allowlist (all registry models allowed at tenant level).
     /// API key: always false — keys require an explicit allowlist; an empty list means no model access.
     /// </summary>
@@ -14,6 +23,12 @@ public sealed class ModelGrantsResponse
 public sealed class ReplaceModelGrantsRequest
 {
     public IReadOnlyList<string> ModelIds { get; init; } = [];
+
+    /// <summary>API key only. See <see cref="ModelGrantsResponse.Patterns"/>.</summary>
+    public IReadOnlyList<string> Patterns { get; init; } = [];
+
+    /// <summary>API key only. See <see cref="ModelGrantsResponse.DeniedModelIds"/>.</summary>
+    public IReadOnlyList<string> DeniedModelIds { get; init; } = [];
 
     /// <summary>
     /// Required to submit an empty <see cref="ModelIds"/> for a <em>tenant</em>, because an empty

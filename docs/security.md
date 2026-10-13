@@ -108,7 +108,8 @@ The slug is 1 to 64 lowercase letters, digits and hyphens, and cannot be changed
 without that check the tenant would run on the default tier with no sign of the typo.
 
 A moved key keeps its secret, role, per-key model grants and per-key rate-limit rules, so its
-holder changes nothing. From its next request it draws on the new tenant's bucket, model ceiling
+holder changes nothing. Its switch for a paid provider does not move: the key starts closed in the
+new tenant (see [Paid providers](#paid-providers)). From its next request it draws on the new tenant's bucket, model ceiling
 and budget. What does not move:
 
 - **Usage already billed** stays with the tenant that incurred it. The key's usage in its new
@@ -293,9 +294,41 @@ Every admin mutation calls `IAuditLogger`, implemented by `FileAuditLogger`, whi
 | `Gateway:Security:AuditLogPath` | `config/audit-log.jsonl` | Relative paths resolve against the app base directory. Same writable volume as `models.json` and `upstream-secrets.enc` — back it up with them. |
 | `Gateway:Security:AuditLogMaxBytes` | `8388608` (8 MB) | At the cap the file rolls to `<path>.1`, keeping one generation. Floor: 64 KB. |
 
+## Paid providers
+
+Every model belongs to a provider: `self-hosted`, or `openrouter` when one of its backends is at
+`openrouter.ai`. An operator can set `provider` on the model to correct that reading. Other
+upstreams are read as self-hosted.
+
+A key reaches an OpenRouter model only when all of these hold, checked in this order:
+
+1. The tenant is opened for OpenRouter. Operator only: `PUT /admin/api/tenant/provider-access/openrouter`
+   with `{ "open": true }`.
+2. The key is opened for OpenRouter. The tenant's admin:
+   `PUT /admin/api/keys/{id}/provider-access/openrouter`. Refused while the tenant is closed.
+3. The model is on the tenant's list, when the tenant has one.
+4. The model is on the key's list.
+
+Both switches start closed, so registering an OpenRouter model opens it to nobody, and a tenant
+left on "all models" does not include it. A self-hosted model has no switch and starts at step 3.
+
+The key's list (`PUT /admin/api/keys/{id}/model-grants`) takes three kinds of entry:
+
+| Field | Entry | Covers |
+|-------|-------|--------|
+| `modelIds` | a registered model id | that model |
+| `patterns` | `qwen/*` | every model whose id starts with `qwen/`, now and later |
+| `patterns` | `openrouter:*` | every model of that provider, now and later |
+| `deniedModelIds` | a registered model id | holds that model back even when a pattern covers it |
+
+Only a trailing `*` is accepted, and a bare `*` is refused.
+
+`GET /admin/api/access/check?keyId=&model=` answers what the gateway would say to that key for
+that model now, with the reason and the list entry that decided.
+
 Actions recorded: `api_key.create`, `api_key.update`, `api_key.revoke`, `api_key.revoke_batch`,
 `api_key.archive`, `api_key.unarchive`, `api_key.delete`, `api_key.model_grants.replace`,
-`tenant.model_grants.replace`, `tenant.create`, `tenant.update`, `tenant.keys.move`, `cors.update`, `rate_limits.update`, `config.reload`,
+`tenant.model_grants.replace`, `tenant.provider_access.set` and `api_key.provider_access.set` (both with the previous value), `tenant.create`, `tenant.update`, `tenant.keys.move`, `cors.update`, `rate_limits.update`, `config.reload`,
 `maintenance.backup`, `model.renamed`, `model.pricing.update`, and the `upstream_secret.*`
 lifecycle events.
 

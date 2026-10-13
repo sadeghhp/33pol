@@ -56,6 +56,24 @@ public static class GatewayErrorCatalog
                 "permission_error",
                 "The API key does not have permission for this operation.",
                 Phase: 3),
+            [GatewayErrorCode.ProviderClosedForTenant] = new(
+                403,
+                "permission_error",
+                "The tenant is not opened for this model's provider.",
+                Phase: 3,
+                Param: "model"),
+            [GatewayErrorCode.ProviderClosedForKey] = new(
+                403,
+                "permission_error",
+                "The API key is not opened for this model's provider.",
+                Phase: 3,
+                Param: "model"),
+            [GatewayErrorCode.ModelNotOnKeyList] = new(
+                403,
+                "permission_error",
+                "The model is not on the API key's model list.",
+                Phase: 3,
+                Param: "model"),
             [GatewayErrorCode.ModelNotFound] = new(
                 404,
                 "invalid_request_error",

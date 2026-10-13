@@ -4,6 +4,7 @@ import { formatNum } from '../../domain/format';
 import {
   loadTenantGrants,
   saveTenantGrants,
+  setTenantProviderOpen,
   toggleModel,
   toggleRestricted,
   useTenantGrantsStore,
@@ -54,8 +55,8 @@ export function TenantModelAccess(props: { tenantId?: string; tenantName?: strin
               onChange={() => toggleRestricted(false)}
             />
             <span>
-              <b>All models</b>
-              <small>Every model in the registry, including ones added later.</small>
+              <b>All self-hosted models</b>
+              <small>Every self-hosted model, including ones added later. Never a paid provider.</small>
             </span>
           </label>
           <label class="tn-choice" classList={{ active: grants.restricted() }}>
@@ -107,6 +108,38 @@ export function TenantModelAccess(props: { tenantId?: string; tenantName?: strin
             {grants.saving() ? 'Saving…' : 'Save model access'}
           </Button>
         </div>
+
+        <Show when={grants.providers().length > 0}>
+          <h3>External providers</h3>
+          <p class="hint">
+            A paid provider is closed until an operator opens it for the tenant. Each key is then opened on its own.
+          </p>
+          <For each={grants.providers()}>
+            {(p) => (
+              <div class="tn-access-head">
+                <span>{p.displayName}</span>
+                <span class="tag level-warning">Paid</span>
+                <span class="hint flush">
+                  {p.open ? `Open · ${formatNum(p.openKeyCount ?? 0)} ${p.openKeyCount === 1 ? 'key' : 'keys'} opened` : 'Closed'}
+                </span>
+                <span class="spacer" />
+                <Show
+                  when={props.tenantId}
+                  fallback={<span class="hint flush">An operator can {p.open ? 'close' : 'open'} it.</span>}
+                >
+                  <Button
+                    variant={p.open ? 'danger' : 'secondary'}
+                    size="sm"
+                    disabled={grants.saving()}
+                    onClick={() => void setTenantProviderOpen(p.provider, !p.open)}
+                  >
+                    {p.open ? `Close ${p.displayName}` : `Open ${p.displayName}`}
+                  </Button>
+                </Show>
+              </div>
+            )}
+          </For>
+        </Show>
       </Show>
     </div>
   );

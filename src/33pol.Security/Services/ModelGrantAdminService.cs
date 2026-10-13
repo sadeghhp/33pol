@@ -68,7 +68,12 @@ public sealed class ModelGrantAdminService : IModelGrantAdminService
         var key = await RequireInferenceKeyAsync(tenantId, apiKeyId, cancellationToken).ConfigureAwait(false);
         _ = key;
         var grants = await _apiKeyGrants.ListByApiKeyAsync(apiKeyId, cancellationToken).ConfigureAwait(false);
-        return ToApiKeyResponse(grants.Select(g => g.ModelPattern).ToList());
+        return ToApiKeyResponse(
+            grants.Where(g => g.Effect == GrantEffect.Allow && !ModelGrantPattern.IsWildcard(g.ModelPattern))
+                .Select(g => g.ModelPattern).ToList(),
+            grants.Where(g => g.Effect == GrantEffect.Allow && ModelGrantPattern.IsWildcard(g.ModelPattern))
+                .Select(g => g.ModelPattern).ToList(),
+            grants.Where(g => g.Effect == GrantEffect.Deny).Select(g => g.ModelPattern).ToList());
     }
 
     public async Task<ModelGrantsResponse> ReplaceApiKeyGrantsAsync(
@@ -79,10 +84,25 @@ public sealed class ModelGrantAdminService : IModelGrantAdminService
     {
         await RequireInferenceKeyAsync(tenantId, apiKeyId, cancellationToken).ConfigureAwait(false);
         var modelIds = ValidateModelIds(request.ModelIds);
+        var patterns = ValidatePatterns(request.Patterns);
+        var denied = ValidateModelIds(request.DeniedModelIds);
+
+        var both = modelIds.Intersect(denied, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        if (both is not null)
+        {
+            throw new ArgumentException($"Model '{both}' is both allowed and denied.", nameof(request));
+        }
+
+        // Patterns are not checked against the tenant's list here: what they cover changes as
+        // models are registered, and the tenant's list is applied to every request anyway.
         await EnsureKeyGrantsWithinTenantAsync(tenantId, modelIds, cancellationToken).ConfigureAwait(false);
-        await _apiKeyGrants.ReplaceForApiKeyAsync(apiKeyId, modelIds, cancellationToken).ConfigureAwait(false);
+
+        var grants = modelIds.Concat(patterns).Select(p => (p, GrantEffect.Allow))
+            .Concat(denied.Select(p => (p, GrantEffect.Deny)))
+            .ToList();
+        await _apiKeyGrants.ReplaceForApiKeyAsync(apiKeyId, grants, cancellationToken).ConfigureAwait(false);
         _grantService.InvalidateApiKeyGrants(apiKeyId);
-        return ToApiKeyResponse(modelIds);
+        return ToApiKeyResponse(modelIds, patterns, denied);
     }
 
     private async Task<ApiKeyRecord> RequireInferenceKeyAsync(
@@ -128,12 +148,12 @@ public sealed class ModelGrantAdminService : IModelGrantAdminService
         }
     }
 
-    private IReadOnlyList<string> ValidateModelIds(IReadOnlyList<string> modelIds)
+    private IReadOnlyList<string> ValidateModelIds(IReadOnlyList<string>? modelIds)
     {
         var canonicalIds = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var rawId in modelIds)
+        foreach (var rawId in modelIds ?? [])
         {
             if (string.IsNullOrWhiteSpace(rawId))
             {
@@ -155,6 +175,33 @@ public sealed class ModelGrantAdminService : IModelGrantAdminService
         return canonicalIds;
     }
 
+    private static IReadOnlyList<string> ValidatePatterns(IReadOnlyList<string>? patterns)
+    {
+        var valid = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var raw in patterns ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            if (!ModelGrantPattern.TryValidateWildcard(raw, out var error))
+            {
+                throw new ArgumentException(error, nameof(patterns));
+            }
+
+            var trimmed = raw.Trim();
+            if (seen.Add(trimmed))
+            {
+                valid.Add(trimmed);
+            }
+        }
+
+        return valid;
+    }
+
     private static ModelGrantsResponse ToTenantResponse(IReadOnlyList<string> modelIds) =>
         new()
         {
@@ -162,10 +209,15 @@ public sealed class ModelGrantAdminService : IModelGrantAdminService
             UsesDefaultAccess = modelIds.Count == 0,
         };
 
-    private static ModelGrantsResponse ToApiKeyResponse(IReadOnlyList<string> modelIds) =>
+    private static ModelGrantsResponse ToApiKeyResponse(
+        IReadOnlyList<string> modelIds,
+        IReadOnlyList<string> patterns,
+        IReadOnlyList<string> deniedModelIds) =>
         new()
         {
             ModelIds = modelIds,
+            Patterns = patterns,
+            DeniedModelIds = deniedModelIds,
             UsesDefaultAccess = false,
         };
 }

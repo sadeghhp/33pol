@@ -227,20 +227,31 @@ public sealed class ModelRouterMiddleware
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var modelGrants = scope.ServiceProvider.GetRequiredService<IModelGrantService>();
-            if (!await modelGrants.IsModelAllowedAsync(tenantId, apiKeyId, modelConfig.Id, context.RequestAborted)
-                    .ConfigureAwait(false))
+            var access = await modelGrants
+                .EvaluateAsync(tenantId, apiKeyId, modelConfig.Id, context.RequestAborted)
+                .ConfigureAwait(false);
+            if (!access.IsAllowed)
             {
                 // Counted like the other admission refusals so a key hammering a model it was never
                 // granted shows up on the Overview instead of vanishing between the counters.
                 _metricsCollector.RecordGrantDenial(tenantId.ToString(), modelConfig.Id);
+
+                // The reason is the error code and the outcome both: a caller can tell which rule
+                // to ask about, and the Errors tab can say whose it is to fix.
+                var reason = access.Refusal.ToReason()!;
                 await RejectAtAdmissionAsync(
                     context,
                     modelConfig.Id,
                     requestInfo.Stream,
                     _errors.Write(
-                        GatewayErrorCode.InsufficientScope,
-                        message: "The API key is not granted access to this model."),
-                    outcome: "insufficient_scope").ConfigureAwait(false);
+                        ToErrorCode(access.Refusal),
+                        message: access.Describe(modelConfig.Id),
+                        details: new Dictionary<string, object>
+                        {
+                            ["reason"] = reason,
+                            ["provider"] = access.Provider,
+                        }),
+                    outcome: reason).ConfigureAwait(false);
                 return;
             }
         }
@@ -1012,6 +1023,18 @@ public sealed class ModelRouterMiddleware
     }
 
     /// <summary>
+    /// The error a refused key is answered with. A model missing from the tenant's own list keeps
+    /// the code it always had; the other three name their rule.
+    /// </summary>
+    private static GatewayErrorCode ToErrorCode(ModelAccessRefusal refusal) => refusal switch
+    {
+        ModelAccessRefusal.ProviderClosedForTenant => GatewayErrorCode.ProviderClosedForTenant,
+        ModelAccessRefusal.ProviderClosedForKey => GatewayErrorCode.ProviderClosedForKey,
+        ModelAccessRefusal.ModelNotOnKeyList => GatewayErrorCode.ModelNotOnKeyList,
+        _ => GatewayErrorCode.InsufficientScope,
+    };
+
+    /// <summary>
     /// The proxied statuses the circuit breaker reads as the backend not serving: bad gateway,
     /// service unavailable and gateway timeout.
     /// </summary>
@@ -1282,6 +1305,10 @@ public sealed class ModelRouterMiddleware
         "backend_unhealthy" => $"Rejected: no healthy backend for model '{modelId}'.",
         "circuit_open" => $"Rejected: circuit breaker open for model '{modelId}'.",
         "bulkhead_full" => $"Rejected: concurrency limit reached for model '{modelId}'.",
+        "provider_closed_for_tenant" => $"Rejected: the tenant is not opened for the provider of model '{modelId}'.",
+        "provider_closed_for_key" => $"Rejected: the API key is not opened for the provider of model '{modelId}'.",
+        "model_not_on_tenant_list" => $"Rejected: model '{modelId}' is not on the tenant's model list.",
+        "model_not_on_key_list" => $"Rejected: model '{modelId}' is not on the API key's model list.",
         "stream_concurrency" => $"Rejected: streaming concurrency limit reached for model '{modelId}'.",
         "budget_exceeded" => $"Rejected: budget exhausted for model '{modelId}'.",
         "upstream_auth_missing" => $"Upstream auth token not configured for model '{modelId}'.",

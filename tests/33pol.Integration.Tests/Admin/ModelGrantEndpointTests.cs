@@ -47,7 +47,7 @@ public sealed class ModelGrantEndpointTests
             "application/json");
         var denied = await inferenceClient.PostAsync("/v1/chat/completions", deniedBody);
         denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        denied.Headers.GetValues("X-33pol-Error-Code").Single().Should().Be("insufficient_scope");
+        denied.Headers.GetValues("X-33pol-Error-Code").Single().Should().Be("model_not_on_key_list");
     }
 
     [Fact]

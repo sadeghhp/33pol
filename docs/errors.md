@@ -42,6 +42,9 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 | 401 | `authentication_error` | `invalid_api_key` |
 | 401 | `authentication_error` | `expired_api_key` |
 | 403 | `permission_error` | `insufficient_scope` |
+| 403 | `permission_error` | `provider_closed_for_tenant` |
+| 403 | `permission_error` | `provider_closed_for_key` |
+| 403 | `permission_error` | `model_not_on_key_list` |
 | 404 | `invalid_request_error` | `model_not_found` |
 | 502 | `backend_error` | `backend_unhealthy` |
 | 502 | `backend_error` | `upstream_error` |
@@ -53,8 +56,17 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 
 | Situation | HTTP | `code` |
 |-----------|------|--------|
-| API key lacks **model grant** for the resolved model | 403 | `insufficient_scope` |
+| The model is served by a paid provider the **tenant** is not opened for | 403 | `provider_closed_for_tenant` |
+| The model is served by a paid provider the **key** is not opened for | 403 | `provider_closed_for_key` |
+| No allow entry on the **key's model list** matches the model, or a deny entry does | 403 | `model_not_on_key_list` |
+| The model is not on a restricted **tenant's model list** | 403 | `insufficient_scope` |
 | Model blocked by **plan/feature/policy** (not scope) | 400 | `model_not_allowed` |
+
+The four rows above are checked in that order and the first refusal ends the request. Each
+carries `error.details.reason` (the tenant-list refusal as `model_not_on_tenant_list`) and
+`error.details.provider`. A key without a grant used to be answered `insufficient_scope`; a
+client that matched on that code for a missing grant should match `model_not_on_key_list` too.
+See [Paid providers](security.md#paid-providers).
 
 ## Phase 4 codes
 

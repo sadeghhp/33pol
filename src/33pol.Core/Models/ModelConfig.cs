@@ -42,6 +42,14 @@ public sealed class ModelConfig
     public string? ModelType { get; set; }
 
     /// <summary>
+    /// Who serves the model (see <see cref="ModelProviders"/>). Null means unset —
+    /// <see cref="ModelProviders.Resolve"/> then reads it from the backend addresses, so a route
+    /// written before this field existed is still told apart. Set only to correct that reading.
+    /// </summary>
+    [JsonPropertyName("provider")]
+    public string? Provider { get; set; }
+
+    /// <summary>
     /// Whether the route is in service (see <see cref="ModelRouteStates"/>). A stopped route is
     /// still registered but is hidden from <c>GET /v1/models</c> and refused at admission, so
     /// stopping a model is reversible where deleting it is not. Routes written before this field

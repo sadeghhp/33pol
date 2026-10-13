@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildGrantChoices, buildReplaceGrantsPayload, canGrantKey, normalizeGrantModels, toggleGrantSelection } from './keyGrants';
+import {
+  buildGrantChoices,
+  buildReplaceGrantsPayload,
+  canGrantKey,
+  describeKeyAccess,
+  normalizeGrantModels,
+  normalizePrefix,
+  toggleGrantSelection,
+} from './keyGrants';
 
 describe('keyGrants', () => {
   it('canGrantKey_rejectsAdminAndRevoked', () => {
@@ -26,6 +34,57 @@ describe('buildReplaceGrantsPayload', () => {
 
   it('sendsEverythingWhenTheRegistryIsNotKnown', () => {
     expect(buildReplaceGrantsPayload(['m1', 'gone'], null)).toEqual({ modelIds: ['m1', 'gone'] });
+  });
+
+  it('carriesPatternsAndHeldBackModels_andDropsAHeldBackModelThatIsGone', () => {
+    const registry = [{ id: 'qwen/big', serving: true, healthy: null }];
+    expect(buildReplaceGrantsPayload([], registry, ['qwen/*'], ['qwen/big', 'gone'])).toEqual({
+      modelIds: [],
+      patterns: ['qwen/*'],
+      deniedModelIds: ['qwen/big'],
+    });
+  });
+});
+
+describe('paid providers', () => {
+  const registry = [
+    { id: 'gemma', serving: true, healthy: true },
+    { id: 'qwen/paid', serving: true, healthy: true, provider: 'openrouter' },
+  ];
+
+  it('normalizeGrantModels_readsTheProviderOffTheListItem', () => {
+    expect(normalizeGrantModels([{ model: { id: 'a' }, provider: 'openrouter' }, { model: { id: 'b' }, provider: 'self-hosted' }]))
+      .toEqual([
+        { id: 'a', serving: true, healthy: null, provider: 'openrouter' },
+        { id: 'b', serving: true, healthy: null },
+      ]);
+  });
+
+  it('aPaidModelCannotBeTickedWhileItsProviderIsOff_butCanBeUnticked', () => {
+    expect(buildGrantChoices(registry, [], null, ['openrouter'])).toEqual([
+      { id: 'gemma', note: '', disabled: false },
+      { id: 'qwen/paid', note: 'provider is off', disabled: true, paid: true },
+    ]);
+    expect(buildGrantChoices(registry, ['qwen/paid'], null, ['openrouter'])[1].disabled).toBe(false);
+    expect(buildGrantChoices(registry, [], null, [])[1]).toEqual({ id: 'qwen/paid', note: '', disabled: false, paid: true });
+  });
+
+  it('normalizePrefix_acceptsOnlyATrailingStar', () => {
+    expect(normalizePrefix(' qwen/ ')).toEqual({ pattern: 'qwen/*' });
+    expect(normalizePrefix('qwen/*')).toEqual({ pattern: 'qwen/*' });
+    expect(normalizePrefix('*').error).toBeTruthy();
+    expect(normalizePrefix('q*en/').error).toBeTruthy();
+  });
+
+  it('describeKeyAccess_saysWhatTheKeyCanCallAfterTheSave', () => {
+    const openRouter = { provider: 'openrouter', displayName: 'OpenRouter' };
+    expect(describeKeyAccess([], [], [], null)).toContain('refused on every model');
+    expect(describeKeyAccess(['a', 'b'], ['qwen/*'], ['qwen/big'], [{ ...openRouter, open: true }]))
+      .toBe('After saving, this key can call 2 chosen models and every model starting with qwen/, except 1 held back.');
+    expect(describeKeyAccess([], ['openrouter:*'], [], [{ ...openRouter, open: true }]))
+      .toBe('After saving, this key can call every OpenRouter model.');
+    expect(describeKeyAccess(['a'], [], [], [{ ...openRouter, open: false }]))
+      .toContain('OpenRouter stays closed for it');
   });
 });
 

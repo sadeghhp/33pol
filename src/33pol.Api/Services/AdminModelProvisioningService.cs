@@ -177,6 +177,7 @@ public sealed class AdminModelProvisioningService(
             .Select(m => new AdminModelListItem
             {
                 Model = m,
+                Provider = ModelProviders.Resolve(m),
                 HasUpstreamCredential = HasCredential(m, storedSecrets),
                 Pricing = pricingByModel.TryGetValue(m.Id, out var price) ? price : null
             })
@@ -370,6 +371,15 @@ public sealed class AdminModelProvisioningService(
             return PrepResult.Fail(modelTypeError!);
         }
 
+        // A body that leaves the provider out keeps the one an operator set earlier, for the same
+        // reason an update keeps the state: the admin drawer omits what it does not edit.
+        if (!ModelProviders.TryNormalize(model.Provider, out var provider, out var providerError))
+        {
+            return PrepResult.Fail(providerError!);
+        }
+
+        provider ??= existing?.Provider;
+
         // An update never changes the route's state, however the body spells it: state moves only
         // through the dedicated stop/start endpoints. ModelConfig.State defaults to "serving", so a
         // body that simply omits the field — which is every write the admin drawer makes — is
@@ -391,6 +401,7 @@ public sealed class AdminModelProvisioningService(
             PublicAccess = model.PublicAccess,
             Capabilities = model.Capabilities ?? [],
             ModelType = modelType,
+            Provider = provider,
             State = state,
             Labels = model.Labels ?? new Dictionary<string, string>(StringComparer.Ordinal),
         };

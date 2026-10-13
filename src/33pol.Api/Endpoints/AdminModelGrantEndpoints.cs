@@ -123,7 +123,7 @@ public static class AdminModelGrantEndpoints
                 new AuditLogEntry(
                     tenantId.ToString(),
                     httpContext.User.FindFirst(GatewayAuthClaims.ApiKeyId)?.Value,
-                    new { KeyId = id, response.ModelIds, response.UsesDefaultAccess }));
+                    new { KeyId = id, response.ModelIds, response.Patterns, response.DeniedModelIds, response.UsesDefaultAccess }));
 
             return Results.Json(response);
         }

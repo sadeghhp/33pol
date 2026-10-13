@@ -24,9 +24,18 @@ public sealed class ApiKeyModelGrantRepository : IApiKeyModelGrantRepository
         return entities.Select(IdentityEntityMapper.ToRecord).ToList();
     }
 
-    public async Task ReplaceForApiKeyAsync(
+    public Task ReplaceForApiKeyAsync(
         Guid apiKeyId,
         IReadOnlyList<string> modelPatterns,
+        CancellationToken cancellationToken = default) =>
+        ReplaceForApiKeyAsync(
+            apiKeyId,
+            modelPatterns.Select(p => (p, GrantEffect.Allow)).ToList(),
+            cancellationToken);
+
+    public async Task ReplaceForApiKeyAsync(
+        Guid apiKeyId,
+        IReadOnlyList<(string ModelPattern, GrantEffect Effect)> grants,
         CancellationToken cancellationToken = default)
     {
         var existing = await _db.ApiKeyModelGrants
@@ -35,23 +44,23 @@ public sealed class ApiKeyModelGrantRepository : IApiKeyModelGrantRepository
 
         _db.ApiKeyModelGrants.RemoveRange(existing);
 
-        foreach (var pattern in NormalizePatterns(modelPatterns))
+        // One row per pattern, which is what the unique index holds a key to. A pattern given as
+        // both allow and deny is kept as the deny.
+        var byPattern = grants
+            .Where(g => !string.IsNullOrWhiteSpace(g.ModelPattern))
+            .GroupBy(g => g.ModelPattern.Trim(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in byPattern)
         {
             _db.ApiKeyModelGrants.Add(new Entities.ApiKeyModelGrantEntity
             {
                 Id = Guid.NewGuid(),
                 ApiKeyId = apiKeyId,
-                ModelPattern = pattern,
-                Effect = GrantEffect.Allow,
+                ModelPattern = group.Key,
+                Effect = group.Any(g => g.Effect == GrantEffect.Deny) ? GrantEffect.Deny : GrantEffect.Allow,
             });
         }
 
         await _db.SaveChangesAsync(cancellationToken);
     }
-
-    private static IEnumerable<string> NormalizePatterns(IReadOnlyList<string> modelPatterns) =>
-        modelPatterns
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase);
 }

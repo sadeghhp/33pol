@@ -22,6 +22,11 @@ public static class ModelConfigValidation
             return false;
         }
 
+        if (!ModelProviders.TryNormalize(model.Provider, out _, out error))
+        {
+            return false;
+        }
+
         if (!ModelBackends.TryValidateLabels(model.Labels, out error))
         {
             return false;

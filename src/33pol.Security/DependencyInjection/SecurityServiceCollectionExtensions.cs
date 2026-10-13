@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Abstractions;
+using Pol33.Core.Identity;
 using Pol33.Core.Models;
 using Pol33.Core.Security;
 using Pol33.Persistence.DependencyInjection;
@@ -104,6 +105,7 @@ public static class SecurityServiceCollectionExtensions
             services.AddSingleton<IApiKeyValidator, NullApiKeyValidator>();
             services.AddSingleton<IModelGrantService, NullModelGrantService>();
             services.AddSingleton<IModelGrantAdminService, NullModelGrantAdminService>();
+            services.AddSingleton<IProviderAccessAdminService, NullProviderAccessAdminService>();
             services.AddSingleton<IAdminKeyService, NullAdminKeyService>();
             services.AddSingleton<ITenantAdminService, NullTenantAdminService>();
             // Still registered without a database: it is what sets IsAuthenticationRequired
@@ -120,6 +122,7 @@ public static class SecurityServiceCollectionExtensions
         // Singleton: answers from cache and only opens a scope (and a DbContext) on a miss.
         services.AddSingleton<IModelGrantService, ModelGrantService>();
         services.AddScoped<IModelGrantAdminService, ModelGrantAdminService>();
+        services.AddScoped<IProviderAccessAdminService, ProviderAccessAdminService>();
         services.AddScoped<IAdminKeyService, AdminKeyService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IApiKeyLastUsedTracker, DebouncedApiKeyLastUsedTracker>();
@@ -271,7 +274,18 @@ internal sealed class NullModelGrantService : IModelGrantService
         CancellationToken cancellationToken = default) =>
         Task.FromResult(true);
 
+    public Task<ModelAccessDecision> EvaluateAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string canonicalModelId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(ModelAccessDecision.Allowed());
+
     public void InvalidateTenantGrants(Guid tenantId)
+    {
+    }
+
+    public void InvalidateProviderAccess(Guid tenantId)
     {
     }
 
@@ -304,6 +318,43 @@ internal sealed class NullModelGrantAdminService : IModelGrantAdminService
         Guid tenantId,
         Guid apiKeyId,
         ReplaceModelGrantsRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+}
+
+internal sealed class NullProviderAccessAdminService : IProviderAccessAdminService
+{
+    private static InvalidOperationException NotConfigured() =>
+        new("Provider access administration requires ConnectionStrings:GatewayDb.");
+
+    public Task<ProviderAccessResponse> GetTenantAccessAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<ProviderAccessChange> SetTenantAccessAsync(
+        Guid tenantId,
+        string provider,
+        bool open,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<ProviderAccessResponse> GetApiKeyAccessAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<ProviderAccessChange> SetApiKeyAccessAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string provider,
+        bool open,
+        CancellationToken cancellationToken = default) =>
+        throw NotConfigured();
+
+    public Task<AccessCheckResponse> CheckAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string model,
         CancellationToken cancellationToken = default) =>
         throw NotConfigured();
 }

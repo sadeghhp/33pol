@@ -17,6 +17,7 @@ internal static class ModelRouteEntityMapper
         Aliases = [.. entity.Aliases],
         Capabilities = [.. entity.Capabilities],
         ModelType = entity.ModelType,
+        Provider = entity.Provider,
         State = ModelRouteStates.Normalize(entity.State),
         PublicAccess = entity.PublicAccess,
         UpstreamAuth = string.IsNullOrWhiteSpace(entity.UpstreamAuthJson)
@@ -46,6 +47,7 @@ internal static class ModelRouteEntityMapper
             Aliases = source.Aliases,
             Capabilities = source.Capabilities,
             ModelType = source.ModelType,
+            Provider = source.Provider,
             State = source.State,
             PublicAccess = source.PublicAccess,
             Backends = source.Backends?.Select(ModelBackends.Clone).ToList(),
@@ -61,6 +63,7 @@ internal static class ModelRouteEntityMapper
             Aliases = [.. model.Aliases],
             Capabilities = [.. model.Capabilities],
             ModelType = model.ModelType,
+            Provider = model.Provider,
             State = ModelRouteStates.Normalize(model.State),
             PublicAccess = model.PublicAccess,
             UpstreamAuthJson = model.UpstreamAuth is null

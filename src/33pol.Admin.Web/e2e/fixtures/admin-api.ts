@@ -217,6 +217,16 @@ export async function installAdminApiMocks(page: Page): Promise<void> {
       return;
     }
 
+    if (pathname.endsWith('/provider-access')) {
+      await fulfillJson(route, {
+        providers: [
+          { provider: 'self-hosted', displayName: 'Self-hosted', paid: false, open: true, tenantOpen: true, openKeyCount: 0 },
+          { provider: 'openrouter', displayName: 'OpenRouter', paid: true, open: false, tenantOpen: false, openKeyCount: 0 },
+        ],
+      });
+      return;
+    }
+
     await fulfillJson(route, {}, 404);
   });
 }

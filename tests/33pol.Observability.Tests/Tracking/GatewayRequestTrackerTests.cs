@@ -83,6 +83,9 @@ public sealed class GatewayRequestTrackerTests
     [InlineData("circuit_open", "circuit_open")]
     [InlineData("backend_unhealthy", "backend_unhealthy")]
     [InlineData("insufficient_scope", "grant_denied")]
+    [InlineData("model_not_on_key_list", "grant_denied")]
+    [InlineData("provider_closed_for_tenant", "grant_denied")]
+    [InlineData("provider_closed_for_key", "grant_denied")]
     public void RecordRejectedRequest_MapsTheOutcomeToAWindowedReason(string outcome, string reason)
     {
         var runtime = new GatewayRuntimeState();

@@ -4,6 +4,27 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Access — paid providers are closed until opened
+
+First part of the OpenRouter proposal (access rules). No existing grant changes what it allows.
+
+- **Every model has a provider**, `self-hosted` or `openrouter`, read from its backend addresses
+  and correctable with `provider` on the model. `GET /admin/api/models` returns it per model.
+- **An OpenRouter model is refused until its tenant and its key are both opened for OpenRouter**:
+  the tenant by an operator, the key by the tenant's admin. Both start closed, and "all models" on
+  a tenant no longer reaches a paid provider. An OpenRouter model that keys could already call is
+  refused after this deploy until both switches are opened.
+- **A key's model list takes prefixes (`qwen/*`), a whole provider (`openrouter:*`) and models
+  held back** (`patterns`, `deniedModelIds`).
+- **A refusal names its rule**: `provider_closed_for_tenant`, `provider_closed_for_key` and
+  `model_not_on_key_list`, all 403. A key with no grant on a model used to be answered
+  `insufficient_scope` and is now answered `model_not_on_key_list`. See `docs/errors.md`.
+- **`GET /admin/api/access/check?keyId=&model=`** answers what a key would be told for a model.
+- **Console**: the key's Model access editor gains the provider switches, prefixes, held-back
+  models, a one-sentence result before the save and the check box; the tenant's Model access tab
+  gains an External providers block. See `docs/security.md`, "Paid providers".
+- Migration `ProviderAccess` adds `model_routes.Provider` and the `provider_access` table.
+
 ### Console — a tenant's own admin key can sign in
 
 - **Sign-in no longer needs an operator key.** The console checked a key against

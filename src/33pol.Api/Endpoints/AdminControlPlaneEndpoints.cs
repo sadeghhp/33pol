@@ -293,6 +293,7 @@ public static class AdminControlPlaneEndpoints
         url = model.Url,
         backends = model.Backends?.Select(b => new { name = b.Name, url = b.Url }),
         modelType = model.ModelType,
+        provider = model.Provider,
         state = model.State,
         aliases = model.Aliases,
         publicAccess = model.PublicAccess,

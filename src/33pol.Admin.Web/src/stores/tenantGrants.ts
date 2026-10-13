@@ -1,10 +1,13 @@
 import { createSignal } from 'solid-js';
+import type { ProviderAccessItem } from '../domain/keyGrants';
 import { apiClient, handleApiError, pushToast } from './auth';
 import { tenantHeaders } from './keys';
 
 const [restricted, setRestricted] = createSignal(false);
 const [selected, setSelected] = createSignal<string[]>([]);
 const [registryModels, setRegistryModels] = createSignal<Array<{ id: string }>>([]);
+// The paid providers and whether this tenant is opened for each. Empty when the gateway has none.
+const [providers, setProviders] = createSignal<ProviderAccessItem[]>([]);
 const [loading, setLoading] = createSignal(false);
 const [saving, setSaving] = createSignal(false);
 // The tenant the grants on screen belong to. Empty is the caller's own tenant.
@@ -12,7 +15,7 @@ let currentTenantId = '';
 let loadSeq = 0;
 
 export function useTenantGrantsStore() {
-  return { restricted, selected, registryModels, loading, saving, toggleRestricted, toggleModel, saveGrants: saveTenantGrants };
+  return { restricted, selected, registryModels, providers, loading, saving, toggleRestricted, toggleModel, saveGrants: saveTenantGrants };
 }
 
 async function loadRegistryModels(): Promise<void> {
@@ -39,14 +42,36 @@ export async function loadTenantGrants(tenantId = ''): Promise<void> {
       '/admin/api/tenant/model-grants',
       { headers: tenantHeaders(tenantId) },
     );
+    // Not part of the card's own load: a gateway without provider switches shows no block.
+    const access = await apiClient
+      .apiJson<{ providers?: ProviderAccessItem[] }>('/admin/api/tenant/provider-access', { headers: tenantHeaders(tenantId) })
+      .catch(() => null);
     if (seq !== loadSeq) return;
     const ids = body?.modelIds ?? [];
     setRestricted(!(body?.usesDefaultAccess ?? ids.length === 0));
     setSelected([...ids]);
+    setProviders(Array.isArray(access?.providers) ? access.providers.filter((p) => p.paid) : []);
   } catch (e) {
     if (seq === loadSeq) handleApiError(e, 'settings');
   } finally {
     if (seq === loadSeq) setLoading(false);
+  }
+}
+
+/** Opens or closes a paid provider for the tenant on screen. The gateway lets only an operator. */
+export async function setTenantProviderOpen(provider: string, open: boolean): Promise<void> {
+  setSaving(true);
+  try {
+    const body = await apiClient.apiJson<{ providers?: ProviderAccessItem[] }>(
+      `/admin/api/tenant/provider-access/${encodeURIComponent(provider)}`,
+      { method: 'PUT', headers: tenantHeaders(currentTenantId), body: JSON.stringify({ open }) },
+    );
+    setProviders((body?.providers ?? []).filter((p) => p.paid));
+    pushToast(open ? 'Provider opened for the tenant.' : 'Provider closed for the tenant.');
+  } catch (e) {
+    handleApiError(e, 'settings');
+  } finally {
+    setSaving(false);
   }
 }
 

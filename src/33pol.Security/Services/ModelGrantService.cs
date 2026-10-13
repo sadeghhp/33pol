@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Identity;
+using Pol33.Core.Models;
 using Pol33.Security.Configuration;
 
 namespace Pol33.Security.Services;
@@ -33,6 +34,7 @@ namespace Pol33.Security.Services;
 public sealed class ModelGrantService : IModelGrantService
 {
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IModelRegistry _registry;
     private readonly IMemoryCache _cache;
     private readonly TimeSpan _cacheTtl;
     private readonly ConcurrentDictionary<string, Lazy<Task<object>>> _inFlightLoads = new(StringComparer.Ordinal);
@@ -40,10 +42,12 @@ public sealed class ModelGrantService : IModelGrantService
 
     public ModelGrantService(
         IServiceScopeFactory scopeFactory,
+        IModelRegistry registry,
         IMemoryCache cache,
         IOptions<GatewaySecurityOptions> securityOptions)
     {
         _scopeFactory = scopeFactory;
+        _registry = registry;
         _cache = cache;
         _cacheTtl = TimeSpan.FromMinutes(securityOptions.Value.CacheTtlMinutes);
     }
@@ -52,14 +56,35 @@ public sealed class ModelGrantService : IModelGrantService
         Guid tenantId,
         Guid apiKeyId,
         string canonicalModelId,
+        CancellationToken cancellationToken = default) =>
+        (await EvaluateAsync(tenantId, apiKeyId, canonicalModelId, cancellationToken).ConfigureAwait(false))
+            .IsAllowed;
+
+    public async Task<ModelAccessDecision> EvaluateAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string canonicalModelId,
         CancellationToken cancellationToken = default)
     {
+        // A name the registry does not hold cannot be forwarded anywhere, so there is no paid
+        // provider behind it to guard; the lists alone decide, as they did before providers existed.
+        var provider = _registry.TryGetModel(canonicalModelId, out var model) && model is not null
+            ? ModelProviders.Resolve(model)
+            : ModelProviders.SelfHosted;
+
+        // Only a paid model reads the switches, so self-hosted traffic costs what it always did.
+        IReadOnlyList<ProviderAccessRecord> providerAccess = ModelProviders.IsPaid(provider)
+            ? await GetProviderAccessCachedAsync(tenantId, cancellationToken).ConfigureAwait(false)
+            : [];
+
         var tenantList = await GetTenantGrantsCachedAsync(tenantId, cancellationToken).ConfigureAwait(false);
         var keyList = await GetApiKeyGrantsCachedAsync(apiKeyId, cancellationToken).ConfigureAwait(false);
-        return ModelGrantEvaluator.IsModelAllowed(tenantList, keyList, canonicalModelId);
+        return ModelGrantEvaluator.Evaluate(tenantList, keyList, providerAccess, apiKeyId, canonicalModelId, provider);
     }
 
     public void InvalidateTenantGrants(Guid tenantId) => Invalidate(TenantCacheKey(tenantId));
+
+    public void InvalidateProviderAccess(Guid tenantId) => Invalidate(ProviderAccessCacheKey(tenantId));
 
     public void InvalidateApiKeyGrants(Guid apiKeyId) => Invalidate(ApiKeyCacheKey(apiKeyId));
 
@@ -90,6 +115,15 @@ public sealed class ModelGrantService : IModelGrantService
             ApiKeyCacheKey(apiKeyId),
             static (sp, id, ct) => sp.GetRequiredService<IApiKeyModelGrantRepository>().ListByApiKeyAsync(id, ct),
             apiKeyId,
+            cancellationToken);
+
+    private Task<IReadOnlyList<ProviderAccessRecord>> GetProviderAccessCachedAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken) =>
+        GetCachedAsync<IReadOnlyList<ProviderAccessRecord>>(
+            ProviderAccessCacheKey(tenantId),
+            static (sp, id, ct) => sp.GetRequiredService<IProviderAccessRepository>().ListByTenantAsync(id, ct),
+            tenantId,
             cancellationToken);
 
     private async Task<T> GetCachedAsync<T>(
@@ -153,4 +187,6 @@ public sealed class ModelGrantService : IModelGrantService
     private static string TenantCacheKey(Guid tenantId) => $"model-grants:tenant:{tenantId}";
 
     private static string ApiKeyCacheKey(Guid apiKeyId) => $"model-grants:api-key:{apiKeyId}";
+
+    private static string ProviderAccessCacheKey(Guid tenantId) => $"provider-access:tenant:{tenantId}";
 }

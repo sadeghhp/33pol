@@ -30,4 +30,26 @@ public sealed class ApiKeyModelGrantRepositoryTests
         grants = await sut.ListByApiKeyAsync(keyId);
         grants.Should().ContainSingle(g => g.ModelPattern == "model-c");
     }
+
+    [Fact]
+    public async Task ReplaceForApiKeyAsync_KeepsEachEntrysEffect()
+    {
+        await using var db = PersistenceTestDbContextFactory.CreateInMemory(nameof(ReplaceForApiKeyAsync_KeepsEachEntrysEffect));
+        var now = DateTimeOffset.UtcNow;
+        var tenantId = Guid.NewGuid();
+        var keyId = Guid.NewGuid();
+        await new TenantRepository(db).CreateAsync(new TenantRecord(tenantId, "t1", "Tenant", null, null, true, now, now));
+        await new ApiKeyRepository(db).CreateAsync(
+            new ApiKeyRecord(keyId, tenantId, "hash", "sk-prefix", ApiKeyRole.Inference, [], null, null, now, null));
+        var sut = new ApiKeyModelGrantRepository(db);
+
+        await sut.ReplaceForApiKeyAsync(
+            keyId,
+            [("qwen/*", GrantEffect.Allow), ("qwen/big", GrantEffect.Deny), ("QWEN/BIG", GrantEffect.Allow)]);
+
+        var grants = await sut.ListByApiKeyAsync(keyId);
+        grants.Should().HaveCount(2);
+        grants.Single(g => g.ModelPattern == "qwen/*").Effect.Should().Be(GrantEffect.Allow);
+        grants.Single(g => g.ModelPattern != "qwen/*").Effect.Should().Be(GrantEffect.Deny, "a deny is never lost to an allow of the same model");
+    }
 }

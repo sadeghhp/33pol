@@ -21,6 +21,9 @@ public sealed class ModelRouteEntity
     /// <summary>Canonical model type (see <c>ModelTypes</c>), or null when the operator left it unset.</summary>
     public string? ModelType { get; set; }
 
+    /// <summary>The provider an operator set (see <c>ModelProviders</c>), or null to read it from the backend addresses.</summary>
+    public string? Provider { get; set; }
+
     public bool PublicAccess { get; set; }
 
     /// <summary>

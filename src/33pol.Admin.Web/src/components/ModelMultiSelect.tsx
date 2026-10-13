@@ -103,6 +103,7 @@ export function ModelMultiSelect(props: {
                     onChange={() => toggle(choice.id)}
                   />
                   <span class="msel-id" title={choice.id}>{choice.id}</span>
+                  <Show when={choice.paid}><span class="tag level-warning">Paid</span></Show>
                   <Show when={choice.note}>
                     <span class="tag" classList={{ warn: choice.note !== 'not allowed for the tenant' }}>{choice.note}</span>
                   </Show>

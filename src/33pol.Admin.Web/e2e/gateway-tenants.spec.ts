@@ -44,6 +44,6 @@ test('creates a tenant, gives it a limit of its own and reads it back', async ({
 test('model access of a tenant is edited on its own tab', async ({ page }) => {
   await operatorRow(page).click();
   await page.getByRole('tab', { name: 'Model access' }).click();
-  await expect(page.getByRole('radio', { name: /All models/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /All self-hosted models/ })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Save model access' })).toBeVisible();
 });

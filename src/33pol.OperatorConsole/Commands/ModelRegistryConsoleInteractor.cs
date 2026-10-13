@@ -94,6 +94,7 @@ public sealed class ModelRegistryConsoleInteractor(IControlPlaneCommands command
             PublicAccess = model.PublicAccess,
             Capabilities = [.. model.Capabilities],
             ModelType = model.ModelType,
+            Provider = model.Provider,
             // Backends are left out on purpose: a copy in the one-url shape is what tells the
             // registry this edit is about the model's only backend, and has it refuse the edit
             // for a model with several.

@@ -12,4 +12,10 @@ public interface IApiKeyModelGrantRepository
         Guid apiKeyId,
         IReadOnlyList<string> modelPatterns,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Replaces the key's list with allow and deny entries.</summary>
+    Task ReplaceForApiKeyAsync(
+        Guid apiKeyId,
+        IReadOnlyList<(string ModelPattern, GrantEffect Effect)> grants,
+        CancellationToken cancellationToken = default);
 }

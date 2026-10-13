@@ -94,7 +94,8 @@ public sealed class GatewayRequestTracker(
         "bulkhead_full" => RejectionReason.Bulkhead,
         "backend_unhealthy" => RejectionReason.BackendUnhealthy,
         "circuit_open" => RejectionReason.CircuitOpen,
-        "insufficient_scope" => RejectionReason.GrantDenied,
+        "insufficient_scope" or "provider_closed_for_tenant" or "provider_closed_for_key"
+            or "model_not_on_tenant_list" or "model_not_on_key_list" => RejectionReason.GrantDenied,
         "model_stopped" => RejectionReason.ModelStopped,
         _ => null,
     };

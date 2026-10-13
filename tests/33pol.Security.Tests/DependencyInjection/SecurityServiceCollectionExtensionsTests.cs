@@ -180,6 +180,23 @@ public sealed class SecurityServiceCollectionExtensionsTests
         (await grantService.IsModelAllowedAsync(Guid.NewGuid(), Guid.NewGuid(), "model")).Should().BeTrue();
         grantService.InvalidateTenantGrants(Guid.NewGuid());
         grantService.InvalidateApiKeyGrants(Guid.NewGuid());
+        grantService.InvalidateProviderAccess(Guid.NewGuid());
+        (await grantService.EvaluateAsync(Guid.NewGuid(), Guid.NewGuid(), "model")).IsAllowed.Should().BeTrue();
+
+        var providerAccess = provider.GetRequiredService<IProviderAccessAdminService>();
+        var tenantId = Guid.NewGuid();
+        var keyId = Guid.NewGuid();
+        foreach (var act in new Func<Task>[]
+                 {
+                     () => providerAccess.GetTenantAccessAsync(tenantId),
+                     () => providerAccess.SetTenantAccessAsync(tenantId, "openrouter", true),
+                     () => providerAccess.GetApiKeyAccessAsync(tenantId, keyId),
+                     () => providerAccess.SetApiKeyAccessAsync(tenantId, keyId, "openrouter", true),
+                     () => providerAccess.CheckAsync(tenantId, keyId, "model"),
+                 })
+        {
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ConnectionStrings:GatewayDb*");
+        }
 
         var grantAdmin = provider.GetRequiredService<IModelGrantAdminService>();
         var grantAdminAct = () => grantAdmin.GetTenantGrantsAsync(Guid.NewGuid());

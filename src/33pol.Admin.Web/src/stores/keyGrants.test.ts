@@ -7,13 +7,22 @@ vi.mock('./auth', () => ({
 }));
 
 import { apiClient, handleApiError } from './auth';
-import { closeDrawer, openKeyAccessDrawer, saveGrants, toggleModel, useKeyGrantsStore } from './keyGrants';
+import {
+  addPrefix,
+  closeDrawer,
+  openKeyAccessDrawer,
+  saveGrants,
+  setProviderOpen,
+  toggleModel,
+  useKeyGrantsStore,
+} from './keyGrants';
 
 interface Gateway {
   models?: unknown;
   backends?: unknown;
   tenant?: unknown;
   key?: unknown;
+  providers?: unknown;
 }
 
 /** Answers by path, since the drawer reads the registry, the tenant and the key together. */
@@ -23,6 +32,7 @@ function gateway(answers: Gateway) {
     const answer = url === '/admin/api/models' ? answers.models
       : url === '/admin/api/backends' ? answers.backends ?? []
       : url === '/admin/api/tenant/model-grants' ? answers.tenant ?? { modelIds: [], usesDefaultAccess: true }
+      : url.endsWith('/provider-access') ? answers.providers ?? {}
       : answers.key ?? { modelIds: [] };
     if (answer instanceof Error) throw answer;
     return answer;
@@ -33,6 +43,64 @@ const putBody = () => {
   const call = vi.mocked(apiClient.apiJson).mock.calls.find(([, init]) => init?.method === 'PUT');
   return JSON.parse(String(call?.[1]?.body));
 };
+
+const openRouter = (open: boolean, tenantOpen: boolean) => ({
+  providers: [
+    { provider: 'self-hosted', displayName: 'Self-hosted', paid: false, open: true, tenantOpen: true },
+    { provider: 'openrouter', displayName: 'OpenRouter', paid: true, open, tenantOpen },
+  ],
+});
+
+describe('keyGrants store, paid providers', () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.apiJson).mockReset();
+    vi.mocked(handleApiError).mockReset();
+    closeDrawer();
+  });
+
+  it('keepsTheKeysPatternsAndHeldBackModelsThroughASave', async () => {
+    gateway({
+      models: [{ id: 'm1' }, { id: 'qwen/big' }],
+      key: { modelIds: ['m1'], patterns: ['qwen/*'], deniedModelIds: ['qwen/big'] },
+    });
+
+    await openKeyAccessDrawer({ id: 'key-1' });
+    await saveGrants();
+
+    expect(putBody()).toEqual({ modelIds: ['m1'], patterns: ['qwen/*'], deniedModelIds: ['qwen/big'] });
+  });
+
+  it('writesAChangedSwitchBeforeTheList_andLeavesAnUnchangedOneAlone', async () => {
+    gateway({ models: [{ model: { id: 'qwen/paid' }, provider: 'openrouter' }], providers: openRouter(false, true) });
+
+    await openKeyAccessDrawer({ id: 'key-1' });
+    expect(useKeyGrantsStore().choices()[0]).toMatchObject({ note: 'provider is off', disabled: true });
+
+    setProviderOpen('openrouter', true);
+    expect(useKeyGrantsStore().choices()[0]).toMatchObject({ note: '', disabled: false, paid: true });
+    expect(addPrefix('qwen/')).toBeNull();
+    await saveGrants();
+
+    const puts = vi.mocked(apiClient.apiJson).mock.calls.filter(([, init]) => init?.method === 'PUT');
+    expect(puts.map(([url]) => url)).toEqual([
+      '/admin/api/keys/key-1/provider-access/openrouter',
+      '/admin/api/keys/key-1/model-grants',
+    ]);
+    expect(JSON.parse(String(puts[0][1]?.body))).toEqual({ open: true });
+    expect(JSON.parse(String(puts[1][1]?.body))).toEqual({ modelIds: [], patterns: ['qwen/*'] });
+  });
+
+  it('showsAKeyAsClosedWhileItsTenantIs_andWritesNoSwitch', async () => {
+    gateway({ models: [{ id: 'm1' }], providers: openRouter(true, false) });
+
+    await openKeyAccessDrawer({ id: 'key-1' });
+    expect(useKeyGrantsStore().isProviderOpen('openrouter')).toBe(false);
+    await saveGrants();
+
+    const puts = vi.mocked(apiClient.apiJson).mock.calls.filter(([, init]) => init?.method === 'PUT');
+    expect(puts.map(([url]) => url)).toEqual(['/admin/api/keys/key-1/model-grants']);
+  });
+});
 
 describe('keyGrants store', () => {
   beforeEach(() => {

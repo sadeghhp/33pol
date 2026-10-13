@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Identity;
+using Pol33.Core.Models;
 using Pol33.Security.Configuration;
 using Pol33.Security.Services;
 
@@ -70,8 +71,62 @@ public sealed class ModelGrantServiceTests
         var provider = services.BuildServiceProvider();
         return new ModelGrantService(
             provider.GetRequiredService<IServiceScopeFactory>(),
+            Substitute.For<IModelRegistry>(),
             new MemoryCache(new MemoryCacheOptions()),
             Options.Create(new GatewaySecurityOptions { CacheTtlMinutes = 5 }));
+    }
+
+    /// <summary>
+    /// The switches are cached like the lists, so opening a key has to drop them: otherwise the key
+    /// stays refused for a whole TTL after an operator opened it.
+    /// </summary>
+    [Fact]
+    public async Task OpenRouterModel_IsRefusedUntilBothSwitchesAreOpen_AndInvalidationIsImmediate()
+    {
+        const string model = "qwen/qwen3.8-27b";
+        var registry = Substitute.For<IModelRegistry>();
+        registry.TryGetModel(model, out Arg.Any<ModelConfig?>())
+            .Returns(call =>
+            {
+                call[1] = new ModelConfig { Id = model, Url = "https://openrouter.ai/api" };
+                return true;
+            });
+
+        var tenantRepo = Substitute.For<IModelGrantRepository>();
+        tenantRepo.ListByTenantAsync(TenantId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ModelGrantRecord>>([]));
+        var keyRepo = Substitute.For<IApiKeyModelGrantRepository>();
+        keyRepo.ListByApiKeyAsync(KeyId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ApiKeyModelGrantRecord>>([Allow(model)]));
+
+        IReadOnlyList<ProviderAccessRecord> switches = [];
+        var accessRepo = Substitute.For<IProviderAccessRepository>();
+        accessRepo.ListByTenantAsync(TenantId, Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(switches));
+
+        var services = new ServiceCollection();
+        services.AddSingleton(tenantRepo);
+        services.AddSingleton(keyRepo);
+        services.AddSingleton(accessRepo);
+        var service = new ModelGrantService(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            registry,
+            new MemoryCache(new MemoryCacheOptions()),
+            Options.Create(new GatewaySecurityOptions { CacheTtlMinutes = 5 }));
+
+        (await service.EvaluateAsync(TenantId, KeyId, model)).Refusal
+            .Should().Be(ModelAccessRefusal.ProviderClosedForTenant);
+
+        switches =
+        [
+            new ProviderAccessRecord(Guid.NewGuid(), TenantId, null, ModelProviders.OpenRouter, true),
+            new ProviderAccessRecord(Guid.NewGuid(), TenantId, KeyId, ModelProviders.OpenRouter, true),
+        ];
+        (await service.IsModelAllowedAsync(TenantId, KeyId, model))
+            .Should().BeFalse("the closed answer is cached until it is invalidated");
+
+        service.InvalidateProviderAccess(TenantId);
+
+        (await service.IsModelAllowedAsync(TenantId, KeyId, model)).Should().BeTrue();
     }
 
     private static ApiKeyModelGrantRecord Allow(string pattern) =>

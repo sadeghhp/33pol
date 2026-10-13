@@ -387,8 +387,12 @@ public sealed class ModelRouterMiddlewareTests
         body.Should().Contain("invalid_api_key");
     }
 
-    [Fact]
-    public async Task InvokeAsync_GrantDenied_Returns403InsufficientScope()
+    [Theory]
+    [InlineData(ModelAccessRefusal.ModelNotOnKeyList, "model_not_on_key_list")]
+    [InlineData(ModelAccessRefusal.ProviderClosedForTenant, "provider_closed_for_tenant")]
+    [InlineData(ModelAccessRefusal.ProviderClosedForKey, "provider_closed_for_key")]
+    [InlineData(ModelAccessRefusal.ModelNotOnTenantList, "insufficient_scope")]
+    public async Task InvokeAsync_GrantDenied_Returns403NamingTheRule(ModelAccessRefusal refusal, string expectedCode)
     {
         var registry = Substitute.For<IModelRegistry>();
         registry.TryGetModel("m1", out Arg.Any<ModelConfig?>())
@@ -400,8 +404,8 @@ public sealed class ModelRouterMiddlewareTests
 
         var tenantId = Guid.NewGuid();
         var modelGrants = Substitute.For<IModelGrantService>();
-        modelGrants.IsModelAllowedAsync(tenantId, Arg.Any<Guid>(), "m1", Arg.Any<CancellationToken>())
-            .Returns(false);
+        modelGrants.EvaluateAsync(tenantId, Arg.Any<Guid>(), "m1", Arg.Any<CancellationToken>())
+            .Returns(new ModelAccessDecision(refusal, ModelProviders.OpenRouter));
 
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var scope = Substitute.For<IServiceScope>();
@@ -432,12 +436,15 @@ public sealed class ModelRouterMiddlewareTests
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         var body = await ReadResponseBodyAsync(context);
-        body.Should().Contain("insufficient_scope");
+        var reason = refusal.ToReason()!;
+        body.Should().Contain($"\"code\":\"{expectedCode}\"");
+        body.Should().Contain($"\"reason\":\"{reason}\"");
+        context.Response.Headers[GatewayHeaders.ErrorCode].ToString().Should().Be(expectedCode);
         // The refusal is counted like the other admission rejections so it reaches the Overview —
         // and stored, so the Overview count and the Errors tab agree on it.
-        requestTracker.Received(1).RecordRejectedRequest("m1", "insufficient_scope", Arg.Any<MetricCaller>());
+        requestTracker.Received(1).RecordRejectedRequest("m1", reason, Arg.Any<MetricCaller>());
         errorRecorder.Received(1).Record(Arg.Is<GatewayErrorRecord>(r =>
-            r.Outcome == "insufficient_scope" && r.ModelId == "m1" && r.StatusCode == StatusCodes.Status403Forbidden));
+            r.Outcome == reason && r.ModelId == "m1" && r.StatusCode == StatusCodes.Status403Forbidden));
     }
 
     /// <summary>
