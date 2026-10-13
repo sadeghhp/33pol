@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js';
 import { useLocation, useNavigate } from '@solidjs/router';
 import { Alert, Button, ToastContainer } from '../components/primitives';
 import {
@@ -31,26 +31,31 @@ import {
   verifyConnection,
   handleApiError,
   setVerifyConnection,
+  requestConnectionRecheck,
 } from '../stores/auth';
 import { setActiveTab, setErrorsAutoRefresh, setLogsAutoRefresh, useConnectionLifecycle, useConnectionSnapshot } from '../stores/connection';
 import { subscribeHealthPolling, useHealthSignals } from '../stores/health';
 import { useSummary } from '../stores/summary';
 import { SOTUN40_PATH, clearPanels, closePanelSession, loadPanels, loadSotun40, openPanel, usePanels } from '../stores/panels';
 import { resetTenants } from '../stores/tenants';
+import { resetOwnTenantLimits } from '../stores/tenantLimits';
+import { isTenantAdmin, useSession } from '../stores/session';
 import { liveBadgeView } from './liveBadge';
 import { formatNum } from '../domain/format';
 
-const NAV = [
+/** `tenant`: also for a tenant's own admin key. `tenantOnly`: for such a key and nobody else. */
+const NAV: Array<{ key: string; label: string; path: string; Icon: Component; tenant?: boolean; tenantOnly?: boolean }> = [
   { key: 'dashboard', label: 'Overview', path: '/dashboard', Icon: IconGauge },
-  { key: 'usage', label: 'Usage & cost', path: '/usage', Icon: IconBarChart },
+  { key: 'usage', label: 'Usage & cost', path: '/usage', Icon: IconBarChart, tenant: true },
   { key: 'routing', label: 'Routing', path: '/routing', Icon: IconGitBranch },
   { key: 'tenants', label: 'Tenants', path: '/tenants', Icon: IconUsers },
-  { key: 'keys', label: 'API keys', path: '/keys', Icon: IconKey },
+  { key: 'keys', label: 'API keys', path: '/keys', Icon: IconKey, tenant: true },
   { key: 'ratelimits', label: 'Rate limits', path: '/ratelimits', Icon: IconTimer },
+  { key: 'limits', label: 'Limits', path: '/limits', Icon: IconTimer, tenant: true, tenantOnly: true },
   { key: 'logs', label: 'Logs', path: '/logs', Icon: IconFileText },
   { key: 'errors', label: 'Errors', path: '/errors', Icon: IconBug },
   { key: 'settings', label: 'Settings', path: '/settings', Icon: IconSettings },
-] as const;
+];
 
 export function Shell(props: { children: unknown }) {
   const location = useLocation();
@@ -65,6 +70,8 @@ export function Shell(props: { children: unknown }) {
   const [appVersion, setAppVersion] = createSignal('');
   const health = useHealthSignals();
   const { panels, sotun40 } = usePanels();
+  const session = useSession();
+  const nav = () => NAV.filter((item) => (isTenantAdmin() ? item.tenant : !item.tenantOnly));
 
   setVerifyConnection(verifyConnection);
   useConnectionLifecycle();
@@ -78,6 +85,8 @@ export function Shell(props: { children: unknown }) {
 
   onMount(() => {
     applyTheme(theme());
+    // A key kept from an earlier visit: ask again who it is, since its tenant may have changed.
+    requestConnectionRecheck();
     void fetch('/', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((body) => {
@@ -97,6 +106,7 @@ export function Shell(props: { children: unknown }) {
     } else clearPanels();
     // Another key may be an operator where this one was not, or the other way round.
     resetTenants();
+    resetOwnTenantLimits();
   });
 
   const setThemeMode = (mode: ThemeMode) => {
@@ -142,7 +152,7 @@ export function Shell(props: { children: unknown }) {
                 </div>
               </div>
               <nav class="rail-nav" role="tablist" aria-label="Sections">
-                <For each={NAV}>
+                <For each={nav()}>
                   {(item) => {
                     const active = () => tabFromPath(location.pathname) === item.key;
                     return (
@@ -261,6 +271,11 @@ export function Shell(props: { children: unknown }) {
                 </Show>
               </div>
               <div class="topbar-right">
+                <Show when={isTenantAdmin()}>
+                  <span class="key-tag" title="This key manages one tenant.">
+                    <span class="vc-label">tenant</span> <code>{session()?.tenantName}</code>
+                  </span>
+                </Show>
                 <span class="key-tag">
                   <span class="vc-label">key</span> <code>{keyPrefix()}</code>
                 </span>

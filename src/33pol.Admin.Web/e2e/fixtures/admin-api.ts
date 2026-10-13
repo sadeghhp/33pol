@@ -31,6 +31,11 @@ export async function installAdminApiMocks(page: Page): Promise<void> {
     const { pathname } = url;
     const method = route.request().method();
 
+    if (pathname === '/admin/api/session') {
+      await fulfillJson(route, { tenantId: 't-default', tenantSlug: 'default', tenantName: 'Default Tenant', operator: true });
+      return;
+    }
+
     if (pathname === '/admin/api/config/status') {
       await fulfillJson(route, {
         modelCount: 1,

@@ -51,9 +51,22 @@ assets are self-hosted fonts only (Alpine is not published).
 | API keys | `#/keys` | List (assignee, MTD usage, last used), create/edit metadata, per-key model access, revoke, archive/restore, permanently delete a never-used key, view usage. An Operator key sees every tenant's keys, with a Tenant column and filter (one `GET /admin/api/keys` per tenant, each with `X-33pol-Tenant`); any other admin key sees its own tenant's |
 | Tenants | `#/tenants`, `#/tenants/<id>` | One row per tenant: active keys, the shared limit in force and where it comes from (default tier, plan, or the tenant's own rule), how many of its keys carry a rule of their own, and traffic and refusals from the live usage tracker. A tenant opens to three tabs: **Keys** (create, move to another tenant, limit one key, per-key model access), **Limits** (the shared limit, and every rule that names the tenant or one of its keys, edited in the same drawers as on Rate limits) and **Model access**. Operator only; any other admin key sees its own tenant's model access here |
 | Rate limits | `#/ratelimits` | Every limit on the gateway: enforcement and adaptive switches, all scoped rules with scheduled windows, live activity, and the default and plan tiers. Keys and tenants are shown by label and name; the stored target is the tooltip |
+| Limits | `#/limits` | Only for a tenant's own admin key, in place of Rate limits: the tenant's shared limit and where it comes from, and the limits on the tenant and its keys. Read-only |
 | Logs | `#/logs` | In-memory diagnostic tail (warning and above), severity and search filters, expandable detail with hint and request ID, clear buffer |
 | Errors | `#/errors` | Persisted, grouped failures: time-range presets, model / status / code facets, occurrence drill-down with stack trace, request-ID cross-link, JSON+CSV export, clear all |
 | Settings | `#/settings` | Gateway-wide only: config status and reload, CORS origins, observability links. `#/settings?sub=ratelimits` and `?sub=access` redirect to Rate limits and Tenants |
+
+### What a tenant's own admin key sees
+
+An Admin key of the operator tenant gets every section. An Admin key of any other tenant gets
+**Usage**, **API keys** and **Limits**, all scoped to its tenant; the other sections are left out
+of the menu, and opening one by its address leads back to Usage. The tenant's name is shown beside
+the key in the top bar. The console learns which of the two a key is from `GET /admin/api/session`
+at sign-in and keeps the answer in the browser beside the key, so a reload draws the right menu at
+once.
+
+Such a key is not read-only: it can create, revoke and delete keys in its tenant and change model
+access there. It cannot read or change any limit but its own, and it cannot read another tenant.
 
 ### Monitoring panels (Grafana, Prometheus)
 
@@ -247,6 +260,8 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 | Routing — Backends | `GET /admin/api/backends` (one row per backend of each model, with `backend`, `maxContextLength`, `inFlight`), `POST /admin/api/models/{id}/backends/{name}/stop` and `/start`. See `docs/multi-backend-models.md` |
 | API keys | `GET/POST /admin/api/keys` (`?includeArchived=true` to see filed-away keys), `PATCH …/keys/{id}`, `GET …/keys/{id}/usage`, `GET …/keys/{id}/lifecycle`, `POST …/revoke`, `POST …/keys/{id}/archive` and `/unarchive`, `DELETE …/keys/{id}` (body `{ confirmKeyPrefix }`), `GET/PUT …/keys/{id}/model-grants` |
 | Tenant model access | `GET/PUT /admin/api/tenant/model-grants` (optional ceiling; empty = all registry models) |
+| Sign-in | `GET /admin/api/session` (Admin): `tenantId`, `tenantSlug`, `tenantName`, `operator`. Also the periodic session check |
+| Limits | `GET /admin/api/tenant/rate-limits` (Admin): `tenant`, `enabled`, `default`, the tenant's plan under `plans`, and the `rules` on the tenant and its keys; `GET /admin/api/keys` for the key labels |
 | Logs | `GET /admin/api/logs?limit=&level=&search=` (response carries `count`, `total`, `capacity`), `DELETE /admin/api/logs` (audited) |
 | Errors | `GET /admin/api/errors/groups`, `GET /admin/api/errors` (occurrences; `?fingerprint=`, `?requestId=`), `GET /admin/api/errors/{id}`, `GET /admin/api/errors/facets`, `GET /admin/api/errors/export?format=json\|csv`, `DELETE /admin/api/errors?confirm=true[&scope=all]` (audited) |
 

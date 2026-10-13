@@ -8,6 +8,7 @@ import {
   registerConnectionOk,
 } from './auth';
 import { setConnectionSnapshot } from './connectionWriter';
+import { SESSION_URL } from './session';
 import { applyRequestsFromSource } from './requests';
 import { applySummaryFromSource } from './summary';
 
@@ -110,7 +111,7 @@ async function pollSummaryAndRequests(): Promise<void> {
 
 async function verifyHealth(): Promise<void> {
   try {
-    await apiClient.apiJson('/admin/api/config/status');
+    await apiClient.apiJson(SESSION_URL);
     const s = snapshot();
     if (s.status === 'fail') return;
     machine?.setStatus('ok', false);

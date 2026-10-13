@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Console — a tenant's own admin key can sign in
+
+- **Sign-in no longer needs an operator key.** The console checked a key against
+  `/admin/api/config/status`, an Operator route, so the Admin key of any tenant but the operator's
+  was refused with "The API key does not have permission for this operation". It now reads
+  `GET /admin/api/session`, which any admin key may call and which says the key's tenant and
+  whether it is an operator.
+- **Such a key sees its own tenant only**: Usage & cost, API keys, and a read-only **Limits** page
+  with the tenant's shared limit and the limits on its keys. Operator pages are left out of the
+  menu and their addresses lead back to Usage.
+- **`GET /admin/api/tenant/rate-limits`** (Admin) answers the caller's part of the rate-limit
+  configuration. `/admin/api/rate-limits` and every write stay Operator-only.
+
 ### Alerts — a key's burst is named
 
 - **`GatewayKeyRequestSpike` and `GatewayKeyTokenSpike`** fire for one key that averages at least

@@ -75,6 +75,21 @@ ACTIVE ──revoke──▶ REVOKED ──archive──▶ ARCHIVED
 Every transition requires an Admin key for the owning tenant. No transition returns a key to Active:
 revocation is terminal for the credential.
 
+### What a tenant's own admin key can read about itself
+
+Two routes sit behind the **Admin** policy so that a tenant's admin can use the console:
+
+| Method | Path | Answers |
+|--------|------|---------|
+| `GET` | `/admin/api/session` | The key's own tenant (id, slug, name) and `operator`: whether it holds the Operator policy |
+| `GET` | `/admin/api/tenant/rate-limits` | The tenant's part of the rate-limit configuration, read-only |
+
+The second leaves out everything that is another tenant's: other plans, other tenants' rules and
+other tenants' keys' rules. It also leaves out the rules on a model for everyone and on the whole
+gateway, although those limit this tenant too; they describe the gateway and stay the operator's
+to show. The default tier is included, because it is the tier a tenant with no plan runs on. An
+operator may name a tenant with `X-33pol-Tenant`, as on the key routes.
+
 ### Tenants and moving keys between them
 
 A tenant is the unit that shares one rate-limit bucket, one model ceiling and one budget. These

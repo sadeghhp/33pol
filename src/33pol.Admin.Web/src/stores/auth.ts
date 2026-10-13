@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import { createApiClient, type ApiClient, type ApiError } from '../api/client';
 import type { ToastItem } from '../components/primitives';
+import { SESSION_URL, normalizeSession, setSession } from './session';
 
 const STORAGE_KEY = '33pol-admin-key';
 
@@ -46,6 +47,7 @@ export function persistApiKey(key: string): void {
 
 export function clearSession(): void {
   persistApiKey('');
+  setSession(null);
   setGlobalErrorState(null);
 }
 
@@ -113,7 +115,8 @@ export async function verifyConnection(candidateKey?: string): Promise<boolean> 
   setAuthLoading(true);
   try {
     const options = candidate ? { headers: { 'X-API-Key': candidate } } : {};
-    await apiClient.apiJson('/admin/api/config/status', options);
+    // Any admin key may read its session; the answer also says which pages the key can open.
+    setSession(normalizeSession(await apiClient.apiJson(SESSION_URL, options)));
     if (candidate) persistApiKey(candidate);
     connectionSetOk?.();
     setGlobalErrorState(null);

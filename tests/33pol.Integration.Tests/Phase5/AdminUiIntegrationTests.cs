@@ -38,9 +38,10 @@ public sealed class AdminUiIntegrationTests
         js.Should().Contain("/admin/api/summary");
         js.Should().Contain("/admin/api/requests");
         js.Should().Contain("/admin/api/live");
-        js.Should().Contain("/admin/api/config/status");
 
         var accessStores = await AdminAssetTestHelpers.GetAccessChunkAsync(client);
+        // The sign-in check: a route any admin key may read, not only an operator's.
+        accessStores.Should().Contain("/admin/api/session");
         accessStores.Should().Contain("/admin/api/keys");
         accessStores.Should().Contain("/admin/api/tenants");
         js.Should().Contain("33pol control plane");
