@@ -25,6 +25,30 @@ export interface ProviderAccessItem {
   /** A key's switch cannot be turned on while the tenant's is off. */
   tenantOpen: boolean;
   openKeyCount?: number;
+  /** USD this level (the key, or the tenant) may spend at the provider in a month; null for no cap of its own. */
+  monthlyCapUsd?: number | null;
+  spentThisMonthUsd?: number;
+  /** The tenant's cap, which a key's cannot exceed. */
+  tenantMonthlyCapUsd?: number | null;
+  tenantSpentThisMonthUsd?: number;
+  /** False for a provider whose API the gateway does not forward yet. */
+  forwardable?: boolean;
+}
+
+/**
+ * What a key's cap field holds, as a number: blank is no cap of its own. An amount above the
+ * tenant's cap is refused here as the gateway refuses it, so the reason is shown beside the field.
+ */
+export function parseKeyCap(text: string, tenantCap: number | null | undefined): { value: number | null; error: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { value: null, error: '' };
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return { value: null, error: 'Enter an amount in USD, or leave it empty.' };
+  const value = Math.round(n * 100) / 100;
+  if (tenantCap != null && value > tenantCap) {
+    return { value: null, error: `A key's cap cannot exceed its tenant's cap of $${tenantCap.toFixed(2)}.` };
+  }
+  return { value, error: '' };
 }
 
 export interface AccessCheckResult {

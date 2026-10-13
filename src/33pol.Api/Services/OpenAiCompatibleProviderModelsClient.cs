@@ -53,14 +53,70 @@ public sealed class OpenAiCompatibleProviderModelsClient(HttpClient http)
                 contextLength = ctx;
             }
 
-            results.Add(new ProviderModelListItem(id!, name, contextLength));
+            // OpenRouter publishes its prices with each model, in USD per token and as strings.
+            // A provider that publishes none leaves these null and the price is typed in.
+            decimal? input = null, output = null, cached = null, perRequest = null;
+            if (item.TryGetProperty("pricing", out var pricing) && pricing.ValueKind == JsonValueKind.Object)
+            {
+                input = PerMillion(pricing, "prompt");
+                output = PerMillion(pricing, "completion");
+                cached = PerMillion(pricing, "input_cache_read");
+                perRequest = Amount(pricing, "request");
+            }
+
+            results.Add(new ProviderModelListItem(id!, name, contextLength)
+            {
+                InputPricePerMillionTokens = input,
+                OutputPricePerMillionTokens = output,
+                CachedInputPricePerMillionTokens = cached,
+                PricePerRequest = perRequest,
+            });
         }
 
         return results;
+    }
+
+    private static decimal? PerMillion(JsonElement pricing, string name) =>
+        Amount(pricing, name) is { } perToken ? decimal.Round(perToken * 1_000_000m, 6) : null;
+
+    /// <summary>A price as a number or a numeric string. Negative means "varies"; it is not a price.</summary>
+    private static decimal? Amount(JsonElement pricing, string name)
+    {
+        if (!pricing.TryGetProperty(name, out var element))
+        {
+            return null;
+        }
+
+        decimal value;
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetDecimal(out var number))
+        {
+            value = number;
+        }
+        else if (element.ValueKind != JsonValueKind.String ||
+                 !decimal.TryParse(
+                     element.GetString(),
+                     System.Globalization.NumberStyles.Float,
+                     System.Globalization.CultureInfo.InvariantCulture,
+                     out value))
+        {
+            return null;
+        }
+
+        return value < 0m ? null : value;
     }
 }
 
 public sealed record ProviderModelListItem(
     string Id,
     string? Name,
-    int? ContextLength);
+    int? ContextLength)
+{
+    public decimal? InputPricePerMillionTokens { get; init; }
+
+    public decimal? OutputPricePerMillionTokens { get; init; }
+
+    public decimal? CachedInputPricePerMillionTokens { get; init; }
+
+    /// <summary>A flat charge per call, for models priced that way.</summary>
+    public decimal? PricePerRequest { get; init; }
+}

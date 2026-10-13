@@ -8,6 +8,18 @@ public static class GatewayHeaders
 
     public const string QuotaWarning = "X-33pol-Quota-Warning";
 
+    /// <summary>
+    /// Who served the request (<c>self-hosted</c>, <c>openrouter</c>, …): the provider of the
+    /// backend it was forwarded to.
+    /// </summary>
+    public const string Provider = "X-33pol-Provider";
+
+    /// <summary>
+    /// Present, as <c>true</c>, when a standby backend carried the request because none of the
+    /// model's primary backends could.
+    /// </summary>
+    public const string Standby = "X-33pol-Standby";
+
     /// <summary>The partition's request budget (bucket capacity: <c>rpm + burst</c>).</summary>
     /// <remarks>
     /// Vendor-prefixed rather than the conventional <c>X-RateLimit-*</c> on purpose: the response

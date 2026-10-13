@@ -281,6 +281,8 @@ After changing the JSON or datasource provisioning, restart Grafana: `docker com
 
 `GatewayProbeFailing`, `GatewayProbeCannotReachGateway` and `GatewayProbeStale` live in `33pol-probe.yml` and read the [synthetic probe](#synthetic-probe). With no probe scraped they cannot fire.
 
+`GatewayProviderCreditLow`, `GatewayProviderCreditExhausted`, `GatewayProviderKeyRejected`, `GatewayProviderSpendSpike`, `GatewayProviderTenantNearCap` and `GatewayProviderBalanceUnknown` live in `33pol-providers.yml` and read the paid-provider series: `gateway_provider_credit_remaining{provider,currency}`, `gateway_provider_credit_low_threshold{provider}`, `gateway_provider_credit_last_read_timestamp_seconds{provider}`, `gateway_provider_tenant_cap_used_ratio{provider,tenant}`, `gateway_provider_spend_dollars_total{provider}`, `gateway_provider_requests_total{provider}`, `gateway_provider_account_refusals_total{provider,upstream_status}`, `gateway_provider_spend_cap_rejections_total{provider,scope,tenant,model}` and `gateway_standby_served_total{model,provider}`. The request, error, duration, token and billed-cost series carry a `provider` label: the provider that served the request, which for one carried by a standby is not the model's own. See [the providers runbook](runbooks/providers.md).
+
 Every rule states what is wrong in `summary`, the figures in `description`, and where to read on in `runbook`, a path in this repository; a receiver decides how to show them.
 
 A rule that fires notifies nobody by itself. The compose observability profile runs Alertmanager beside Prometheus, with one receiver that needs a webhook URL before it delivers anything: see [deploy/docker/README.md](../deploy/docker/README.md#alert-delivery), which also covers the Telegram receiver and its message layout, how often each severity repeats, and which alerts hold others back. The Helm chart ships a ServiceMonitor only; routing is the cluster Alertmanager's.
@@ -288,7 +290,7 @@ A rule that fires notifies nobody by itself. The compose observability profile r
 Validate rules:
 
 ```bash
-promtool check rules deploy/prometheus/alerts/33pol.yml deploy/prometheus/alerts/33pol-scrape.yml deploy/prometheus/alerts/33pol-probe.yml
+promtool check rules deploy/prometheus/alerts/33pol.yml deploy/prometheus/alerts/33pol-scrape.yml deploy/prometheus/alerts/33pol-probe.yml deploy/prometheus/alerts/33pol-providers.yml
 promtool test rules deploy/prometheus/alerts/tests/*_test.yml
 ```
 

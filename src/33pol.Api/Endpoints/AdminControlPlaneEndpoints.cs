@@ -495,6 +495,8 @@ public static class AdminControlPlaneEndpoints
         backend = name,
         url = backend.Url,
         maxContextLength = backend.MaxContextLength,
+        priority = backend.Priority,
+        upstreamModel = backend.UpstreamModel,
         labels = backend.Labels,
     };
 }

@@ -43,8 +43,65 @@ public static class UsageJsonParser
         }
     }
 
-    /// <summary>Reads the token counts out of an already-located <c>usage</c> object.</summary>
+    /// <summary>
+    /// Reads an already-located <c>usage</c> object: the token counts, and beside them the cost
+    /// and the cached prompt tokens when the upstream reports them.
+    /// </summary>
     private static ParsedUsage FromUsageElement(JsonElement usage)
+    {
+        var tokens = ReadTokenCounts(usage);
+        var cost = TryReadCost(usage);
+        if (!tokens.HasUsage)
+        {
+            return cost is > 0m ? ParsedUsage.CostOnly(cost.Value) : ParsedUsage.None;
+        }
+
+        var cached = ReadCachedPromptTokens(usage);
+        return tokens with
+        {
+            Cost = cost,
+            // A cache count larger than the prompt is not a count of this prompt's tokens.
+            CachedPromptTokens = tokens.Kind == UsageParseKind.Split && cached <= tokens.PromptTokens ? cached : 0,
+        };
+    }
+
+    /// <summary>
+    /// <c>usage.cost</c> as OpenRouter reports it: USD for this request. Anything that is not a
+    /// non-negative number means the upstream did not report a cost, not that the request was free.
+    /// </summary>
+    private static decimal? TryReadCost(JsonElement usage)
+    {
+        if (!usage.TryGetProperty("cost", out var element) ||
+            element.ValueKind != JsonValueKind.Number ||
+            !element.TryGetDecimal(out var cost) ||
+            cost < 0m || cost > MaxPlausibleCost)
+        {
+            return null;
+        }
+
+        return cost;
+    }
+
+    /// <summary>A single request billed above this is a parsing accident, not a price.</summary>
+    private const decimal MaxPlausibleCost = 100_000m;
+
+    /// <summary>
+    /// OpenAI and OpenRouter report cached prompt tokens under <c>prompt_tokens_details</c>;
+    /// DeepSeek as <c>prompt_cache_hit_tokens</c>.
+    /// </summary>
+    private static long ReadCachedPromptTokens(JsonElement usage)
+    {
+        if (usage.TryGetProperty("prompt_tokens_details", out var details) &&
+            details.ValueKind == JsonValueKind.Object &&
+            TryReadTokenCount(details, "cached_tokens", out var cached))
+        {
+            return cached;
+        }
+
+        return TryReadTokenCount(usage, "prompt_cache_hit_tokens", out var hit) ? hit : 0;
+    }
+
+    private static ParsedUsage ReadTokenCounts(JsonElement usage)
     {
         var hasPrompt = TryReadTokenCount(usage, "prompt_tokens", out var promptTokens);
         var hasCompletion = TryReadTokenCount(usage, "completion_tokens", out var completionTokens);

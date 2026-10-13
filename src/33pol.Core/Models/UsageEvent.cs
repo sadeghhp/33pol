@@ -79,4 +79,20 @@ public sealed class UsageEvent
     public string? CostCenter { get; init; }
 
     public DateTimeOffset TimestampUtc { get; init; }
+
+    /// <summary>
+    /// Who served the request (<see cref="ModelProviders"/>): the provider of the backend it was
+    /// forwarded to, which for a request carried by a standby is not the model's own. Null on
+    /// events built before the backend was known; read as self-hosted.
+    /// </summary>
+    public string? Provider { get; init; }
+
+    /// <summary>
+    /// The charge the upstream reported for this request, in USD. When set it is the cost that is
+    /// stored; the model's price is only the fallback.
+    /// </summary>
+    public decimal? ReportedCost { get; init; }
+
+    /// <summary>Prompt tokens the upstream served from its cache; part of <see cref="PromptTokens"/>.</summary>
+    public long CachedPromptTokens { get; init; }
 }

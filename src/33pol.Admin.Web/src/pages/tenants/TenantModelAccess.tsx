@@ -1,6 +1,7 @@
 import { For, Show, createEffect, untrack } from 'solid-js';
+import { A } from '@solidjs/router';
 import { Button } from '../../components/primitives';
-import { formatNum } from '../../domain/format';
+import { formatCost, formatNum } from '../../domain/format';
 import {
   loadTenantGrants,
   saveTenantGrants,
@@ -121,12 +122,19 @@ export function TenantModelAccess(props: { tenantId?: string; tenantName?: strin
                 <span class="tag level-warning">Paid</span>
                 <span class="hint flush">
                   {p.open ? `Open · ${formatNum(p.openKeyCount ?? 0)} ${p.openKeyCount === 1 ? 'key' : 'keys'} opened` : 'Closed'}
+                  <Show when={p.open}>
+                    {' · '}
+                    {p.monthlyCapUsd == null
+                      ? `${formatCost(p.spentThisMonthUsd ?? 0)} this month, no cap`
+                      : `${formatCost(p.spentThisMonthUsd ?? 0)} of ${formatCost(p.monthlyCapUsd)} this month`}
+                  </Show>
                 </span>
                 <span class="spacer" />
                 <Show
                   when={props.tenantId}
                   fallback={<span class="hint flush">An operator can {p.open ? 'close' : 'open'} it.</span>}
                 >
+                  <A class="rl-link" href={`/providers/${encodeURIComponent(p.provider)}`}>Cap and spend</A>
                   <Button
                     variant={p.open ? 'danger' : 'secondary'}
                     size="sm"

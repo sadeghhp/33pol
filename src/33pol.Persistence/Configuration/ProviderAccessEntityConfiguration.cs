@@ -16,6 +16,9 @@ internal sealed class ProviderAccessEntityConfiguration : IEntityTypeConfigurati
             .HasMaxLength(64)
             .IsRequired();
 
+        builder.Property(p => p.MonthlyCapUsd)
+            .HasPrecision(18, 6);
+
         // Not unique: SQLite treats every NULL ApiKeyId as distinct, so the index could not hold
         // a tenant to one row per provider. The repository writes through one row instead.
         builder.HasIndex(p => new { p.TenantId, p.Provider, p.ApiKeyId });

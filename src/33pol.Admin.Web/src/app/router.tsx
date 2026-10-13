@@ -6,6 +6,8 @@ import { TENANT_HOME, isTenantAdmin } from '../stores/session';
 const OverviewPage = lazy(() => import('../pages/overview/OverviewPage'));
 const UsagePage = lazy(() => import('../pages/usage/UsagePage'));
 const RoutingPage = lazy(() => import('../pages/routing/RoutingPage'));
+const ProvidersPage = lazy(() => import('../pages/providers/ProvidersPage'));
+const ProviderDetailPage = lazy(() => import('../pages/providers/ProviderDetailPage'));
 const KeysPage = lazy(() => import('../pages/keys/KeysPage'));
 const TenantsPage = lazy(() => import('../pages/tenants/TenantsPage'));
 const TenantDetailPage = lazy(() => import('../pages/tenants/TenantDetailPage'));
@@ -32,6 +34,8 @@ export const routes: RouteDefinition[] = [
   { path: '/dashboard', component: operatorOnly(OverviewPage) },
   { path: '/usage', component: UsagePage },
   { path: '/routing', component: operatorOnly(RoutingPage) },
+  { path: '/providers', component: operatorOnly(ProvidersPage) },
+  { path: '/providers/:id', component: operatorOnly(ProviderDetailPage) },
   { path: '/tenants', component: operatorOnly(TenantsPage) },
   { path: '/tenants/:id', component: operatorOnly(TenantDetailPage) },
   { path: '/keys', component: KeysPage },

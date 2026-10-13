@@ -29,6 +29,10 @@ public static class BillingPersistenceServiceCollectionExtensions
         services.AddScoped<BillingUsageService>();
         services.AddScoped<IBillingForecastService, BillingForecastService>();
         services.Replace(ServiceDescriptor.Singleton<IBudgetEnforcementService, BillingBudgetEnforcementService>());
+        services.Replace(ServiceDescriptor.Singleton<IProviderSpendCapService>(sp => new ProviderSpendCapService(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<ProviderSpendLedger>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Pol33.Core.Configuration.BillingOptions>>())));
 
         // All three registrations must resolve the SAME instance. Registering the interface by
         // implementation type (Singleton<IUsagePersistenceHandler, BillingUsageBatchPersistenceHandler>)

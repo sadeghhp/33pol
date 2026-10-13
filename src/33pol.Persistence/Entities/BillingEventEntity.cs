@@ -27,4 +27,10 @@ public sealed class BillingEventEntity
     public double DurationMs { get; set; }
 
     public DateTimeOffset RecordedAt { get; set; }
+
+    public string? Provider { get; set; }
+
+    public long CachedPromptTokens { get; set; }
+
+    public string? CostSource { get; set; }
 }

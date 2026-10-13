@@ -56,6 +56,8 @@ public static class UsageEventFactory
             DurationMs = durationMs,
             CostCenter = tenant?.CostCenter,
             TimestampUtc = timestampUtc ?? DateTimeOffset.UtcNow,
+            ReportedCost = usage.Cost,
+            CachedPromptTokens = usage.CachedPromptTokens,
         };
 
     /// <summary>
@@ -129,7 +131,35 @@ public static class UsageEventFactory
             DurationMs = usageEvent.DurationMs,
             CostCenter = usageEvent.CostCenter ?? tenant?.CostCenter,
             TimestampUtc = usageEvent.TimestampUtc,
+            Provider = usageEvent.Provider,
+            ReportedCost = usageEvent.ReportedCost,
+            CachedPromptTokens = usageEvent.CachedPromptTokens,
         };
+
+    /// <summary>Stamps the provider of the backend the request was forwarded to.</summary>
+    public static UsageEvent WithProvider(UsageEvent usageEvent, string? provider) =>
+        string.IsNullOrWhiteSpace(provider)
+            ? usageEvent
+            : new()
+            {
+                RequestId = usageEvent.RequestId,
+                TenantId = usageEvent.TenantId,
+                ApiKeyId = usageEvent.ApiKeyId,
+                TenantSlug = usageEvent.TenantSlug,
+                ApiKeyLabel = usageEvent.ApiKeyLabel,
+                QuotaPartition = usageEvent.QuotaPartition,
+                ModelId = usageEvent.ModelId,
+                PromptTokens = usageEvent.PromptTokens,
+                CompletionTokens = usageEvent.CompletionTokens,
+                TotalTokens = usageEvent.TotalTokens,
+                TokenSource = usageEvent.TokenSource,
+                DurationMs = usageEvent.DurationMs,
+                CostCenter = usageEvent.CostCenter,
+                TimestampUtc = usageEvent.TimestampUtc,
+                Provider = provider,
+                ReportedCost = usageEvent.ReportedCost,
+                CachedPromptTokens = usageEvent.CachedPromptTokens,
+            };
 
     /// <summary>
     /// Stamps the partition key the request's quota admission check ran under, so the commit lands
@@ -154,5 +184,8 @@ public static class UsageEventFactory
                 DurationMs = usageEvent.DurationMs,
                 CostCenter = usageEvent.CostCenter,
                 TimestampUtc = usageEvent.TimestampUtc,
+                Provider = usageEvent.Provider,
+                ReportedCost = usageEvent.ReportedCost,
+                CachedPromptTokens = usageEvent.CachedPromptTokens,
             };
 }

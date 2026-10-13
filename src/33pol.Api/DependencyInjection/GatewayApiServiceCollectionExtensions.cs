@@ -25,6 +25,19 @@ public static class GatewayApiServiceCollectionExtensions
         services.TryAddSingleton(sp => Core.Providers.UpstreamEnvVarPolicy.FromOptions(
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Core.Configuration.GatewayOptions>>().Value));
         services.AddSingleton<AdminModelProvisioningService>();
+
+        // The paid providers: their credit is read in the background and their page is served
+        // from here. The reader's client is guarded like the catalogue's and never follows a
+        // redirect, since it carries the company key.
+        services.AddMemoryCache();
+        services.TryAddSingleton<Core.Providers.ProviderStatusStore>();
+        services.AddHttpClient<ProviderBalanceReader>()
+            .ConfigureHttpClient(static client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(Core.Providers.SsrfGuardingHttpHandler.CreateGuardedPrimaryHandler)
+            .AddHttpMessageHandler<Core.Providers.SsrfGuardingHttpHandler>();
+        services.AddSingleton<ProviderStatusRefreshService>();
+        services.AddHostedService(sp => sp.GetRequiredService<ProviderStatusRefreshService>());
+        services.AddScoped<ProviderAdminService>();
         services.AddSingleton<AdminModelTestService>();
         services.AddTransient<Core.Providers.SsrfGuardingHttpHandler>();
         services.AddHttpClient<OpenAiCompatibleProviderModelsClient>()

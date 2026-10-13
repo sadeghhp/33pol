@@ -34,6 +34,20 @@ public interface IRateCardRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// As above, with the cached-token and per-request prices. Either left null keeps what the
+    /// card holds, so a caller that only knows the two token prices does not erase the others.
+    /// </summary>
+    Task UpsertForModelAsync(
+        string modelId,
+        ModelPricing pricing,
+        CancellationToken cancellationToken = default) =>
+        UpsertForModelAsync(
+            modelId,
+            pricing.InputPricePerMillionTokens,
+            pricing.OutputPricePerMillionTokens,
+            cancellationToken);
+
+    /// <summary>
     /// Removes every rate card for a model. No-op when the model has none.
     /// </summary>
     Task DeleteForModelAsync(

@@ -79,7 +79,8 @@ public sealed class ChannelUsageRecorder : IUsageRecorder, IHostedService, IUsag
                 usageEvent.CompletionTokens,
                 usageEvent.TenantId is null
                     ? MetricCaller.Anonymous
-                    : MetricCaller.From(usageEvent.TenantSlug, usageEvent.ApiKeyLabel));
+                    : MetricCaller.From(usageEvent.TenantSlug, usageEvent.ApiKeyLabel),
+                usageEvent.Provider);
             return true;
         }
 

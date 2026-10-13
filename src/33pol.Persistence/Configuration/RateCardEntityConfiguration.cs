@@ -40,6 +40,12 @@ internal sealed class RateCardEntityConfiguration : IEntityTypeConfiguration<Rat
         builder.Property(r => r.OutputPricePerMillionTokens)
             .HasPrecision(18, 6);
 
+        builder.Property(r => r.CachedInputPricePerMillionTokens)
+            .HasPrecision(18, 6);
+
+        builder.Property(r => r.PricePerRequest)
+            .HasPrecision(18, 6);
+
         builder.Property(r => r.Currency)
             .HasMaxLength(3)
             .IsRequired();

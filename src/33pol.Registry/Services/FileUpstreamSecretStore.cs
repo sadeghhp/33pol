@@ -209,6 +209,13 @@ public sealed class FileUpstreamSecretStore : IUpstreamSecretStore
             }
         }
 
+        // A provider's company key is read whenever a backend names that provider's variable, so
+        // it is in use whether or not any model has been added yet.
+        foreach (var definition in ModelProviders.Paid)
+        {
+            referenced.Add(ProviderSecretKeys.StoreKey(definition.Id));
+        }
+
         if (_key is null)
         {
             return new UpstreamSecretVerification(0, [], []);

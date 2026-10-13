@@ -10,7 +10,14 @@ public sealed class RateCardCostCalculator : IRateCardCostCalculator
     public BillingCostBreakdown Calculate(
         RateCardRecord rateCard,
         long promptTokens,
-        long completionTokens)
+        long completionTokens) =>
+        Calculate(rateCard, promptTokens, completionTokens, cachedPromptTokens: 0);
+
+    public BillingCostBreakdown Calculate(
+        RateCardRecord rateCard,
+        long promptTokens,
+        long completionTokens,
+        long cachedPromptTokens)
     {
         ArgumentNullException.ThrowIfNull(rateCard);
 
@@ -21,7 +28,13 @@ public sealed class RateCardCostCalculator : IRateCardCostCalculator
                 "Token counts cannot be negative.");
         }
 
-        var inputCost = CalculateLineCost(promptTokens, rateCard.InputPricePerMillionTokens);
+        // Cached tokens are part of the prompt. A card without a cached price bills them as input.
+        var cached = rateCard.CachedInputPricePerMillionTokens is null
+            ? 0
+            : Math.Clamp(cachedPromptTokens, 0, promptTokens);
+        var inputCost = CalculateLineCost(promptTokens - cached, rateCard.InputPricePerMillionTokens)
+            + CalculateLineCost(cached, rateCard.CachedInputPricePerMillionTokens ?? 0m)
+            + rateCard.PricePerRequest;
         var outputCost = CalculateLineCost(completionTokens, rateCard.OutputPricePerMillionTokens);
 
         return new BillingCostBreakdown(
@@ -43,7 +56,7 @@ public sealed class RateCardCostCalculator : IRateCardCostCalculator
         // Conservative: without the split, price everything at the dearer of the two rates rather
         // than assuming the cheaper (input) one, matching how budget reservation bounds unknown cost.
         var rate = Math.Max(rateCard.InputPricePerMillionTokens, rateCard.OutputPricePerMillionTokens);
-        var cost = CalculateLineCost(totalTokens, rate);
+        var cost = CalculateLineCost(totalTokens, rate) + rateCard.PricePerRequest;
 
         // Attributed to output, since output is normally the dearer side and the one that varies.
         return new BillingCostBreakdown(0m, cost, cost, rateCard.Currency);

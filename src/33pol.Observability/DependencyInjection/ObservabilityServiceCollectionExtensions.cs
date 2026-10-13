@@ -72,6 +72,8 @@ public static class ObservabilityServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<ChannelUsageRecorder>());
         services.AddHostedService<GatewayBackendHealthMetricsExporter>();
         services.AddHostedService<GatewayFinOpsMetricsExporter>();
+        services.TryAddSingleton<Pol33.Core.Providers.ProviderStatusStore>();
+        services.AddHostedService<GatewayProviderMetricsExporter>();
         services.AddHostedService<GatewayCircuitBreakerMetricsExporter>();
         services.AddHostedService<GatewayRateLimitMetricsExporter>();
         services.AddHostedService<GatewayCallerStreamsMetricsExporter>();

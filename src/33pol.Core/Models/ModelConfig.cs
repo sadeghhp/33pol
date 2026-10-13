@@ -111,7 +111,57 @@ public sealed class ModelBackendConfig
     [JsonPropertyName("labels")]
     public Dictionary<string, string> Labels { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The model name sent to this backend, when it is not the model's own id: a self-hosted
+    /// <c>Qwen3.8-27B</c> is <c>qwen/qwen3.8-27b</c> at a provider. Null sends the model's id.
+    /// </summary>
+    [JsonPropertyName("upstreamModel")]
+    public string? UpstreamModel { get; set; }
+
+    /// <summary>
+    /// <see cref="BackendPriorities"/>. Primary backends share the model's traffic. A standby takes
+    /// a request only when no primary can: all of them unhealthy, stopped, or behind an open circuit.
+    /// </summary>
+    [JsonPropertyName("priority")]
+    public string Priority { get; set; } = BackendPriorities.Primary;
+
     public bool IsServing() => !ModelRouteStates.IsStopped(State);
+
+    public bool IsStandby() => BackendPriorities.IsStandby(Priority);
+}
+
+/// <summary>When a backend takes traffic: with the others (<c>primary</c>), or only when they cannot (<c>standby</c>).</summary>
+public static class BackendPriorities
+{
+    public const string Primary = "primary";
+
+    public const string Standby = "standby";
+
+    public static bool IsStandby(string? priority) =>
+        string.Equals(priority?.Trim(), Standby, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Blank is primary, which is what every backend was before the field existed.</summary>
+    public static string Normalize(string? priority) => IsStandby(priority) ? Standby : Primary;
+
+    public static bool TryNormalize(string? priority, out string normalized, out string? error)
+    {
+        error = null;
+        normalized = Primary;
+        if (string.IsNullOrWhiteSpace(priority) ||
+            string.Equals(priority.Trim(), Primary, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (IsStandby(priority))
+        {
+            normalized = Standby;
+            return true;
+        }
+
+        error = $"priority '{priority.Trim()}' is not recognised. Expected '{Primary}' or '{Standby}'.";
+        return false;
+    }
 }
 
 public sealed class UpstreamAuthConfig

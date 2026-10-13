@@ -82,6 +82,22 @@ public sealed class ModelGrantService : IModelGrantService
         return ModelGrantEvaluator.Evaluate(tenantList, keyList, providerAccess, apiKeyId, canonicalModelId, provider);
     }
 
+    public async Task<bool> IsProviderOpenAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string provider,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ModelProviders.IsPaid(provider))
+        {
+            return true;
+        }
+
+        var access = await GetProviderAccessCachedAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        return ModelGrantEvaluator.IsProviderOpen(access, null, provider) &&
+               ModelGrantEvaluator.IsProviderOpen(access, apiKeyId, provider);
+    }
+
     public void InvalidateTenantGrants(Guid tenantId) => Invalidate(TenantCacheKey(tenantId));
 
     public void InvalidateProviderAccess(Guid tenantId) => Invalidate(ProviderAccessCacheKey(tenantId));

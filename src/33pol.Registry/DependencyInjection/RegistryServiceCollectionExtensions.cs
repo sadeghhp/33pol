@@ -23,6 +23,7 @@ public static class RegistryServiceCollectionExtensions
         // registry is — not only when the admin API module happens to also be composed.
         services.TryAddSingleton(sp => UpstreamEnvVarPolicy.FromOptions(
             sp.GetRequiredService<IOptions<GatewayOptions>>().Value));
+        services.AddSingleton<IProviderCredentialSource, ProviderCredentialSource>();
         services.AddSingleton<UpstreamBearerTokenResolver>();
         services.AddSingleton<IUpstreamBearerTokenResolver>(sp => sp.GetRequiredService<UpstreamBearerTokenResolver>());
         services.AddSingleton<ModelRegistryWriter>();

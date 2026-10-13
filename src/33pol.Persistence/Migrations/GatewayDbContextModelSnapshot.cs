@@ -165,6 +165,9 @@ namespace Pol33.Persistence.Migrations
                     b.Property<Guid?>("ApiKeyId")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("CachedPromptTokens")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("CompletionTokens")
                         .HasColumnType("INTEGER");
 
@@ -172,6 +175,10 @@ namespace Pol33.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("TEXT")
                         .UseCollation("NOCASE");
+
+                    b.Property<string>("CostSource")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
 
                     b.Property<double>("DurationMs")
                         .HasColumnType("REAL");
@@ -191,6 +198,10 @@ namespace Pol33.Persistence.Migrations
 
                     b.Property<long>("PromptTokens")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
 
                     b.Property<long>("RecordedAt")
                         .HasColumnType("INTEGER");
@@ -682,6 +693,10 @@ namespace Pol33.Persistence.Migrations
                     b.Property<bool>("IsOpen")
                         .HasColumnType("INTEGER");
 
+                    b.Property<decimal?>("MonthlyCapUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -700,6 +715,73 @@ namespace Pol33.Persistence.Migrations
                     b.HasIndex("TenantId", "Provider", "ApiKeyId");
 
                     b.ToTable("provider_access", (string)null);
+                });
+
+            modelBuilder.Entity("Pol33.Persistence.Entities.ProviderSettingsEntity", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("LowBalanceUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("NewModelsStartStopped")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Provider");
+
+                    b.ToTable("provider_settings", (string)null);
+                });
+
+            modelBuilder.Entity("Pol33.Persistence.Entities.ProviderSpendDailyEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ApiKeyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Cost")
+                        .HasPrecision(18, 10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ModelId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RequestCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly>("UsageDate")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "UsageDate");
+
+                    b.HasIndex("UsageDate", "TenantId", "ApiKeyId", "Provider", "ModelId")
+                        .IsUnique();
+
+                    b.ToTable("provider_spend_daily", (string)null);
                 });
 
             modelBuilder.Entity("Pol33.Persistence.Entities.QuotaAllocationEntity", b =>
@@ -817,6 +899,10 @@ namespace Pol33.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("CachedInputPricePerMillionTokens")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
 
@@ -850,6 +936,10 @@ namespace Pol33.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("OutputPricePerMillionTokens")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PricePerRequest")
                         .HasPrecision(18, 6)
                         .HasColumnType("TEXT");
 

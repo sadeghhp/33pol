@@ -4,6 +4,8 @@ namespace Pol33.Core.Models;
 
 public static class ModelConfigValidation
 {
+    public const int MaxUpstreamModelLength = 256;
+
     public static bool TryValidate(ModelConfig model, out string? error)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -66,7 +68,14 @@ public static class ModelConfigValidation
                 return false;
             }
 
-            if (!ModelRouteStates.TryNormalize(backend.State, out _, out var stateError) ||
+            if (backend.UpstreamModel is { Length: > MaxUpstreamModelLength })
+            {
+                error = $"backend '{name}': upstreamModel must be at most {MaxUpstreamModelLength} characters.";
+                return false;
+            }
+
+            if (!BackendPriorities.TryNormalize(backend.Priority, out _, out var stateError) ||
+                !ModelRouteStates.TryNormalize(backend.State, out _, out stateError) ||
                 !ModelBackends.TryValidateLabels(backend.Labels, out stateError) ||
                 !TryValidateUpstream(backend.Url, backend.UpstreamAuth, model.Id, name!, out stateError))
             {

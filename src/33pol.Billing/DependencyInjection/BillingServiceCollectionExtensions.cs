@@ -55,6 +55,15 @@ public static class BillingServiceCollectionExtensions
         services.AddSingleton<BudgetSpendCache>();
         services.AddSingleton<IRateCardAdminService, NoOpRateCardAdminService>();
         services.AddSingleton<IBudgetEnforcementService, NoOpBudgetEnforcementService>();
+        services.AddSingleton<ProviderSpendLedger>(sp =>
+        {
+            // The same lifetime a budget reservation has: long enough for the slowest request the
+            // gateway will forward.
+            var billingOptions = sp.GetRequiredService<IOptions<BillingOptions>>().Value;
+            return new ProviderSpendLedger(
+                TimeSpan.FromSeconds(Math.Max(1, billingOptions.BudgetReservationTtlSeconds)));
+        });
+        services.AddSingleton<IProviderSpendCapService, NoOpProviderSpendCapService>();
         // Registered concretely as well: the sender service reads the dispatcher's queue, and both
         // must observe the same instance.
         services.AddSingleton<BillingWebhookDispatcher>();

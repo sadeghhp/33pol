@@ -92,6 +92,15 @@ public sealed class CachingRateCardRepository(
         cache.Remove(CacheKey(modelId));
     }
 
+    public async Task UpsertForModelAsync(
+        string modelId,
+        ModelPricing pricing,
+        CancellationToken cancellationToken = default)
+    {
+        await inner.UpsertForModelAsync(modelId, pricing, cancellationToken).ConfigureAwait(false);
+        cache.Remove(CacheKey(modelId));
+    }
+
     public async Task DeleteForModelAsync(
         string modelId,
         CancellationToken cancellationToken = default)

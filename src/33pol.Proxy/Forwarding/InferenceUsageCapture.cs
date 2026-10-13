@@ -15,6 +15,7 @@ public sealed class InferenceUsageCapture
     private readonly TenantContext? _tenant;
     private readonly string? _quotaPartition;
     private readonly long _requestBodyBytes;
+    private readonly string? _provider;
     private int _enqueued;
     private UsageEvent? _captured;
 
@@ -26,8 +27,10 @@ public sealed class InferenceUsageCapture
         DateTimeOffset startedUtc,
         TenantContext? tenant,
         long requestBodyBytes = 0,
-        string? quotaPartition = null)
+        string? quotaPartition = null,
+        string? provider = null)
     {
+        _provider = provider;
         _usageRecorder = usageRecorder;
         _metrics = metrics;
         _canonicalModelId = canonicalModelId;
@@ -200,6 +203,7 @@ public sealed class InferenceUsageCapture
                 _tenant);
 
         usageEvent = UsageEventFactory.WithQuotaPartition(usageEvent, _quotaPartition);
+        usageEvent = UsageEventFactory.WithProvider(usageEvent, _provider);
         Volatile.Write(ref _captured, usageEvent);
 
         if (_usageRecorder.Enqueue(usageEvent))

@@ -7,10 +7,12 @@ import {
   removePattern,
   saveGrants,
   setAllOfProvider,
+  setProviderCap,
   setProviderOpen,
   useKeyGrantsStore,
 } from '../stores/keyGrants';
-import { providerPattern } from '../domain/keyGrants';
+import { parseKeyCap, providerPattern } from '../domain/keyGrants';
+import { formatCost } from '../domain/format';
 import { ModelMultiSelect } from './ModelMultiSelect';
 import { IconX } from './icons';
 import { Button, Drawer } from './primitives';
@@ -57,6 +59,32 @@ export function KeyModelAccessDrawer() {
                 </label>
                 <Show when={!p.tenantOpen}>
                   <p class="hint">Closed for this tenant. An operator can open it.</p>
+                </Show>
+                <Show when={p.forwardable === false}>
+                  <p class="hint">The gateway does not forward {p.displayName}'s API yet, so opening it lets nothing through for now.</p>
+                </Show>
+                <Show when={p.tenantOpen && grants.isProviderOpen(p.provider)}>
+                  <div class="ka-cap">
+                    <label for={`ka-cap-${p.provider}`}>Monthly cap (USD)</label>
+                    <input
+                      id={`ka-cap-${p.provider}`}
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="no cap of its own"
+                      value={grants.providerCap(p.provider)}
+                      onInput={(e) => setProviderCap(p.provider, e.currentTarget.value)}
+                    />
+                  </div>
+                  <Show when={parseKeyCap(grants.providerCap(p.provider), p.tenantMonthlyCapUsd).error}>
+                    <p class="field-error">{parseKeyCap(grants.providerCap(p.provider), p.tenantMonthlyCapUsd).error}</p>
+                  </Show>
+                  <p class="hint">
+                    Spent this month: {formatCost(p.spentThisMonthUsd ?? 0)}.{' '}
+                    {p.tenantMonthlyCapUsd == null
+                      ? 'The tenant has no cap, so only this one holds the key.'
+                      : `The tenant's cap is ${formatCost(p.tenantMonthlyCapUsd)} for all of its keys together.`}
+                    {' '}At the cap the key is refused until the month ends.
+                  </p>
                 </Show>
               </>
             )}

@@ -62,6 +62,15 @@ public interface IGatewayMetricsCollector
     void RecordTokenUsage(string modelId, long promptTokens, long completionTokens, MetricCaller caller) =>
         RecordTokenUsage(modelId, promptTokens, completionTokens);
 
+    /// <summary>As above, also naming the provider that served the request.</summary>
+    void RecordTokenUsage(
+        string modelId,
+        long promptTokens,
+        long completionTokens,
+        MetricCaller caller,
+        string? provider) =>
+        RecordTokenUsage(modelId, promptTokens, completionTokens, caller);
+
     void RecordUsageParseFailure(string modelId);
 
     /// <summary>
@@ -136,6 +145,36 @@ public interface IGatewayMetricsCollector
     /// not a label: per-key spend is exported separately, capped, from the ledger.
     /// </summary>
     void RecordBilledCost(string tenantSlug, string modelId, string costCenter, double costDollars)
+    {
+    }
+
+    /// <summary>As above, also naming the provider the cost was paid to.</summary>
+    void RecordBilledCost(string tenantSlug, string modelId, string costCenter, double costDollars, string provider) =>
+        RecordBilledCost(tenantSlug, modelId, costCenter, costDollars);
+
+    /// <summary>
+    /// Cost of requests newly written to the ledger for one paid provider, and how many there
+    /// were. The series the spend-spike alert reads.
+    /// </summary>
+    void RecordProviderSpend(string provider, double costDollars, int requests)
+    {
+    }
+
+    /// <summary>
+    /// A paid provider answered a request with a status that says the account, not the request, is
+    /// the problem: 402 for no credit, 401 or 403 for a key it no longer accepts.
+    /// </summary>
+    void RecordProviderAccountRefusal(string provider, int upstreamStatus)
+    {
+    }
+
+    /// <summary>A monthly provider cap refused a request before it was forwarded.</summary>
+    void RecordSpendCapRejection(string provider, string scope, string? tenantSlug, string modelId)
+    {
+    }
+
+    /// <summary>A request was carried by a standby backend because no primary could take it.</summary>
+    void RecordStandbyServed(string modelId, string provider)
     {
     }
 

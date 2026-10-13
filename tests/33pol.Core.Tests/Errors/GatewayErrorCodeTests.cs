@@ -18,6 +18,7 @@ public sealed class GatewayErrorCodeTests
         { GatewayErrorCode.ProviderClosedForTenant, "provider_closed_for_tenant" },
         { GatewayErrorCode.ProviderClosedForKey, "provider_closed_for_key" },
         { GatewayErrorCode.ModelNotOnKeyList, "model_not_on_key_list" },
+        { GatewayErrorCode.SpendCapReached, "spend_cap_reached" },
         { GatewayErrorCode.ModelNotFound, "model_not_found" },
         { GatewayErrorCode.RateLimitExceeded, "rate_limit_exceeded" },
         { GatewayErrorCode.QuotaExceeded, "quota_exceeded" },

@@ -16,6 +16,7 @@ public enum GatewayErrorCode
     ProviderClosedForTenant,
     ProviderClosedForKey,
     ModelNotOnKeyList,
+    SpendCapReached,
     ModelNotFound,
     RateLimitExceeded,
     QuotaExceeded,

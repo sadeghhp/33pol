@@ -54,7 +54,7 @@ public sealed class ProviderAccessAdminServiceTests
 
     [Theory]
     [InlineData("self-hosted")]
-    [InlineData("openai")]
+    [InlineData("together")]
     [InlineData("")]
     public async Task OnlyAPaidKnownProvider_HasASwitch(string provider)
     {
@@ -78,7 +78,7 @@ public sealed class ProviderAccessAdminServiceTests
 
         var response = await CreateSut().GetTenantAccessAsync(TenantId);
 
-        response.Providers.Select(p => p.Provider).Should().Equal(ModelProviders.SelfHosted, ModelProviders.OpenRouter);
+        response.Providers.Select(p => p.Provider).Should().Equal(ModelProviders.All);
         var openRouter = response.Providers[1];
         openRouter.Paid.Should().BeTrue();
         openRouter.Open.Should().BeTrue();

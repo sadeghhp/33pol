@@ -37,12 +37,14 @@ public sealed class CallerLabelMetricsTests
             ["status"] = "success",
             ["tenant"] = "fanus",
             ["key"] = "Fanus-MMT-Campaign",
+            ["provider"] = "self-hosted",
         });
         recorded.Single("gateway_inference_duration_seconds").Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["model"] = "caller-ok",
             ["tenant"] = "fanus",
             ["key"] = "Fanus-MMT-Campaign",
+            ["provider"] = "self-hosted",
         });
     }
 
@@ -63,6 +65,7 @@ public sealed class CallerLabelMetricsTests
             ["code"] = "upstream_error",
             ["tenant"] = "fanus",
             ["key"] = "Fanus-MMT-Campaign",
+            ["provider"] = "self-hosted",
         });
     }
 

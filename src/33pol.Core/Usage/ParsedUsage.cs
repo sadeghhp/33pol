@@ -16,6 +16,12 @@ public enum UsageParseKind
     /// — is unknown.
     /// </summary>
     TotalOnly = 2,
+
+    /// <summary>
+    /// No token counts, but the upstream reported what the request cost (a per-call price such as
+    /// rerank). There is nothing to price by rate card and nothing to count against a token limit.
+    /// </summary>
+    CostOnly = 3,
 }
 
 /// <summary>
@@ -31,6 +37,19 @@ public enum UsageParseKind
 public readonly record struct ParsedUsage(UsageParseKind Kind, long PromptTokens, long CompletionTokens, long TotalTokens)
 {
     public static readonly ParsedUsage None = new(UsageParseKind.None, 0, 0, 0);
+
+    /// <summary>
+    /// What the upstream says it charged for the request, in USD, when it says so
+    /// (<c>usage.cost</c>). Preferred over a rate card: it already accounts for cached tokens, the
+    /// route the provider picked and prices that are not per token.
+    /// </summary>
+    public decimal? Cost { get; init; }
+
+    /// <summary>Prompt tokens the upstream served from its cache; part of <see cref="PromptTokens"/>.</summary>
+    public long CachedPromptTokens { get; init; }
+
+    public static ParsedUsage CostOnly(decimal cost) =>
+        new(UsageParseKind.CostOnly, 0, 0, 0) { Cost = cost };
 
     public static ParsedUsage Split(long promptTokens, long completionTokens) =>
         new(UsageParseKind.Split, promptTokens, completionTokens, promptTokens + completionTokens);
