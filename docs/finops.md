@@ -100,6 +100,28 @@ because budget enforcement prices every request before forwarding it. Admin edit
 entry immediately in-process; across replicas the TTL bounds staleness. Historical lookups bypass
 the cache.
 
+### Repricing stored usage
+
+A price change applies to requests from then on. To correct usage already stored at a wrong price,
+`POST /admin/api/usage/reprice` (Operator only) prices a model's ledger rows again at its **current**
+rate card:
+
+```json
+{ "modelId": "deepseek-v4-flash", "from": "2026-10-14", "to": "2026-10-17", "dryRun": true }
+```
+
+`from` and `to` are UTC days, both included, at most 366 days apart. **`dryRun` defaults to `true`**:
+the answer reports the rows found, how many would change, the token totals (cached prompt tokens
+included), the old and new cost by day and by tenant, and writes nothing. With `"dryRun": false`,
+in one write transaction it sets each changed row's cost, moves `daily_usage_rollups` by the
+difference (so the ledger/rollup reconciliation below stays balanced), and rebuilds the model's
+`provider_spend_daily` buckets for those days from the ledger. The monthly caps and budgets drop
+their cached spend for every tenant touched, and the write is audited as `usage.reprice`.
+
+Rows are priced from their stored token counts, cached prompt tokens at the card's cached price. A
+row whose cost the upstream reported (`costSource: reported`, OpenRouter) is left alone, since that
+is the provider's own charge; so is a row with no input/output split.
+
 ## Persistence pipeline
 
 1. `IUsageRecorder` enqueues `UsageEvent` after inference.
@@ -137,6 +159,27 @@ Three findings are possible:
 Metrics: `gateway_billing_reconciliation_discrepancies` (gauge — **alert on any non-zero value**), `gateway_billing_reconciliation_cost_drift` (gauge, absolute money difference), `gateway_billing_reconciliation_runs_total` (counter — a flat line means the sweep stopped running). A balanced sweep publishes zero rather than not publishing, so "healthy" stays distinguishable from "the job died".
 
 There is no admin endpoint for the full report: it spans every tenant while the admin usage surface is tenant-scoped, so serving it there would hand one tenant another's model ids, volumes and costs. Logs and metrics are the operator-level channel.
+
+### Against the provider's balance
+
+The sweep above checks the gateway against itself. For a paid provider whose balance the gateway
+can read (DeepSeek, OpenRouter), it also checks the gateway against the provider: every successful
+balance read (each `Gateway:Providers:BalancePollSeconds`, and **Read balance now**) is stored in
+`provider_balance_readings`, kept 400 days. Between each two readings, the provider spent what the
+balance fell by, and the gateway charged what its ledger rows for that provider recorded in between
+cost. A stretch in which the balance rose held a top-up; it counts on neither side.
+
+`GET /admin/api/providers/{id}/reconciliation` (Operator) reports this month in UTC, or the last
+`?days=` days: both totals, the difference (provider minus gateway) and its share of the larger,
+the readings and top-ups, and the figures by day. Providers › the provider › Spend shows it.
+
+It is flagged as drifting when the difference is at least `Gateway:Providers:DriftThresholdPercent`
+of the larger figure (default 10) **and** at least `Gateway:Providers:DriftMinimumUsd` (default 1).
+The month-to-date result is published as `gateway_provider_spend_difference_usd{provider}` and
+`gateway_provider_spend_drifting{provider}`, and `GatewayProviderSpendDrift` fires after an hour of it.
+
+The balance is the **account's**: spend by keys that do not go through the gateway shows as the
+provider taking more. A gateway that counts more points at a rate card; fix it, then reprice.
 
 **Retention:** `Billing:UsageRetentionDays` (default 90) is the configured TTL for `billing_events` and rollup history. A background purge job is not implemented in v1; operators may run scheduled SQL deletes or rely on table partitioning in production.
 

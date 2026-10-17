@@ -25,6 +25,8 @@ public sealed class GatewayDbContext : DbContext
 
     public DbSet<ProviderSettingsEntity> ProviderSettings => Set<ProviderSettingsEntity>();
 
+    public DbSet<ProviderBalanceReadingEntity> ProviderBalanceReadings => Set<ProviderBalanceReadingEntity>();
+
     public DbSet<ApiKeyLifecycleEventEntity> ApiKeyLifecycleEvents => Set<ApiKeyLifecycleEventEntity>();
 
     public DbSet<RateCardEntity> RateCards => Set<RateCardEntity>();

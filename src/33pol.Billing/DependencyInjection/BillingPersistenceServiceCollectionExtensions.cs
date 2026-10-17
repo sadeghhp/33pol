@@ -27,6 +27,7 @@ public static class BillingPersistenceServiceCollectionExtensions
 
         services.AddScoped<BillingUsagePersistenceHandler>();
         services.AddScoped<BillingUsageService>();
+        services.AddScoped<IBillingRepriceService, BillingRepriceService>();
         services.AddScoped<IBillingForecastService, BillingForecastService>();
         services.Replace(ServiceDescriptor.Singleton<IBudgetEnforcementService, BillingBudgetEnforcementService>());
         services.Replace(ServiceDescriptor.Singleton<IProviderSpendCapService>(sp => new ProviderSpendCapService(

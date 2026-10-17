@@ -227,6 +227,8 @@ namespace Pol33.Persistence.Migrations
 
                     b.HasIndex("CostCenter", "RecordedAt");
 
+                    b.HasIndex("Provider", "RecordedAt");
+
                     b.HasIndex("TenantId", "RecordedAt");
 
                     b.ToTable("billing_events", (string)null);
@@ -715,6 +717,36 @@ namespace Pol33.Persistence.Migrations
                     b.HasIndex("TenantId", "Provider", "ApiKeyId");
 
                     b.ToTable("provider_access", (string)null);
+                });
+
+            modelBuilder.Entity("Pol33.Persistence.Entities.ProviderBalanceReadingEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ReadAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Remaining")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "ReadAt");
+
+                    b.ToTable("provider_balance_readings", (string)null);
                 });
 
             modelBuilder.Entity("Pol33.Persistence.Entities.ProviderSettingsEntity", b =>

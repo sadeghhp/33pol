@@ -257,6 +257,29 @@ public sealed class ProviderAdminService(
         };
     }
 
+    /// <summary>
+    /// The provider's balance readings set beside the gateway's charges: this month (UTC) by
+    /// default, or the last <paramref name="days"/> days.
+    /// </summary>
+    public async Task<ProviderReconciliationReport> GetReconciliationAsync(
+        string provider,
+        int? days,
+        CancellationToken cancellationToken)
+    {
+        var definition = RequireProvider(provider);
+        var history = Require<IProviderBalanceHistoryRepository>();
+        var now = DateTimeOffset.UtcNow;
+        var from = days is { } span
+            ? now.AddDays(-Math.Clamp(span, 1, MaxSpendDays))
+            : new DateTimeOffset(now.UtcDateTime.Year, now.UtcDateTime.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        var threshold = ProviderStatusRefreshService.ReadThreshold(
+            services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>());
+
+        return await ProviderReconciler
+            .ReconcileAsync(history, definition.Id, from, now, threshold, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<ProviderCatalogResponse> GetCatalogAsync(
         string provider,
         string? query,

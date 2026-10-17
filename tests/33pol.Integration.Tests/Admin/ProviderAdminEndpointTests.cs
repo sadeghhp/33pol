@@ -199,6 +199,111 @@ public sealed class ProviderAdminEndpointTests
         (await ChatAsync(caller)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>
+    /// A request priced at 1 USD a token, the price then halved: a dry run says what the stored
+    /// usage would cost and changes nothing; applying it moves the provider spend behind the caps
+    /// and the usage report with it.
+    /// </summary>
+    [Fact]
+    public async Task Reprice_DryRunReports_ApplyRewritesTheSpend()
+    {
+        await using var factory = CreateFactory();
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        var admin = CreateClient(factory, AdminKey);
+        await RegisterPaidModelAsync(admin);
+        var (keyId, secret) = await CreateInferenceKeyAsync(admin);
+        var caller = CreateClient(factory, secret);
+        var tenantId = await OwnTenantIdAsync(admin);
+        (await admin.PutAsJsonAsync($"/admin/api/keys/{keyId}/model-grants", new { patterns = new[] { "openrouter:*" } }))
+            .EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/admin/api/providers/openrouter/access/{tenantId}", new { open = true }))
+            .EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/admin/api/keys/{keyId}/provider-access/openrouter", new { open = true }))
+            .EnsureSuccessStatusCode();
+
+        (await ChatAsync(caller)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await WaitForSpendAsync(admin)).Should().Be(18m);
+
+        var repriced = await admin.PatchAsJsonAsync($"/admin/api/models/{Uri.EscapeDataString(PaidModel)}", new
+        {
+            model = new { id = PaidModel, url = "http://127.0.0.1:18080", maxContextLength = 8192, provider = "openrouter" },
+            pricing = new { inputPricePerMillionTokens = 500_000m, outputPricePerMillionTokens = 500_000m },
+        });
+        repriced.StatusCode.Should().Be(HttpStatusCode.OK, await repriced.Content.ReadAsStringAsync());
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var dryRun = await admin.PostAsJsonAsync("/admin/api/usage/reprice", new { modelId = PaidModel, from = today, to = today });
+        dryRun.StatusCode.Should().Be(HttpStatusCode.OK, await dryRun.Content.ReadAsStringAsync());
+        using (var doc = JsonDocument.Parse(await dryRun.Content.ReadAsStringAsync()))
+        {
+            doc.RootElement.GetProperty("dryRun").GetBoolean().Should().BeTrue("a reprice that does not say otherwise writes nothing");
+            doc.RootElement.GetProperty("applied").GetBoolean().Should().BeFalse();
+            doc.RootElement.GetProperty("events").GetInt32().Should().Be(1);
+            doc.RootElement.GetProperty("oldTotalUsd").GetDecimal().Should().Be(18m);
+            doc.RootElement.GetProperty("newTotalUsd").GetDecimal().Should().Be(9m);
+        }
+
+        (await WaitForSpendAsync(admin)).Should().Be(18m, "the dry run changed nothing");
+
+        var applied = await admin.PostAsJsonAsync(
+            "/admin/api/usage/reprice",
+            new { modelId = PaidModel, from = today, to = today, dryRun = false });
+        applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
+        using (var doc = JsonDocument.Parse(await applied.Content.ReadAsStringAsync()))
+        {
+            doc.RootElement.GetProperty("applied").GetBoolean().Should().BeTrue();
+            doc.RootElement.GetProperty("repriced").GetInt32().Should().Be(1);
+        }
+
+        (await WaitForSpendAsync(admin)).Should().Be(9m);
+        using (var access = JsonDocument.Parse(await admin.GetStringAsync($"/admin/api/keys/{keyId}/provider-access")))
+        {
+            access.RootElement.GetProperty("providers").EnumerateArray()
+                .Single(p => p.GetProperty("provider").GetString() == "openrouter")
+                .GetProperty("spentThisMonthUsd").GetDecimal().Should().Be(9m, "the caps read the rebuilt provider spend");
+        }
+
+        using (var usage = JsonDocument.Parse(await admin.GetStringAsync($"/admin/api/usage/events?from={today}&to={today}")))
+        {
+            usage.RootElement.GetProperty("events")[0].GetProperty("totalCost").GetDecimal().Should().Be(9m);
+        }
+
+        (await admin.PostAsJsonAsync("/admin/api/usage/reprice", new { modelId = "no-such-model", from = today, to = today }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>With no company key nothing is read, so there is nothing to compare, and the report says so.</summary>
+    [Fact]
+    public async Task Reconciliation_WithoutReadings_SaysWhyThereIsNoComparison()
+    {
+        await using var factory = CreateFactory();
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        var admin = CreateClient(factory, AdminKey);
+
+        using var doc = JsonDocument.Parse(await admin.GetStringAsync("/admin/api/providers/deepseek/reconciliation"));
+
+        doc.RootElement.GetProperty("readings").GetInt32().Should().Be(0);
+        doc.RootElement.GetProperty("drifting").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("unavailable").GetString().Should().Contain("two balance readings");
+        doc.RootElement.GetProperty("threshold").GetProperty("percent").GetDecimal().Should().Be(10m);
+    }
+
+    private static async Task<decimal> WaitForSpendAsync(HttpClient admin)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            using var doc = JsonDocument.Parse(await admin.GetStringAsync("/admin/api/providers/openrouter/spend?days=7"));
+            if (doc.RootElement.GetProperty("requests").GetInt32() > 0)
+            {
+                return doc.RootElement.GetProperty("totalUsd").GetDecimal();
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException("The request's cost never reached the provider spend.");
+    }
+
     [Fact]
     public async Task ABackend_KeepsItsPriorityAndUpstreamName()
     {

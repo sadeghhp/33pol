@@ -137,6 +137,32 @@ tests:
                 cap.
               runbook: docs/runbooks/providers.md#tenant-near-cap
 
+  - name: drift alerts after an hour of the flag, and a provider within the threshold does not
+    interval: 1m
+    input_series:
+      - series: 'gateway_provider_spend_drifting{provider="deepseek"}'
+        values: '0x10 1x80'
+      - series: 'gateway_provider_spend_drifting{provider="openrouter"}'
+        values: '0x90'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: GatewayProviderSpendDrift
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: GatewayProviderSpendDrift
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              provider: deepseek
+            exp_annotations:
+              summary: deepseek spend and the gateway's charges disagree this month
+              description: >-
+                The deepseek balance fell by more than the gateway charged for its requests there,
+                or by less, past the drift threshold, for an hour. A model's rate card may be
+                wrong, or another client is spending on the same account. Providers › deepseek ›
+                Spend shows the comparison by day.
+              runbook: docs/runbooks/providers.md#spend-drift
+
   - name: a balance that stops being read alerts after half an hour
     interval: 1m
     input_series:

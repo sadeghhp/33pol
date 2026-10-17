@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Providers — reconciliation against the balance, and repricing stored usage
+
+- **The gateway's spend is checked against the provider's own.** Every balance read is kept
+  (`provider_balance_readings`, 400 days). Between each two readings the fall of the balance is set
+  beside what the gateway charged there; a stretch with a top-up counts on neither side. Providers ›
+  Spend shows both figures this month and by day, and
+  `GET /admin/api/providers/{id}/reconciliation` returns them. The balance is the account's, so
+  keys outside the gateway show as the provider taking more.
+- **Drift is flagged** past `Gateway:Providers:DriftThresholdPercent` (default 10) of the larger
+  figure and `Gateway:Providers:DriftMinimumUsd` (default 1): new gauges
+  `gateway_provider_spend_difference_usd` and `gateway_provider_spend_drifting`, and the alert
+  `GatewayProviderSpendDrift` after an hour.
+- **`POST /admin/api/usage/reprice`** (Operator) prices a model's stored usage again at its current
+  rate card, cached prompt tokens included, for a range of UTC days. It is a dry run unless
+  `"dryRun": false`; then it rewrites the ledger rows, moves the daily rollups by the difference,
+  rebuilds `provider_spend_daily` for the model, and the caps and budgets see the new figures at
+  once. Rows whose cost the provider reported are left alone. Audited as `usage.reprice`.
+- Migration `ProviderBalanceReadings`: the new table, and an index on `billing_events (Provider, RecordedAt)`.
+
 ### Console — 40sotun is the operator's
 
 - **The 40sotun link is shown to an operator key only.** A tenant's own admin key no longer sees

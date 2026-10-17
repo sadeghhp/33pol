@@ -12,6 +12,8 @@ namespace Pol33.Api.Services;
 /// Every few minutes: reads the credit of each paid provider a key is configured for, and works
 /// out how much of its monthly cap each capped tenant has used. Both land in
 /// <see cref="ProviderStatusStore"/>, which the Providers page and the alert metrics read.
+/// Each reading is also kept, so the fall of the balance can be set beside what the gateway
+/// charged over the same time (<see cref="ProviderReconciler"/>).
 /// </summary>
 public sealed class ProviderStatusRefreshService(
     IServiceScopeFactory scopeFactory,
@@ -25,6 +27,27 @@ public sealed class ProviderStatusRefreshService(
     private const int DefaultPollSeconds = 300;
 
     private const int MinPollSeconds = 30;
+
+    public const string DriftPercentKey = "Gateway:Providers:DriftThresholdPercent";
+
+    public const string DriftMinimumUsdKey = "Gateway:Providers:DriftMinimumUsd";
+
+    /// <summary>How long balance readings are kept: a year and a little, so last year's month can still be reconciled.</summary>
+    public static readonly TimeSpan ReadingRetention = TimeSpan.FromDays(400);
+
+    /// <summary>The drift threshold from configuration, falling back to <see cref="ProviderDriftThreshold.Default"/>.</summary>
+    public static ProviderDriftThreshold ReadThreshold(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var percent = decimal.TryParse(configuration[DriftPercentKey], System.Globalization.NumberStyles.Float, culture, out var p) && p >= 0m
+            ? p
+            : ProviderDriftThreshold.Default.Percent;
+        var minimum = decimal.TryParse(configuration[DriftMinimumUsdKey], System.Globalization.NumberStyles.Float, culture, out var m) && m >= 0m
+            ? m
+            : ProviderDriftThreshold.Default.MinimumUsd;
+        return new ProviderDriftThreshold(percent, minimum);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -89,7 +112,9 @@ public sealed class ProviderStatusRefreshService(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var reader = scope.ServiceProvider.GetRequiredService<ProviderBalanceReader>();
-            status.SetBalance(provider.Id, await reader.ReadAsync(provider, key!, cancellationToken).ConfigureAwait(false));
+            var reading = await reader.ReadAsync(provider, key!, cancellationToken).ConfigureAwait(false);
+            status.SetBalance(provider.Id, reading);
+            await KeepReadingAsync(scope.ServiceProvider, provider, reading, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -100,6 +125,36 @@ public sealed class ProviderStatusRefreshService(
             // The message, never the exception object: its request carries the key.
             logger.LogWarning("The {Provider} balance could not be read: {Reason}", provider.DisplayName, ex.Message);
             status.SetBalanceError(provider.Id, ex.Message);
+        }
+    }
+
+    /// <summary>Stores a successful reading for reconciliation. A failure to store it is logged; the reading itself stands.</summary>
+    private async Task KeepReadingAsync(
+        IServiceProvider services,
+        ModelProviderDefinition provider,
+        ProviderBalanceReading reading,
+        CancellationToken cancellationToken)
+    {
+        if (reading.Remaining is not { } remaining || services.GetService<IProviderBalanceHistoryRepository>() is not { } history)
+        {
+            return;
+        }
+
+        try
+        {
+            await history
+                .AddAsync(
+                    new ProviderBalanceSnapshot(provider.Id, reading.ReadAt ?? DateTimeOffset.UtcNow, remaining, reading.Currency),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The {Provider} balance reading could not be stored for reconciliation.", provider.DisplayName);
         }
     }
 
@@ -159,5 +214,20 @@ public sealed class ProviderStatusRefreshService(
         }
 
         status.SetCapUsage(usage);
+
+        if (scope.ServiceProvider.GetService<IProviderBalanceHistoryRepository>() is { } history)
+        {
+            await history.PruneAsync(now - ReadingRetention, cancellationToken).ConfigureAwait(false);
+            var threshold = ReadThreshold(configuration);
+            var monthStartUtc = new DateTimeOffset(monthStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            foreach (var provider in status.Watched)
+            {
+                status.SetReconciliation(
+                    provider,
+                    await ProviderReconciler
+                        .ReconcileAsync(history, provider, monthStartUtc, now, threshold, cancellationToken)
+                        .ConfigureAwait(false));
+            }
+        }
     }
 }

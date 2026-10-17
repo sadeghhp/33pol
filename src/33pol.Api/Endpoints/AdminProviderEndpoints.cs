@@ -23,6 +23,7 @@ public static class AdminProviderEndpoints
         group.MapGet("/{providerId}/access", GetProviderAccess);
         group.MapPut("/{providerId}/access/{tenantId:guid}", PutProviderAccess);
         group.MapGet("/{providerId}/spend", GetProviderSpend);
+        group.MapGet("/{providerId}/reconciliation", GetProviderReconciliation);
         group.MapPut("/{providerId}/settings", PutProviderSettings);
         group.MapPut("/{providerId}/key", PutProviderKey);
         group.MapDelete("/{providerId}/key", DeleteProviderKey);
@@ -98,6 +99,14 @@ public static class AdminProviderEndpoints
         CancellationToken cancellationToken) =>
         HandleAsync(async () =>
             Results.Json(await providers.GetSpendAsync(providerId, days ?? 30, cancellationToken).ConfigureAwait(false)));
+
+    private static Task<IResult> GetProviderReconciliation(
+        string providerId,
+        int? days,
+        ProviderAdminService providers,
+        CancellationToken cancellationToken) =>
+        HandleAsync(async () =>
+            Results.Json(await providers.GetReconciliationAsync(providerId, days, cancellationToken).ConfigureAwait(false)));
 
     private static Task<IResult> PutProviderSettings(
         string providerId,

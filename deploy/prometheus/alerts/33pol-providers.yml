@@ -94,6 +94,23 @@ groups:
             operator raises the cap.
           runbook: docs/runbooks/providers.md#tenant-near-cap
 
+      # The fall of the provider's balance this month against what the gateway charged over the same
+      # time. The threshold (a share and a dollar floor) is the gateway's own setting, so the rule
+      # only has to read the flag. An hour, because a top-up or a slow usage writer moves it briefly.
+      - alert: GatewayProviderSpendDrift
+        expr: gateway_provider_spend_drifting == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.provider }} spend and the gateway''s charges disagree this month'
+          description: >-
+            The {{ $labels.provider }} balance fell by more than the gateway charged for its
+            requests there, or by less, past the drift threshold, for an hour. A model's rate
+            card may be wrong, or another client is spending on the same account. Providers ›
+            {{ $labels.provider }} › Spend shows the comparison by day.
+          runbook: docs/runbooks/providers.md#spend-drift
+
       # Until the first successful read the series holds the gateway's start time, so a provider
       # that has never answered alerts too.
       - alert: GatewayProviderBalanceUnknown

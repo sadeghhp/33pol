@@ -28,6 +28,7 @@ public sealed class ProviderStatusStore
     private readonly ConcurrentDictionary<string, ProviderBalanceReading> _balances = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, decimal> _lowBalance = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _watched = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ProviderReconciliationReport> _reconciliation = new(StringComparer.OrdinalIgnoreCase);
     private volatile IReadOnlyList<ProviderTenantCapUsage> _capUsage = [];
 
     /// <summary>
@@ -78,6 +79,12 @@ public sealed class ProviderStatusStore
     public IReadOnlyList<ProviderTenantCapUsage> CapUsage => _capUsage;
 
     public void SetCapUsage(IReadOnlyList<ProviderTenantCapUsage> usage) => _capUsage = usage;
+
+    /// <summary>This month's reconciliation of the provider's balance against the gateway's charges, as of the last poll.</summary>
+    public ProviderReconciliationReport? GetReconciliation(string provider) =>
+        _reconciliation.TryGetValue(provider, out var report) ? report : null;
+
+    public void SetReconciliation(string provider, ProviderReconciliationReport report) => _reconciliation[provider] = report;
 }
 
 /// <summary>Reads the credit figures out of a provider's balance response.</summary>

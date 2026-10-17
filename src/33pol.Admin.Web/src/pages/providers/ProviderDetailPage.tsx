@@ -7,11 +7,13 @@ import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/
 import {
   capRatio,
   connectionOf,
+  describeReconciliation,
   describeTenantChange,
   formatPerMillion,
   isCreditLow,
   parseCapInput,
   type ProviderOverview,
+  type ProviderReconciliation,
   type ProviderSpendSlice,
   type ProviderTenantRow,
 } from '../../domain/providers';
@@ -20,6 +22,7 @@ import {
   addCatalogModels,
   clearProviderKey,
   findProvider,
+  loadProviderReconciliation,
   loadProviderSpend,
   loadProviderTenants,
   loadProviders,
@@ -468,7 +471,10 @@ function AccessRow(props: { provider: ProviderOverview; row: ProviderTenantRow }
 
 function SpendTab(props: { provider: ProviderOverview }) {
   const store = useProvidersStore();
-  onMount(() => void loadProviderSpend(props.provider.provider));
+  onMount(() => {
+    void loadProviderSpend(props.provider.provider);
+    if (props.provider.supportsBalance) void loadProviderReconciliation(props.provider.provider);
+  });
 
   return (
     <Show when={store.spend()} fallback={<p class="loading-hint">Loading…</p>}>
@@ -514,12 +520,98 @@ function SpendTab(props: { provider: ProviderOverview }) {
                 : `${props.provider.displayName} does not report a charge per request, so this is tokens times each model's price.`}
             </p>
           </div>
+          <Show when={props.provider.supportsBalance && store.reconciliation()}>
+            {(r) => <ReconciliationCard provider={props.provider} report={r()} />}
+          </Show>
           <SliceTable title="By tenant" first="Tenant" rows={report().byTenant} total={report().totalUsd} />
           <SliceTable title="By key" first="Key" rows={report().byKey} total={report().totalUsd} />
           <SliceTable title="By model" first="Model" rows={report().byModel} total={report().totalUsd} />
         </>
       )}
     </Show>
+  );
+}
+
+const signedCost = (value: number) => `${value < 0 ? '−' : ''}${formatCost(Math.abs(value))}`;
+
+/**
+ * What the provider says it took, from the fall of its balance, beside what the gateway charged
+ * over the same stretches. This month in UTC, like the caps.
+ */
+function ReconciliationCard(props: { provider: ProviderOverview; report: ProviderReconciliation }) {
+  const summary = () => describeReconciliation(props.report, props.provider.displayName);
+  return (
+    <div class="card">
+      <div class="toolbar">
+        <h3 class="pv-inline-title">Reconciliation, this month</h3>
+        <span class="spacer" />
+        <Show when={!props.report.unavailable}>
+          <span class={`status-chip ${props.report.drifting ? 'warn' : 'ok'}`}>
+            {props.report.drifting ? 'Drifting' : 'In line'}
+          </span>
+        </Show>
+      </div>
+      <Show when={!props.report.unavailable}>
+        <dl class="pv-stats">
+          <div class="pv-stat">
+            <dt>{props.provider.displayName} says</dt>
+            <dd>{formatCost(props.report.providerSpendUsd)}</dd>
+            <span class="pv-sub">fall of the balance</span>
+          </div>
+          <div class="pv-stat">
+            <dt>Gateway says</dt>
+            <dd>{formatCost(props.report.gatewaySpendUsd)}</dd>
+            <span class="pv-sub">its charges, same time</span>
+          </div>
+          <div class="pv-stat">
+            <dt>Difference</dt>
+            <dd classList={{ 'is-warn': props.report.drifting }}>{signedCost(props.report.differenceUsd)}</dd>
+            <span class="pv-sub">
+              {props.report.differencePercent == null ? 'nothing spent' : `${props.report.differencePercent}% of the larger`}
+            </span>
+          </div>
+          <div class="pv-stat">
+            <dt>Readings</dt>
+            <dd>{formatNum(props.report.readings)}</dd>
+            <span class="pv-sub">
+              {props.report.topUps > 0 ? `${formatNum(props.report.topUps)} with a top-up, left out` : 'no top-ups'}
+            </span>
+          </div>
+        </dl>
+      </Show>
+      <p class="notice" classList={{ warn: summary().tone === 'warn' }}>{summary().text}</p>
+      <Show when={props.report.daily.length > 0}>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Day (UTC)</th>
+                <th class="num">{props.provider.displayName}</th>
+                <th class="num">Gateway</th>
+                <th class="num">Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={[...props.report.daily].reverse()}>
+                {(day) => (
+                  <tr>
+                    <td>{day.date}</td>
+                    <td class="num">{formatCost(day.providerUsd)}</td>
+                    <td class="num">{formatCost(day.gatewayUsd)}</td>
+                    <td class="num">{signedCost(day.providerUsd - day.gatewayUsd)}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>
+      </Show>
+      <p class="hint">
+        The balance is the whole {props.provider.displayName} account's, so it also falls for keys that do not go
+        through the gateway. A stretch between two readings in which the balance rose held a top-up and counts on
+        neither side.
+      </p>
+    </div>
   );
 }
 

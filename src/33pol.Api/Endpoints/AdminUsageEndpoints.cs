@@ -40,7 +40,68 @@ public static class AdminUsageEndpoints
         group.MapGet("/events", GetEvents);
         group.MapGet("/keys", GetKeyShares);
 
+        // Rewrites stored costs across every tenant, so the operator's alone.
+        endpoints.MapPost("/admin/api/usage/reprice", RepriceAsync)
+            .RequireAuthorization(GatewayAuthPolicies.Operator);
+
         return endpoints;
+    }
+
+    /// <summary>The body of a reprice. <c>dryRun</c> defaults to true: writing takes an explicit false.</summary>
+    public sealed record RepriceBody(string? ModelId, DateOnly? From, DateOnly? To, bool? DryRun);
+
+    /// <summary>
+    /// Prices a model's stored usage again at its current rate card, for the UTC days
+    /// <c>from</c> to <c>to</c>. Without <c>dryRun: false</c> it only reports what would change.
+    /// </summary>
+    private static async Task<IResult> RepriceAsync(
+        HttpContext httpContext,
+        IServiceProvider services,
+        IAuditLogger audit,
+        [Microsoft.AspNetCore.Mvc.FromBody] RepriceBody? body,
+        CancellationToken cancellationToken)
+    {
+        if (services.GetService(typeof(IBillingRepriceService)) is not IBillingRepriceService reprice)
+        {
+            return Results.Json(
+                new { code = "persistence_disabled", message = "Repricing requires ConnectionStrings:GatewayDb." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (body?.From is not { } from || body.To is not { } to)
+        {
+            return BadRequest("invalid_range", "'from' and 'to' are required (UTC dates, both included).");
+        }
+
+        var dryRun = body.DryRun ?? true;
+        try
+        {
+            var report = await reprice
+                .RepriceAsync(new BillingRepriceRequest(body.ModelId ?? string.Empty, from, to, dryRun), cancellationToken)
+                .ConfigureAwait(false);
+
+            if (report.Applied)
+            {
+                audit.LogAdminAction(
+                    "usage.reprice",
+                    AdminActor.FromHttpContext(httpContext).ToAuditEntry(new
+                    {
+                        report.ModelId,
+                        report.From,
+                        report.To,
+                        report.Repriced,
+                        report.OldTotalUsd,
+                        report.NewTotalUsd,
+                        RateCardId = report.RateCard.Id,
+                    }));
+            }
+
+            return Results.Json(report);
+        }
+        catch (BillingRepriceException ex)
+        {
+            return Results.Json(new { code = "reprice_refused", message = ex.Message }, statusCode: ex.StatusCode);
+        }
     }
 
     /// <summary>The one filter shape every usage endpoint accepts.</summary>

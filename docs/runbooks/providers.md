@@ -67,6 +67,27 @@ Informational until 100%. At 100% the tenant's keys are refused with 403 `spend_
 until the month ends (calendar month, UTC) or an operator raises the cap on the Access tab. The
 message a caller gets says whose cap it was, the key's or the tenant's.
 
+## Spend drift
+
+`GatewayProviderSpendDrift`: this month, the provider's balance fell by an amount that differs
+from what the gateway charged for its requests there over the same time, past the threshold.
+
+The gateway keeps every balance reading (every `Gateway:Providers:BalancePollSeconds`) and
+compares, between each two readings, how far the balance fell with what its own ledger charged.
+A stretch in which the balance rose held a top-up and counts on neither side. The threshold is
+`Gateway:Providers:DriftThresholdPercent` of the larger figure (default 10) and at least
+`Gateway:Providers:DriftMinimumUsd` (default 1).
+
+1. Providers › the provider › Spend, **Reconciliation**: the two figures by day.
+2. **The provider took more**: another client spends on the same account (the balance is the
+   account's, not the gateway key's), or a request's usage never reached the ledger.
+3. **The gateway counted more**: a model's rate card is dearer than the provider's price, or
+   has no cached-input price. Fix the card (Routing › the model › Pricing), then reprice what
+   was already stored: `POST /admin/api/usage/reprice` with
+   `{"modelId": "…", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}` reports the change; add
+   `"dryRun": false` to write it. The ledger, the daily rollups and the provider spend behind
+   the caps are all updated; a row whose cost the provider reported is left alone.
+
 ## Balance unknown
 
 `GatewayProviderBalanceUnknown`: the credit has not been read for 30 minutes.

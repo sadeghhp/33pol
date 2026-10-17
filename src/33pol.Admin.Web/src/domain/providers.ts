@@ -151,3 +151,52 @@ export function formatPerMillion(value: number | null | undefined): string {
   if (value == null) return '—';
   return `$${Number(value.toFixed(4))}`;
 }
+
+/** `GET /admin/api/providers/{id}/reconciliation`: the balance's fall beside the gateway's charges. */
+export interface ProviderReconciliation {
+  provider: string;
+  currency: string;
+  windowFrom: string;
+  windowTo: string;
+  coveredFrom: string | null;
+  coveredTo: string | null;
+  readings: number;
+  topUps: number;
+  providerSpendUsd: number;
+  gatewaySpendUsd: number;
+  differenceUsd: number;
+  differencePercent: number | null;
+  drifting: boolean;
+  threshold: { percent: number; minimumUsd: number };
+  unavailable: string | null;
+  daily: Array<{ date: string; providerUsd: number; gatewayUsd: number }>;
+}
+
+/**
+ * One line on whether the two figures agree, and which way they lean when they do not. The
+ * direction says where to look: a provider that took more points outside the gateway, a gateway
+ * that counted more points at a price.
+ */
+export function describeReconciliation(
+  r: ProviderReconciliation,
+  displayName: string,
+): { tone: 'ok' | 'warn' | 'muted'; text: string } {
+  if (r.unavailable) return { tone: 'muted', text: r.unavailable };
+  const gap = `$${Math.abs(r.differenceUsd).toFixed(2)}`;
+  const share = r.differencePercent == null ? '' : ` (${r.differencePercent}%)`;
+  if (!r.drifting) {
+    return {
+      tone: 'ok',
+      text: `Within the threshold: ${gap}${share} apart, flagged from ${r.threshold.percent}% and $${r.threshold.minimumUsd.toFixed(2)}.`,
+    };
+  }
+  return r.differenceUsd > 0
+    ? {
+        tone: 'warn',
+        text: `${displayName} took ${gap}${share} more than the gateway charged. Another client may be spending on the same account, or some usage did not reach the ledger.`,
+      }
+    : {
+        tone: 'warn',
+        text: `The gateway charged ${gap}${share} more than ${displayName} took. A model's price is likely too high, or has no cached-input price; fix it, then reprice the stored usage.`,
+      };
+}

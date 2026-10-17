@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import type {
   ProviderCatalogItem,
   ProviderOverview,
+  ProviderReconciliation,
   ProviderSpendReport,
   ProviderTenantRow,
 } from '../domain/providers';
@@ -16,6 +17,7 @@ const [loadError, setLoadError] = createSignal('');
 const [tenants, setTenants] = createSignal<ProviderTenantRow[] | null>(null);
 const [spend, setSpend] = createSignal<ProviderSpendReport | null>(null);
 const [spendDays, setSpendDays] = createSignal(30);
+const [reconciliation, setReconciliation] = createSignal<ProviderReconciliation | null>(null);
 const [catalog, setCatalog] = createSignal<ProviderCatalogItem[] | null>(null);
 const [catalogTotal, setCatalogTotal] = createSignal(0);
 const [catalogError, setCatalogError] = createSignal('');
@@ -34,6 +36,7 @@ export function useProvidersStore() {
     tenants,
     spend,
     spendDays,
+    reconciliation,
     catalog,
     catalogTotal,
     catalogError,
@@ -63,6 +66,7 @@ export function resetProviderDetail(): void {
   catalogSeq++;
   setTenants(null);
   setSpend(null);
+  setReconciliation(null);
   setCatalog(null);
   setCatalogTotal(0);
   setCatalogError('');
@@ -111,6 +115,15 @@ export async function loadProviderSpend(provider: string, days = spendDays()): P
     setSpend(await apiClient.apiJson<ProviderSpendReport>(`${base(provider)}/spend?days=${days}`));
   } catch (e) {
     handleApiError(e, 'providers');
+  }
+}
+
+/** This month's reconciliation. A failure leaves the card out rather than raising a page error. */
+export async function loadProviderReconciliation(provider: string): Promise<void> {
+  try {
+    setReconciliation(await apiClient.apiJson<ProviderReconciliation>(`${base(provider)}/reconciliation`));
+  } catch {
+    setReconciliation(null);
   }
 }
 

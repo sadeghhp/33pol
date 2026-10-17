@@ -3,12 +3,59 @@ import { parseKeyCap } from './keyGrants';
 import {
   capRatio,
   connectionOf,
+  describeReconciliation,
   describeTenantChange,
   isCreditLow,
   parseCapInput,
   type ProviderOverview,
+  type ProviderReconciliation,
   type ProviderTenantRow,
 } from './providers';
+
+const reconciliation = (over: Partial<ProviderReconciliation> = {}): ProviderReconciliation => ({
+  provider: 'deepseek',
+  currency: 'USD',
+  windowFrom: '2026-10-01T00:00:00Z',
+  windowTo: '2026-10-17T12:00:00Z',
+  coveredFrom: '2026-10-14T08:00:00Z',
+  coveredTo: '2026-10-17T12:00:00Z',
+  readings: 900,
+  topUps: 0,
+  providerSpendUsd: 1.76,
+  gatewaySpendUsd: 50.45,
+  differenceUsd: -48.69,
+  differencePercent: 96.51,
+  drifting: true,
+  threshold: { percent: 10, minimumUsd: 1 },
+  unavailable: null,
+  daily: [],
+  ...over,
+});
+
+describe('describeReconciliation', () => {
+  it('points at the price when the gateway counted more', () => {
+    const s = describeReconciliation(reconciliation(), 'DeepSeek');
+    expect(s.tone).toBe('warn');
+    expect(s.text).toBe(
+      "The gateway charged $48.69 (96.51%) more than DeepSeek took. A model's price is likely too high, or has no cached-input price; fix it, then reprice the stored usage.",
+    );
+  });
+
+  it('points outside the gateway when the provider took more', () => {
+    const s = describeReconciliation(reconciliation({ differenceUsd: 5, differencePercent: 50 }), 'DeepSeek');
+    expect(s.text).toMatch(/^DeepSeek took \$5\.00 \(50%\) more than the gateway charged\./);
+  });
+
+  it('says the figures are within the threshold, and what the threshold is', () => {
+    const s = describeReconciliation(reconciliation({ drifting: false, differenceUsd: 0.2, differencePercent: 2 }), 'DeepSeek');
+    expect(s).toEqual({ tone: 'ok', text: 'Within the threshold: $0.20 (2%) apart, flagged from 10% and $1.00.' });
+  });
+
+  it('passes on why there is no comparison', () => {
+    const s = describeReconciliation(reconciliation({ unavailable: 'At least two balance readings are needed.' }), 'DeepSeek');
+    expect(s).toEqual({ tone: 'muted', text: 'At least two balance readings are needed.' });
+  });
+});
 
 const provider = (over: Partial<ProviderOverview> = {}): ProviderOverview => ({
   provider: 'openrouter',
