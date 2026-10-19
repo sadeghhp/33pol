@@ -1,9 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { A, useSearchParams } from '@solidjs/router';
 import { Button, Field, Select } from '../../components/primitives';
 import { IconActivity, IconBarChart, IconClock, IconDollarSign, IconDownload, IconHash, IconKey } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
 import { fetchAllKeys } from '../../stores/keys';
+import { useModelOptions } from '../../stores/modelOptions';
 import { loadProviders, useProvidersStore } from '../../stores/providers';
 import { isTenantAdmin } from '../../stores/session';
 import {
@@ -18,7 +19,12 @@ export default function UsagePage() {
   const store = useUsageStore();
   const [params] = useSearchParams();
   const [keyOptions, setKeyOptions] = createSignal<{ value: string; label: string }[]>([]);
-  const [modelOptions, setModelOptions] = createSignal<{ value: string; label: string }[]>([]);
+  const registryModels = useModelOptions();
+  const modelOptions = createMemo(() => {
+    const ids = new Set([...registryModels.modelIds(), ...store.reportModelIds()]);
+    if (store.modelId()) ids.add(store.modelId());
+    return [...ids].sort((a, b) => a.localeCompare(b)).map((id) => ({ value: id, label: id }));
+  });
   // What was paid to outside providers this month, whatever range the report below is set to.
   // An operator's view: a tenant's own key cannot read the providers.
   const paid = useProvidersStore();
@@ -28,6 +34,7 @@ export default function UsagePage() {
   onMount(async () => {
     applyHashUsageParams(params);
     activateUsagePage();
+    void registryModels.load({ force: true });
     if (!isTenantAdmin()) void loadProviders();
     try {
       // Every tenant's keys for an operator: the report spans all tenants, so its filter must too.
@@ -71,16 +78,6 @@ export default function UsagePage() {
         anonymous,
       };
     });
-  });
-
-  createEffect(() => {
-    const roll = store.rollup();
-    const models = new Set<string>();
-    for (const r of roll) {
-      const m = String(r.modelId ?? r.model ?? '');
-      if (m) models.add(m);
-    }
-    setModelOptions([...models].map((m) => ({ value: m, label: m })));
   });
 
   const loading = () => store.phase() === 'loading';

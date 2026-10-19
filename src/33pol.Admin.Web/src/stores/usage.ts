@@ -26,6 +26,7 @@ const [loadedSnapshot, setLoadedSnapshot] = createSignal<UsageSnapshot | null>(n
 const [eventsCursor, setEventsCursor] = createSignal<string | null>(null);
 const [eventsHasMore, setEventsHasMore] = createSignal(false);
 const [rollup, setRollup] = createSignal<Record<string, unknown>[]>([]);
+const [reportModelIds, setReportModelIds] = createSignal<string[]>([]);
 const [events, setEvents] = createSignal<Record<string, unknown>[]>([]);
 const [keyShares, setKeyShares] = createSignal<Record<string, unknown> | null>(null);
 const [summary, setSummary] = createSignal<Record<string, unknown> | null>(null);
@@ -126,6 +127,7 @@ export function useUsageStore() {
     },
     loadedSnapshot,
     rollup,
+    reportModelIds,
     events,
     keyShares,
     summary,
@@ -166,8 +168,16 @@ export async function loadReport(): Promise<void> {
     if (usageData) {
       // The gateway sends `rollups`; `rollup` is kept for older builds.
       const rows = usageData.rollups ?? usageData.rollup;
-      const roll = Array.isArray(rows) ? rows.slice(0, ROLLUP_CAP) : [];
-      setRollup(roll);
+      const allRows = Array.isArray(rows) ? rows : [];
+      // Filter choices must include models beyond the detail table's display cap.
+      // Keep the other choices when applying a model filter, including retired models.
+      const models = new Set<string>(snap.modelId ? reportModelIds() : []);
+      for (const row of allRows) {
+        const id = String(row.modelId ?? row.model ?? '');
+        if (id) models.add(id);
+      }
+      setReportModelIds([...models].sort((a, b) => a.localeCompare(b)));
+      setRollup(allRows.slice(0, ROLLUP_CAP));
       setSummary(usageData);
     }
     setKeyShares(keysData);
