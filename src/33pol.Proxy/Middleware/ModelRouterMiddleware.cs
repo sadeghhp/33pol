@@ -616,7 +616,12 @@ public sealed class ModelRouterMiddleware
                 upstreamBearerToken: upstreamBearerToken,
                 // Where the client's model value sits in the body. Lets an alias be swapped for the
                 // canonical id by splicing bytes rather than rebuilding the document.
-                modelValueRange: requestInfo.ModelValueRange);
+                modelValueRange: requestInfo.ModelValueRange)
+            {
+                // A paid provider charges for the answer whether or not the client stays for it, so
+                // the gateway stays for it instead and records what was charged.
+                CompleteUpstreamOnClientCancel = ModelProviders.IsPaid(servedProvider),
+            };
 
             // The forwarder owns both deadlines (header timeout vs response-idle timeout) and reports
             // which one fired through its return value, so RequestAborted is left as the client's
@@ -898,6 +903,11 @@ public sealed class ModelRouterMiddleware
                 // Leaving the lease unrecorded abandons the probe on dispose.
                 inferenceScope.SetClientCanceled();
                 _metricsCollector.RecordForwardAttempt(modelConfig.Id, "client_canceled");
+
+                // A paid upstream was read to its end after the client left, so its usage is on the
+                // way to the ledger and settles the reservations, as a served request's does.
+                settledByUsage = usageCapture.HasEnqueuedUsage;
+                servedByUpstream = usageCapture.HasEnqueuedUsage && context.Response.StatusCode < StatusCodes.Status400BadRequest;
                 RecordRecentRequest(
                     context,
                     modelConfig.Id,

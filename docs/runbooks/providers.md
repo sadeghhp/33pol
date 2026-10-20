@@ -80,7 +80,9 @@ A stretch in which the balance rose held a top-up and counts on neither side. Th
 
 1. Providers › the provider › Spend, **Reconciliation**: the two figures by day.
 2. **The provider took more**: another client spends on the same account (the balance is the
-   account's, not the gateway key's), or a request's usage never reached the ledger.
+   account's, not the gateway key's), or a request's usage never reached the ledger. Before the
+   fix for canceled requests, every `client_canceled` request on a paid model was billed by the
+   provider and recorded as nothing; check `gateway_usage_parse_failures_total` for the model.
 3. **The gateway counted more**: a model's rate card is dearer than the provider's price, or
    has no cached-input price. For a provider with peak hours (DeepSeek), the card must hold the
    **off-peak** price: the gateway doubles it at peak itself. A card holding the peak price counts

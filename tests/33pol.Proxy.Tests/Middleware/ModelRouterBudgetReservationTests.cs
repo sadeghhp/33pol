@@ -92,6 +92,26 @@ public sealed class ModelRouterBudgetReservationTests
     }
 
     /// <summary>
+    /// A client that left while a paid upstream was read to its end still produced a usage event:
+    /// that event settles the reservation, exactly as a served request's does.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_ClientCanceledWithUsage_DoesNotReleaseReservationItself()
+    {
+        var budget = CreateBudgetEnforcement();
+        var usageRecorder = Substitute.For<IUsageRecorder>();
+        usageRecorder.Enqueue(Arg.Any<UsageEvent>()).Returns(true);
+
+        await RunAsync(
+            budget,
+            CreateForwarderReturning(ForwarderError.RequestCanceled, enqueueUsage: true),
+            usageRecorder);
+
+        usageRecorder.Received(1).Enqueue(Arg.Any<UsageEvent>());
+        budget.DidNotReceive().ReleaseReservation(Arg.Any<string>());
+    }
+
+    /// <summary>
     /// A 2xx whose body carried no parseable usage produces no usage event, so nothing downstream
     /// will ever settle the reservation. The router has to release it.
     /// </summary>

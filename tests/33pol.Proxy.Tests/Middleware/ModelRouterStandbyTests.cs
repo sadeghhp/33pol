@@ -61,6 +61,22 @@ public sealed class ModelRouterStandbyTests
         harness.Metrics.Received(1).RecordStandbyServed("Qwen3-27B", ModelProviders.OpenRouter);
     }
 
+    /// <summary>
+    /// Only a paid provider's request outlives its client: it is billed anyway, and finishing it is
+    /// how its usage is recorded. A self-hosted backend still stops with the client.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task OnlyAPaidProvidersRequest_IsCompletedAfterTheClientLeaves(bool primaryHealthy, bool completed)
+    {
+        var harness = new Harness(primaryHealthy, keyOpenedForProvider: true);
+
+        await harness.RunAsync();
+
+        harness.CompletedOnClientCancel.Should().Be(completed);
+    }
+
     /// <summary>The standby is sent the name it knows the model by, not the gateway's.</summary>
     [Fact]
     public async Task TheStandbyIsSentItsOwnNameForTheModel()
@@ -179,6 +195,8 @@ public sealed class ModelRouterStandbyTests
 
         public string? ForwardedTo { get; private set; }
 
+        public bool? CompletedOnClientCancel { get; private set; }
+
         public string? ForwardedBody { get; private set; }
 
         public async Task<DefaultHttpContext> RunAsync()
@@ -286,6 +304,7 @@ public sealed class ModelRouterStandbyTests
                 {
                     var context = call.ArgAt<HttpContext>(0);
                     ForwardedTo = call.ArgAt<string>(1);
+                    CompletedOnClientCancel = call.ArgAt<StreamingHttpTransformer>(3).CompleteUpstreamOnClientCancel;
 
                     // What the transformer would put on the wire for this backend.
                     using var outbound = new HttpRequestMessage(HttpMethod.Post, ForwardedTo)

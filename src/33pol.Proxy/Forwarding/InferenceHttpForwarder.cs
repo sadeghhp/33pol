@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
@@ -75,6 +76,14 @@ public sealed class InferenceHttpForwarder(
     {
         var destinationPrefix = InferenceDestinationBuilder.ToForwarderDestination(modelUrl);
 
+        // Which token the upstream exchange observes. Normally the client's: a client that leaves
+        // takes the upstream request with it. For a provider that charges whatever happens to the
+        // answer, the client leaving only ends the writes to it; the response is still read to its
+        // end, so its usage is captured (see StreamingHttpTransformer.CompleteUpstreamOnClientCancel).
+        // The header and idle deadlines bound that read exactly as they bound any other.
+        var completeUpstream = transformer.CompleteUpstreamOnClientCancel;
+        var upstreamToken = completeUpstream ? CancellationToken.None : cancellationToken;
+
         // The outbound URI is derived once, by the transformer's request step below.
         using var requestMessage = new HttpRequestMessage(new HttpMethod(context.Request.Method), (Uri?)null);
 
@@ -115,7 +124,7 @@ public sealed class InferenceHttpForwarder(
         // returns as soon as headers arrive, so it never reaches the body. The client is configured
         // with an infinite HttpClient.Timeout, so the two linked-token filters below are the only
         // cancellation sources here.
-        using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(upstreamToken);
         headerCts.CancelAfter(timeouts.HeaderTimeout);
         var headerPhaseStarted = Stopwatch.GetTimestamp();
 
@@ -126,7 +135,7 @@ public sealed class InferenceHttpForwarder(
                 .SendAsync(requestMessage, completionOption, headerCts.Token)
                 .ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !completeUpstream)
         {
             return ForwarderError.RequestCanceled;
         }
@@ -166,6 +175,9 @@ public sealed class InferenceHttpForwarder(
             // written over them carried the upstream's Content-Type/Content-Length and vendor headers.
             List<string>? copiedHeaderNames = null;
             BodyProgress? progress = null;
+
+            // Set when the client left while the upstream exchange is being completed without it.
+            var clientGone = completeUpstream && cancellationToken.IsCancellationRequested;
             try
             {
                 context.Response.StatusCode = (int)responseMessage.StatusCode;
@@ -176,7 +188,7 @@ public sealed class InferenceHttpForwarder(
                 }
 
                 var transformBody = await transformer
-                    .TransformResponseAsync(context, responseMessage, cancellationToken)
+                    .TransformResponseAsync(context, responseMessage, upstreamToken)
                     .ConfigureAwait(false);
 
                 if (!transformBody || responseMessage.Content is null)
@@ -186,10 +198,17 @@ public sealed class InferenceHttpForwarder(
 
                 copiedHeaderNames = CopyResponseHeaders(context, responseMessage, isStreaming);
 
-                if (isStreaming)
+                if (isStreaming && !clientGone)
                 {
                     ApplyStreamingResponseHeaders(context);
-                    await context.Response.StartAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        await context.Response.StartAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (completeUpstream && IsClientFailure(ex, cancellationToken))
+                    {
+                        clientGone = true;
+                    }
                 }
 
                 // Body phase, for streaming and non-streaming alike. Two allowances govern it.
@@ -214,7 +233,7 @@ public sealed class InferenceHttpForwarder(
                 // the write on the client's abort token alone made it unbounded unless the host
                 // happened to enforce a response data rate.
                 var firstByteAllowance = timeouts.FirstByteTimeout(Stopwatch.GetElapsedTime(headerPhaseStarted));
-                using var deadline = new UpstreamReadDeadline(cancellationToken, timeouts.StreamIdleTimeout);
+                using var deadline = new UpstreamReadDeadline(upstreamToken, timeouts.StreamIdleTimeout);
                 deadline.Arm(firstByteAllowance);
 
                 // An upstream error body is the only thing that says *why* a model rejected a call
@@ -243,9 +262,18 @@ public sealed class InferenceHttpForwarder(
                             deadline,
                             flushEachChunk: isStreaming,
                             timeouts.EffectiveDownstreamWriteTimeout,
-                            cancellationToken)
+                            cancellationToken,
+                            readToEndWithoutClient: completeUpstream,
+                            clientAlreadyGone: clientGone)
                         .ConfigureAwait(false);
                     StashSnippet(context, snippet);
+
+                    // The whole answer was read, but the client had left: still a cancellation,
+                    // with the usage of the answer it walked away from captured.
+                    if (completeUpstream && cancellationToken.IsCancellationRequested)
+                    {
+                        return ForwarderError.RequestCanceled;
+                    }
                 }
                 catch (OperationCanceledException) when (deadline.Fired)
                 {
@@ -571,6 +599,11 @@ public sealed class InferenceHttpForwarder(
     /// The client's disconnect token. The write observes it alongside its own deadline; the upstream
     /// read observes <paramref name="deadline"/> instead.
     /// </param>
+    /// <param name="readToEndWithoutClient">
+    /// When the client goes away or stops reading, stop writing to it but keep reading the upstream
+    /// to its end, then report the client's failure. The upstream deadline still governs every read.
+    /// </param>
+    /// <param name="clientAlreadyGone">The client left before the body phase; nothing is written.</param>
     /// <exception cref="DownstreamWriteTimeoutException">
     /// A single write to the client outlived <paramref name="downstreamWriteTimeout"/> without the
     /// client having disconnected — it is still holding the socket open and not reading.
@@ -589,10 +622,17 @@ public sealed class InferenceHttpForwarder(
         UpstreamReadDeadline deadline,
         bool flushEachChunk,
         TimeSpan downstreamWriteTimeout,
-        CancellationToken clientToken)
+        CancellationToken clientToken,
+        bool readToEndWithoutClient = false,
+        bool clientAlreadyGone = false)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
         var firstByteWritten = false;
+
+        // What ended the writes to the client, kept to be reported once the upstream is read out.
+        var clientFailure = clientAlreadyGone
+            ? ExceptionDispatchInfo.Capture(new OperationCanceledException(clientToken))
+            : null;
         try
         {
             while (true)
@@ -618,28 +658,24 @@ public sealed class InferenceHttpForwarder(
 
                 snippet?.Append(buffer.AsSpan(0, read));
 
-                // A source per write rather than one re-armed across the loop: a shared source can be
-                // cancelled by its timer in the instant between a write completing and the re-arm,
-                // which would fail the *next* write for a client that is reading perfectly well. One
-                // source per write cannot carry stale cancellation into a later operation at all.
-                using (var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(clientToken))
+                if (clientFailure is not null)
                 {
-                    writeDeadline.CancelAfter(downstreamWriteTimeout);
-                    try
-                    {
-                        await destination.WriteAsync(buffer.AsMemory(0, read), writeDeadline.Token).ConfigureAwait(false);
-                        if (flushEachChunk)
-                        {
-                            await destination.FlushAsync(writeDeadline.Token).ConfigureAwait(false);
-                        }
-                    }
-                    catch (OperationCanceledException) when (!clientToken.IsCancellationRequested)
-                    {
-                        // The client is still connected and still not reading. A disconnect takes
-                        // precedence when both have happened: it is the root cause, and the caller
-                        // must keep reporting it as a cancellation rather than a gateway timeout.
-                        throw new DownstreamWriteTimeoutException(downstreamWriteTimeout);
-                    }
+                    // Reading out an answer nobody receives: the upstream producing is the only
+                    // progress there is, so it rearms the deadline.
+                    deadline.OnChunkForwarded();
+                    continue;
+                }
+
+                try
+                {
+                    await WriteToClientAsync(destination, buffer.AsMemory(0, read), flushEachChunk, downstreamWriteTimeout, clientToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (readToEndWithoutClient && IsClientFailure(ex, clientToken))
+                {
+                    clientFailure = ExceptionDispatchInfo.Capture(ex);
+                    deadline.OnChunkForwarded();
+                    continue;
                 }
 
                 // Counted only once the bytes are actually with the client, so a write that timed out
@@ -656,12 +692,52 @@ public sealed class InferenceHttpForwarder(
                     onFirstByteWritten?.Invoke();
                 }
             }
+
+            clientFailure?.Throw();
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
     }
+
+    private static async Task WriteToClientAsync(
+        Stream destination,
+        ReadOnlyMemory<byte> chunk,
+        bool flush,
+        TimeSpan downstreamWriteTimeout,
+        CancellationToken clientToken)
+    {
+        // A source per write rather than one re-armed across the loop: a shared source can be
+        // cancelled by its timer in the instant between a write completing and the re-arm,
+        // which would fail the *next* write for a client that is reading perfectly well. One
+        // source per write cannot carry stale cancellation into a later operation at all.
+        using var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(clientToken);
+        writeDeadline.CancelAfter(downstreamWriteTimeout);
+        try
+        {
+            await destination.WriteAsync(chunk, writeDeadline.Token).ConfigureAwait(false);
+            if (flush)
+            {
+                await destination.FlushAsync(writeDeadline.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (!clientToken.IsCancellationRequested)
+        {
+            // The client is still connected and still not reading. A disconnect takes
+            // precedence when both have happened: it is the root cause, and the caller
+            // must keep reporting it as a cancellation rather than a gateway timeout.
+            throw new DownstreamWriteTimeoutException(downstreamWriteTimeout);
+        }
+    }
+
+    /// <summary>
+    /// Whether a failure writing to the client is the client's doing: it disconnected (a write or
+    /// start that failed, or the abort token), or it stopped reading.
+    /// </summary>
+    private static bool IsClientFailure(Exception exception, CancellationToken clientToken) =>
+        exception is DownstreamWriteTimeoutException or IOException ||
+        (exception is OperationCanceledException && clientToken.IsCancellationRequested);
 
     /// <summary>Response-body bytes delivered to the client so far. Mutable on purpose: the count must survive the exception that ends the copy.</summary>
     private sealed class BodyProgress
