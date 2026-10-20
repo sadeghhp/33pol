@@ -25,9 +25,11 @@ public sealed class ProviderSpendCapService(
     IServiceScopeFactory scopeFactory,
     ProviderSpendLedger ledger,
     IOptions<BillingOptions> billingOptions,
-    Func<DateTimeOffset>? clock = null) : IProviderSpendCapService
+    Func<DateTimeOffset>? clock = null,
+    PeakPricingPolicy? peakPricing = null) : IProviderSpendCapService
 {
     private readonly Func<DateTimeOffset> _clock = clock ?? (static () => DateTimeOffset.UtcNow);
+    private readonly PeakPricingPolicy _peakPricing = peakPricing ?? PeakPricingPolicy.None;
     private readonly ConcurrentDictionary<string, Snapshot> _snapshots = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _generations = new(StringComparer.Ordinal);
 
@@ -57,7 +59,7 @@ public sealed class ProviderSpendCapService(
 
         var estimate = tenantCap is null && keyCap is null
             ? 0m
-            : await EstimateMaxCostAsync(canonicalModelId, requestedMaxTokens, requestBodyBytes, cancellationToken)
+            : await EstimateMaxCostAsync(provider, canonicalModelId, requestedMaxTokens, requestBodyBytes, cancellationToken)
                 .ConfigureAwait(false);
 
         var keyScope = ProviderSpendLedger.KeyScope(apiKeyId, provider);
@@ -187,6 +189,7 @@ public sealed class ProviderSpendCapService(
     /// with no price, which then only an already exhausted cap refuses.
     /// </summary>
     private async Task<decimal> EstimateMaxCostAsync(
+        string provider,
         string canonicalModelId,
         long? requestedMaxTokens,
         long requestBodyBytes,
@@ -204,13 +207,16 @@ public sealed class ProviderSpendCapService(
             return 0m;
         }
 
+        var now = _clock();
         var rateCard = await rateCards
-            .GetActiveForModelAsync(canonicalModelId, _clock(), cancellationToken)
+            .GetActiveForModelAsync(canonicalModelId, now, cancellationToken)
             .ConfigureAwait(false);
+
+        // At the price the request will be charged if it starts now: the peak one in peak hours.
         return rateCard is null
             ? 0m
             : EstimateMaxCost(
-                rateCard,
+                _peakPricing.Apply(rateCard, provider, now),
                 requestedMaxTokens,
                 requestBodyBytes,
                 billingOptions.Value.BudgetReservationDefaultMaxTokens);

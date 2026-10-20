@@ -39,6 +39,9 @@ public sealed class BillingRepriceReport
     /// <summary>Rows with no token split to price (an upstream that reported only a total, or nothing).</summary>
     public int SkippedNoTokens { get; init; }
 
+    /// <summary>Repriced rows that ran in the serving provider's peak hours, priced at its peak rate.</summary>
+    public int PeakEvents { get; init; }
+
     public long PromptTokens { get; init; }
 
     public long CachedPromptTokens { get; init; }

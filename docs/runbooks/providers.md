@@ -82,7 +82,11 @@ A stretch in which the balance rose held a top-up and counts on neither side. Th
 2. **The provider took more**: another client spends on the same account (the balance is the
    account's, not the gateway key's), or a request's usage never reached the ledger.
 3. **The gateway counted more**: a model's rate card is dearer than the provider's price, or
-   has no cached-input price. Fix the card (Routing › the model › Pricing), then reprice what
+   has no cached-input price. For a provider with peak hours (DeepSeek), the card must hold the
+   **off-peak** price: the gateway doubles it at peak itself. A card holding the peak price counts
+   every hour twice over. If instead the provider took more mostly on
+   weekday mornings UTC, check `Billing:PeakPricing` (see [FinOps › Peak hours](../finops.md#peak-hours)),
+   and that Providers › DeepSeek › Models does not say the holiday calendar is missing this year. Fix the card (Routing › the model › Pricing), then reprice what
    was already stored: `POST /admin/api/usage/reprice` with
    `{"modelId": "…", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}` reports the change; add
    `"dryRun": false` to write it. The ledger, the daily rollups and the provider spend behind

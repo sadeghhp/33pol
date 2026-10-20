@@ -21,12 +21,17 @@ public interface IBudgetEnforcementService
     /// traffic the input is the dominant cost — concurrent large-prompt requests could overshoot a
     /// hard cap many times over while each reserved a few thousand output tokens.
     /// </param>
+    /// <param name="provider">
+    /// Who will serve the request, so the estimate is at that provider's peak price in its peak
+    /// hours. Null or a provider with no peak hours prices it at the rate card.
+    /// </param>
     ValueTask<BudgetCheckResult> TryReserveAsync(
         string? tenantId,
         string requestId,
         string canonicalModelId,
         long? requestedMaxTokens,
         long requestBodyBytes,
+        string? provider,
         CancellationToken cancellationToken = default);
 
     /// <summary>Releases a reservation taken by <see cref="TryReserveAsync"/> (no-op if unknown).</summary>

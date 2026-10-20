@@ -25,7 +25,9 @@ public sealed class BillingRepriceServiceTests
     private readonly IBillingRepriceStore _store = Substitute.For<IBillingRepriceStore>();
     private readonly IProviderSpendCapService _caps = Substitute.For<IProviderSpendCapService>();
 
-    private BillingRepriceService CreateService(params BillingEventRecord[] events)
+    private BillingRepriceService CreateService(params BillingEventRecord[] events) => CreateService(null, events);
+
+    private BillingRepriceService CreateService(PeakPricingPolicy? peakPricing, params BillingEventRecord[] events)
     {
         var rateCards = Substitute.For<IRateCardRepository>();
         rateCards.GetActiveForModelAsync(Model, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(Card);
@@ -45,7 +47,8 @@ public sealed class BillingRepriceServiceTests
             new RateCardCostCalculator(),
             registry,
             new BudgetSpendCache(new MemoryCache(new MemoryCacheOptions())),
-            _caps);
+            _caps,
+            peakPricing);
     }
 
     /// <summary>A row as the gateway priced it at the flat 1 USD per million it had for this model.</summary>
@@ -62,6 +65,37 @@ public sealed class BillingRepriceServiceTests
             CostSource = source,
         };
     }
+
+    /// <summary>
+    /// A row is repriced at the rate it ran at: DeepSeek's peak price for a request that started in
+    /// its peak hours, the rate card otherwise, and the rate card for another provider at any hour.
+    /// </summary>
+    [Fact]
+    public async Task ARowThatRanAtThePeak_IsRepricedAtThePeakPrice()
+    {
+        var policy = new PeakPricingPolicy(new Dictionary<string, Pol33.Core.Configuration.PeakPricingOptions>
+        {
+            ["deepseek"] = new() { Multiplier = 2m, Days = [Day.DayOfWeek], WindowsUtc = ["01:00-04:00"] },
+        });
+        var peak = Row(1_000_000, 0, 0) with { RecordedAt = At(2, 0) };
+        var offPeak = Row(1_000_000, 0, 0) with { RecordedAt = At(12, 0) };
+        var otherProvider = Row(1_000_000, 0, 0) with { RecordedAt = At(2, 0), Provider = "openrouter" };
+        var service = CreateService(policy, peak, offPeak, otherProvider);
+
+        var report = await service.RepriceAsync(new BillingRepriceRequest(Model, Day, Day, DryRun: false), default);
+
+        report.PeakEvents.Should().Be(1);
+        report.NewTotalUsd.Should().Be(0.30m + 0.15m + 0.15m);
+        await _store.Received(1).ApplyAsync(
+            Model, Day, Day,
+            Arg.Is<IReadOnlyList<BillingEventCostUpdate>>(u =>
+                u.Single(x => x.EventId == peak.Id).TotalCost == 0.30m &&
+                u.Single(x => x.EventId == offPeak.Id).TotalCost == 0.15m),
+            Arg.Any<CancellationToken>());
+    }
+
+    private static DateTimeOffset At(int hour, int minute) =>
+        new(Day.ToDateTime(new TimeOnly(hour, minute)), TimeSpan.Zero);
 
     [Fact]
     public async Task ADryRun_ReportsTheNewCost_AndWritesNothing()

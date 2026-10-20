@@ -163,7 +163,7 @@ public sealed class ModelRouterStandbyTests
                 .Returns(keyOpenedForProvider);
 
             Budget.TryReserveAsync(
-                    Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<long?>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+                    Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<long?>(), Arg.Any<long>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(BudgetCheckResult.Allowed);
             SpendCaps.TryReserveAsync(
                     Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),

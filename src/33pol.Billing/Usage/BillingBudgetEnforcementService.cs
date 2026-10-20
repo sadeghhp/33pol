@@ -12,8 +12,11 @@ public sealed class BillingBudgetEnforcementService(
     IServiceScopeFactory scopeFactory,
     BudgetReservationLedger reservationLedger,
     BudgetSpendCache spendCache,
-    IOptions<BillingOptions> billingOptions) : IBudgetEnforcementService
+    IOptions<BillingOptions> billingOptions,
+    PeakPricingPolicy? peakPricing = null) : IBudgetEnforcementService
 {
+    private readonly PeakPricingPolicy _peakPricing = peakPricing ?? PeakPricingPolicy.None;
+
     public async ValueTask<BudgetCheckResult> CheckBeforeForwardAsync(
         string? tenantId,
         CancellationToken cancellationToken = default)
@@ -61,6 +64,7 @@ public sealed class BillingBudgetEnforcementService(
         string canonicalModelId,
         long? requestedMaxTokens,
         long requestBodyBytes,
+        string? provider,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(requestId) || !Guid.TryParse(tenantId, out var parsedTenantId))
@@ -111,6 +115,7 @@ public sealed class BillingBudgetEnforcementService(
 
         var estimate = await EstimateMaxCostAsync(
                 scope,
+                provider,
                 canonicalModelId,
                 requestedMaxTokens,
                 requestBodyBytes,
@@ -188,6 +193,7 @@ public sealed class BillingBudgetEnforcementService(
     /// </remarks>
     private async Task<decimal> EstimateMaxCostAsync(
         AsyncServiceScope scope,
+        string? provider,
         string canonicalModelId,
         long? requestedMaxTokens,
         long requestBodyBytes,
@@ -199,13 +205,17 @@ public sealed class BillingBudgetEnforcementService(
             return 0m; // unpriced: cannot estimate, so do not block
         }
 
+        var now = DateTimeOffset.UtcNow;
         var rateCard = await rateCards
-            .GetActiveForModelAsync(canonicalModelId, DateTimeOffset.UtcNow, cancellationToken)
+            .GetActiveForModelAsync(canonicalModelId, now, cancellationToken)
             .ConfigureAwait(false);
         if (rateCard is null)
         {
             return 0m;
         }
+
+        // At the price the request will be charged if it starts now: the peak one in peak hours.
+        rateCard = _peakPricing.Apply(rateCard, provider, now);
 
         var maxOutputTokens = requestedMaxTokens is > 0
             ? requestedMaxTokens.Value

@@ -514,6 +514,7 @@ public sealed class ModelRouterMiddleware
                 modelConfig.Id,
                 requestInfo.MaxTokens,
                 requestBodyBytes,
+                servedProvider,
                 context.RequestAborted).ConfigureAwait(false);
             if (!budgetReservation.IsAllowed)
             {

@@ -90,6 +90,7 @@ public static class AdminUsageEndpoints
                         report.From,
                         report.To,
                         report.Repriced,
+                        report.PeakEvents,
                         report.OldTotalUsd,
                         report.NewTotalUsd,
                         RateCardId = report.RateCard.Id,

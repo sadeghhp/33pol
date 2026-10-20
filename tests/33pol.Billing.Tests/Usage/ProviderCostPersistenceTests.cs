@@ -133,13 +133,62 @@ public sealed class ProviderCostPersistenceTests
         new RateCardCostCalculator().Calculate(card, 1_000_000, 0, cachedPromptTokens: 600_000).TotalCost.Should().Be(2m);
     }
 
+    /// <summary>
+    /// DeepSeek charges twice the rate card in its peak hours, and only DeepSeek does: the same
+    /// request carried by another provider at the same moment is priced at the card.
+    /// </summary>
+    [Theory]
+    [InlineData(ModelProviders.DeepSeek, "2026-10-20T02:00:00Z", 2)]
+    [InlineData(ModelProviders.DeepSeek, "2026-10-20T12:00:00Z", 1)]
+    [InlineData(ModelProviders.OpenRouter, "2026-10-20T02:00:00Z", 1)]
+    [InlineData(ModelProviders.SelfHosted, "2026-10-20T02:00:00Z", 1)]
+    public async Task AtTheServingProvidersPeak_TheTokensCostItsPeakPrice(string provider, string atUtc, int factor)
+    {
+        var harness = new Harness(inputPrice: 2m, outputPrice: 8m, cachedInputPrice: 0.5m, peakPricing: DeepSeekWeekdayMornings);
+        var at = DateTimeOffset.Parse(atUtc, System.Globalization.CultureInfo.InvariantCulture);
+
+        await harness.Handler.PersistAsync(
+            Event("r1", provider, promptTokens: 1_000_000, completionTokens: 500_000, cachedTokens: 600_000, timestampUtc: at));
+
+        harness.Appended.Single().TotalCost.Should().Be((0.8m + 0.3m + 4m) * factor);
+    }
+
+    /// <summary>The ledger records a request when it ends; the provider prices it by when it started.</summary>
+    [Fact]
+    public async Task ARequestThatStartedAtPeak_AndEndedAfter_IsAPeakOne()
+    {
+        var harness = new Harness(inputPrice: 0m, outputPrice: 1m, peakPricing: DeepSeekWeekdayMornings);
+
+        await harness.Handler.PersistAsync(Event(
+            "r1",
+            ModelProviders.DeepSeek,
+            promptTokens: 0,
+            completionTokens: 1_000_000,
+            timestampUtc: new DateTimeOffset(2026, 10, 20, 4, 1, 0, TimeSpan.Zero),
+            durationMs: 120_000));
+
+        harness.Appended.Single().TotalCost.Should().Be(2m);
+    }
+
+    private static readonly PeakPricingPolicy DeepSeekWeekdayMornings = new(new Dictionary<string, Pol33.Core.Configuration.PeakPricingOptions>
+    {
+        [ModelProviders.DeepSeek] = new()
+        {
+            Multiplier = 2m,
+            Days = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday],
+            WindowsUtc = ["01:00-04:00", "06:00-10:00"],
+        },
+    });
+
     private static UsageEvent Event(
         string requestId,
         string? provider,
         decimal? reportedCost = null,
         long promptTokens = 100,
         long completionTokens = 50,
-        long cachedTokens = 0) =>
+        long cachedTokens = 0,
+        DateTimeOffset? timestampUtc = null,
+        double durationMs = 0) =>
         new()
         {
             RequestId = requestId,
@@ -151,7 +200,8 @@ public sealed class ProviderCostPersistenceTests
             CachedPromptTokens = cachedTokens,
             ReportedCost = reportedCost,
             Provider = provider,
-            TimestampUtc = DateTimeOffset.UtcNow,
+            TimestampUtc = timestampUtc ?? DateTimeOffset.UtcNow,
+            DurationMs = durationMs,
         };
 
     private static RateCardRecord Card(decimal inputPrice, decimal outputPrice) =>
@@ -160,7 +210,12 @@ public sealed class ProviderCostPersistenceTests
 
     private sealed class Harness
     {
-        public Harness(decimal? inputPrice, decimal? outputPrice, decimal? cachedInputPrice = null, bool appendSucceeds = true)
+        public Harness(
+            decimal? inputPrice,
+            decimal? outputPrice,
+            decimal? cachedInputPrice = null,
+            bool appendSucceeds = true,
+            PeakPricingPolicy? peakPricing = null)
         {
             var billingEvents = Substitute.For<IBillingEventRepository>();
             billingEvents.TryAppendAsync(Arg.Any<BillingEventRecord>(), Arg.Any<CancellationToken>())
@@ -198,7 +253,8 @@ public sealed class ProviderCostPersistenceTests
                 new BudgetReservationLedger(TimeSpan.FromMinutes(2)),
                 NullLogger<BillingUsagePersistenceHandler>.Instance,
                 providerSpend: Spend,
-                spendCaps: Caps);
+                spendCaps: Caps,
+                peakPricing: peakPricing);
         }
 
         public BillingUsagePersistenceHandler Handler { get; }

@@ -19,6 +19,24 @@ export interface ProviderOverview {
   openKeyCount: number;
   spentThisMonthUsd: number;
   requestsThisMonth: number;
+  /** The hours the provider bills more for; absent or null when it charges the same at every hour. */
+  peakPricing?: ProviderPeakPricing | null;
+}
+
+/** A provider's peak hours. The model's price is the off-peak one; peak is that times `multiplier`. */
+export interface ProviderPeakPricing {
+  multiplier: number;
+  effectiveFromUtc: string | null;
+  /** English day names, Monday first. */
+  days: string[];
+  /** `HH:mm-HH:mm` in UTC, the end excluded. */
+  windowsUtc: string[];
+  /** The holiday calendar whose days off have no peak hours, e.g. `china`. */
+  holidayCalendar: string | null;
+  /** Days with no peak hours from today to the end of next year. */
+  upcomingExcludedDates: string[];
+  /** This year and next, where the calendar has no holidays for them yet. */
+  yearsWithoutHolidays: number[];
 }
 
 export interface ProviderBalance {
@@ -150,6 +168,35 @@ export function describeTenantChange(
 export function formatPerMillion(value: number | null | undefined): string {
   if (value == null) return '—';
   return `$${Number(value.toFixed(4))}`;
+}
+
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** "Monday to Friday" for a run of days, otherwise the days listed. */
+function describeDays(days: string[]): string {
+  const at = days.map((d) => WEEK.indexOf(d));
+  const run = at.length > 2 && at.every((d, i) => d >= 0 && (i === 0 || d === at[i - 1] + 1));
+  return run ? `${days[0]} to ${days[days.length - 1]}` : days.join(', ');
+}
+
+/**
+ * What the provider's peak hours do to the prices on its page, or null when it has none. Names the
+ * years whose holidays are not known yet: China announces them late in the year before, and until
+ * a calendar update brings them every weekday of that year is priced with its peak hours.
+ */
+export function describePeakPricing(
+  p: ProviderOverview,
+  thisYear = new Date().getUTCFullYear(),
+): { text: string; missingYear: number | null; missingIsThisYear: boolean } | null {
+  const peak = p.peakPricing;
+  if (!peak || !peak.windowsUtc.length || !peak.days.length) return null;
+  const windows = peak.windowsUtc.map((w) => w.replace('-', '–'));
+  const hours = windows.length > 1 ? `${windows.slice(0, -1).join(', ')} and ${windows[windows.length - 1]}` : windows[0];
+  const text =
+    `${p.displayName} bills ${Number(peak.multiplier.toFixed(4))}× the model's price ${describeDays(peak.days)}, ` +
+    `${hours} UTC, except on its public holidays. The prices here are the off-peak ones.`;
+  const missing = [...(peak.yearsWithoutHolidays ?? [])].sort((a, b) => a - b);
+  return { text, missingYear: missing[0] ?? null, missingIsThisYear: missing[0] === thisYear };
 }
 
 /** `GET /admin/api/providers/{id}/reconciliation`: the balance's fall beside the gateway's charges. */

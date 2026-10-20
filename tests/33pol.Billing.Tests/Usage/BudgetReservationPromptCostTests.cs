@@ -31,7 +31,7 @@ public sealed class BudgetReservationPromptCostTests
         var expectedPromptCost = UsageEventFactoryPromptCost(promptBytes, InputPricePerMillion);
 
         var result = await service.TryReserveAsync(
-            tenantId.ToString(), "req-1", "gpt-4o", requestedMaxTokens: 100, requestBodyBytes: promptBytes);
+            tenantId.ToString(), "req-1", "gpt-4o", requestedMaxTokens: 100, requestBodyBytes: promptBytes, provider: null);
 
         result.IsAllowed.Should().BeTrue();
         ledger.GetOutstanding(tenantId).Should().BeGreaterThanOrEqualTo(expectedPromptCost);
@@ -44,11 +44,11 @@ public sealed class BudgetReservationPromptCostTests
 
         var withoutPrompt = new BudgetReservationLedger(TimeSpan.FromMinutes(10));
         await CreateService(tenantId, 10_000m, withoutPrompt)
-            .TryReserveAsync(tenantId.ToString(), "req-1", "gpt-4o", 100, requestBodyBytes: 0);
+            .TryReserveAsync(tenantId.ToString(), "req-1", "gpt-4o", 100, requestBodyBytes: 0, provider: null);
 
         var withPrompt = new BudgetReservationLedger(TimeSpan.FromMinutes(10));
         await CreateService(tenantId, 10_000m, withPrompt)
-            .TryReserveAsync(tenantId.ToString(), "req-1", "gpt-4o", 100, requestBodyBytes: 4L * 1024 * 1024);
+            .TryReserveAsync(tenantId.ToString(), "req-1", "gpt-4o", 100, requestBodyBytes: 4L * 1024 * 1024, provider: null);
 
         withPrompt.GetOutstanding(tenantId)
             .Should().BeGreaterThan(withoutPrompt.GetOutstanding(tenantId));
@@ -69,7 +69,7 @@ public sealed class BudgetReservationPromptCostTests
         // admits roughly ten of them and no more.
         const long promptBytes = 4L * 1024 * 1024;
         var results = await Task.WhenAll(Enumerable.Range(0, 40).Select(i =>
-            service.TryReserveAsync(tenantId.ToString(), $"req-{i}", "gpt-4o", 16, promptBytes).AsTask()));
+            service.TryReserveAsync(tenantId.ToString(), $"req-{i}", "gpt-4o", 16, promptBytes, provider: null).AsTask()));
 
         results.Count(r => r.IsAllowed).Should().BeLessThan(
             40,
@@ -85,9 +85,31 @@ public sealed class BudgetReservationPromptCostTests
             registerRateCard: false);
 
         var result = await service.TryReserveAsync(
-            tenantId.ToString(), "req-1", "unpriced", 100, requestBodyBytes: 40L * 1024 * 1024);
+            tenantId.ToString(), "req-1", "unpriced", 100, requestBodyBytes: 40L * 1024 * 1024, provider: null);
 
         result.IsAllowed.Should().BeTrue("an unpriced model cannot be estimated, so it must not block");
+    }
+
+    /// <summary>A request the provider serves at its peak price reserves that price.</summary>
+    [Fact]
+    public async Task TryReserveAsync_InTheProvidersPeakHours_ReservesThePeakPrice()
+    {
+        var tenantId = Guid.NewGuid();
+        var alwaysPeak = new PeakPricingPolicy(new Dictionary<string, Pol33.Core.Configuration.PeakPricingOptions>
+        {
+            ["deepseek"] = new() { Multiplier = 2m, Days = [.. Enum.GetValues<DayOfWeek>()], WindowsUtc = ["00:00-24:00"] },
+        });
+
+        var flat = new BudgetReservationLedger(TimeSpan.FromMinutes(10));
+        await CreateService(tenantId, 10_000m, flat, peakPricing: alwaysPeak)
+            .TryReserveAsync(tenantId.ToString(), "req-1", "gpt-4o", 100, requestBodyBytes: 4096, provider: "openrouter");
+
+        var peak = new BudgetReservationLedger(TimeSpan.FromMinutes(10));
+        await CreateService(tenantId, 10_000m, peak, peakPricing: alwaysPeak)
+            .TryReserveAsync(tenantId.ToString(), "req-1", "gpt-4o", 100, requestBodyBytes: 4096, provider: "deepseek");
+
+        flat.GetOutstanding(tenantId).Should().BeGreaterThan(0m);
+        peak.GetOutstanding(tenantId).Should().Be(flat.GetOutstanding(tenantId) * 2);
     }
 
     private static decimal UsageEventFactoryPromptCost(long bytes, decimal pricePerMillion) =>
@@ -97,7 +119,8 @@ public sealed class BudgetReservationPromptCostTests
         Guid tenantId,
         decimal limit,
         BudgetReservationLedger ledger,
-        bool registerRateCard = true)
+        bool registerRateCard = true,
+        PeakPricingPolicy? peakPricing = null)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -130,6 +153,6 @@ public sealed class BudgetReservationPromptCostTests
                     UpdatedAt: DateTimeOffset.UtcNow));
         }
 
-        return BillingBudgetEnforcementServiceTestsHelper.CreateService(budgets, rollups, ledger, rateCards);
+        return BillingBudgetEnforcementServiceTestsHelper.CreateService(budgets, rollups, ledger, rateCards, peakPricing: peakPricing);
     }
 }

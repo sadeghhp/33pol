@@ -44,6 +44,21 @@ public sealed class ProviderAdminService(
             ? definition
             : throw new ProviderAdminException($"Unknown provider '{provider}'.", 404);
 
+    private static ProviderPeakPricingDto? ToDto(PeakPricingPolicy? policy, string provider, DateOnly today) =>
+        policy?.Describe(provider) is not { } schedule
+            ? null
+            : new ProviderPeakPricingDto
+            {
+                Multiplier = schedule.Multiplier,
+                EffectiveFromUtc = schedule.EffectiveFromUtc,
+                // Monday first, as the week is read, rather than the enum's Sunday.
+                Days = [.. schedule.Days.OrderBy(d => ((int)d + 6) % 7).Select(d => d.ToString())],
+                WindowsUtc = schedule.WindowsUtc,
+                HolidayCalendar = schedule.HolidayCalendar,
+                UpcomingExcludedDates = policy.UpcomingDaysOff(provider, today),
+                YearsWithoutHolidays = policy.YearsWithoutHolidays(provider, today),
+            };
+
     public async Task<ProviderListResponse> ListAsync(CancellationToken cancellationToken)
     {
         var settings = await ListSettingsAsync(cancellationToken).ConfigureAwait(false);
@@ -51,6 +66,7 @@ public sealed class ProviderAdminService(
         var (monthStart, today) = CurrentMonth();
         var spendRepository = services.GetService<IProviderSpendRepository>();
         var accessRepository = services.GetService<IProviderAccessRepository>();
+        var peakPricing = services.GetService<PeakPricingPolicy>();
 
         var items = new List<ProviderOverviewItem>(ModelProviders.Paid.Count);
         foreach (var definition in ModelProviders.Paid)
@@ -91,6 +107,7 @@ public sealed class ProviderAdminService(
                 OpenKeyCount = access.Count(a => a.ApiKeyId is not null && a.IsOpen),
                 SpentThisMonthUsd = spend.Sum(s => s.Cost),
                 RequestsThisMonth = spend.Sum(s => s.RequestCount),
+                PeakPricing = ToDto(peakPricing, definition.Id, today),
             });
         }
 

@@ -3,11 +3,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Pol33.Billing.Aggregates;
 using Pol33.Billing.Forecast;
+using Pol33.Billing.Holidays;
 using Pol33.Billing.RateCards;
 using Pol33.Billing.Reconciliation;
 using Pol33.Billing.Usage;
 using Pol33.Billing.Webhooks;
 using Pol33.Core.Abstractions;
+using Pol33.Core.Billing;
 using Pol33.Core.Configuration;
 
 namespace Pol33.Billing.DependencyInjection;
@@ -31,6 +33,10 @@ public static class BillingServiceCollectionExtensions
         services.AddHttpClient(BillingWebhookSenderHostedService.HttpClientName)
             .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddSingleton<IRateCardCostCalculator, RateCardCostCalculator>();
+        services.AddSingleton<IHolidayCalendar, ChinaHolidayCalendar>();
+        services.AddSingleton(sp => new PeakPricingPolicy(
+            sp.GetRequiredService<IOptions<BillingOptions>>().Value.PeakPricing,
+            sp.GetServices<IHolidayCalendar>()));
         services.AddSingleton<IDailyUsageRollupAggregator, DailyUsageRollupAggregator>();
         services.AddSingleton<BudgetReservationLedger>(sp =>
         {

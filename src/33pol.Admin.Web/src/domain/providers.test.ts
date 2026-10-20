@@ -3,6 +3,7 @@ import { parseKeyCap } from './keyGrants';
 import {
   capRatio,
   connectionOf,
+  describePeakPricing,
   describeReconciliation,
   describeTenantChange,
   isCreditLow,
@@ -112,6 +113,54 @@ describe('connectionOf', () => {
 
   it('says a speech provider is not callable yet, whatever its key', () => {
     expect(connectionOf(provider({ forwardable: false })).label).toBe('Not callable yet');
+  });
+});
+
+describe('describePeakPricing', () => {
+  const deepseek = (over: Partial<NonNullable<ProviderOverview['peakPricing']>> = {}) =>
+    provider({
+      provider: 'deepseek',
+      displayName: 'DeepSeek',
+      peakPricing: {
+        multiplier: 2,
+        effectiveFromUtc: '2026-08-16T16:00:00Z',
+        days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+        windowsUtc: ['01:00-04:00', '06:00-10:00'],
+        holidayCalendar: 'china',
+        upcomingExcludedDates: ['2027-01-01'],
+        yearsWithoutHolidays: [],
+        ...over,
+      },
+    });
+
+  it('says when the price is multiplied, and that the prices shown are the off-peak ones', () => {
+    expect(describePeakPricing(deepseek())).toEqual({
+      text: "DeepSeek bills 2× the model's price Monday to Friday, 01:00–04:00 and 06:00–10:00 UTC, except on its public holidays. The prices here are the off-peak ones.",
+      missingYear: null,
+      missingIsThisYear: false,
+    });
+  });
+
+  it('lists days that are not a run', () => {
+    expect(describePeakPricing(deepseek({ days: ['Monday', 'Wednesday'], windowsUtc: ['01:00-04:00'] }))?.text).toContain(
+      'Monday, Wednesday, 01:00–04:00 UTC',
+    );
+  });
+
+  it('names the first year whose holidays are not known yet', () => {
+    expect(describePeakPricing(deepseek({ yearsWithoutHolidays: [2027] }), 2026)).toMatchObject({
+      missingYear: 2027,
+      missingIsThisYear: false,
+    });
+    expect(describePeakPricing(deepseek({ yearsWithoutHolidays: [2027, 2026] }), 2026)).toMatchObject({
+      missingYear: 2026,
+      missingIsThisYear: true,
+    });
+  });
+
+  it('is nothing for a provider that charges the same at every hour', () => {
+    expect(describePeakPricing(provider())).toBeNull();
+    expect(describePeakPricing(provider({ peakPricing: null }))).toBeNull();
   });
 });
 

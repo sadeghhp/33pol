@@ -139,13 +139,34 @@ public sealed class ProviderSpendCapServiceTests
     private static ProviderSpendRecord Spent(Guid apiKeyId, decimal cost) =>
         new(DateOnly.FromDateTime(DateTime.UtcNow), TenantId, apiKeyId, Provider, Model, cost, 1);
 
+    /// <summary>
+    /// In the provider's peak hours a request is held against the cap at the peak price, so a cap
+    /// with room for one off-peak request has none for the same request at peak.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-10-20T12:00:00Z", true)]
+    [InlineData("2026-10-20T02:00:00Z", false)]
+    public async Task TheReservation_IsAtThePeakPrice_InPeakHours(string nowUtc, bool allowed)
+    {
+        var now = DateTimeOffset.Parse(nowUtc, System.Globalization.CultureInfo.InvariantCulture);
+        var policy = new PeakPricingPolicy(new Dictionary<string, PeakPricingOptions>
+        {
+            [Provider] = new() { Multiplier = 2m, Days = [DayOfWeek.Tuesday], WindowsUtc = ["01:00-04:00"] },
+        });
+        var harness = new Harness(() => now, policy);
+        harness.SetAccess(Access(null, 0.006m), Access(KeyId, null));
+        harness.SetPrice(input: 0m, output: 1m); // 4,000 output tokens: 0.004 off-peak, 0.008 at peak
+
+        (await harness.ReserveAsync("r1")).IsAllowed.Should().Be(allowed);
+    }
+
     private sealed class Harness
     {
         private readonly IProviderAccessRepository _access = Substitute.For<IProviderAccessRepository>();
         private readonly IProviderSpendRepository _spend = Substitute.For<IProviderSpendRepository>();
         private readonly IRateCardRepository _rateCards = Substitute.For<IRateCardRepository>();
 
-        public Harness()
+        public Harness(Func<DateTimeOffset>? clock = null, PeakPricingPolicy? peakPricing = null)
         {
             SetAccess();
             SetSpend();
@@ -157,7 +178,9 @@ public sealed class ProviderSpendCapServiceTests
             Service = new ProviderSpendCapService(
                 services.GetRequiredService<IServiceScopeFactory>(),
                 new ProviderSpendLedger(TimeSpan.FromMinutes(5)),
-                Options.Create(new BillingOptions()));
+                Options.Create(new BillingOptions()),
+                clock,
+                peakPricing);
         }
 
         public ProviderSpendCapService Service { get; }
