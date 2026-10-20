@@ -104,4 +104,89 @@ public sealed class BillingOptionsValidationTests
 
         errors.Should().ContainSingle().Which.Should().StartWith(BillingOptions.SectionName + ".");
     }
+
+    [Fact]
+    public void Validate_PeakPricingForAPaidProvider_ReturnsNoErrors()
+    {
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing("deepseek", Schedule()));
+
+        errors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("deep-seek")]
+    [InlineData("self-hosted")]
+    public void Validate_PeakPricingForNoPaidProvider_ReturnsError(string provider)
+    {
+        // A misspelt id would match no request and leave every peak hour at the off-peak price.
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing(provider, Schedule()));
+
+        errors.Should().ContainSingle(e => e.Contains(provider, StringComparison.Ordinal) && e.Contains("no paid provider", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    [InlineData(101)]
+    public void Validate_PeakMultiplierOutOfRange_ReturnsError(int multiplier)
+    {
+        var schedule = Schedule();
+        schedule.Multiplier = multiplier;
+
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing("deepseek", schedule));
+
+        errors.Should().Contain(e => e.Contains(nameof(PeakPricingOptions.Multiplier), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_PeakMultiplierWithNoWindows_ReturnsError()
+    {
+        var schedule = Schedule();
+        schedule.WindowsUtc = [];
+
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing("deepseek", schedule));
+
+        errors.Should().ContainSingle(e => e.Contains("at least one day and one window", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_MalformedPeakWindow_ReturnsError()
+    {
+        var schedule = Schedule();
+        schedule.WindowsUtc = ["01:00-04:00", "22:00-02:00"];
+
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing("deepseek", schedule));
+
+        errors.Should().ContainSingle(e => e.Contains("22:00-02:00", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_AnUnknownHolidayCalendar_ReturnsError()
+    {
+        var schedule = Schedule();
+        schedule.HolidayCalendar = "iran";
+
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing("deepseek", schedule));
+
+        errors.Should().ContainSingle(e => e.Contains("'iran' is not a holiday calendar", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_AMultiplierOfOneWithNoWindows_ReturnsNoErrors()
+    {
+        // Peak priced as off-peak: nothing to check.
+        var errors = BillingOptionsValidation.Validate(WithPeakPricing("deepseek", new PeakPricingOptions { Multiplier = 1m }));
+
+        errors.Should().BeEmpty();
+    }
+
+    private static BillingOptions WithPeakPricing(string provider, PeakPricingOptions schedule) =>
+        new() { PeakPricing = { [provider] = schedule } };
+
+    private static PeakPricingOptions Schedule() => new()
+    {
+        Multiplier = 2m,
+        Days = [DayOfWeek.Monday, DayOfWeek.Friday],
+        WindowsUtc = ["01:00-04:00"],
+    };
 }

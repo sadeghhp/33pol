@@ -1,3 +1,6 @@
+using Pol33.Core.Billing;
+using Pol33.Core.Models;
+
 namespace Pol33.Core.Configuration;
 
 /// <summary>
@@ -105,7 +108,63 @@ public static class BillingOptionsValidation
             errors.Add(Error(nameof(BillingOptions.DailyWebhookTrackerRetentionLimit), "must be at least 1."));
         }
 
+        foreach (var (provider, schedule) in options.PeakPricing)
+        {
+            ValidatePeakPricing(provider, schedule, errors);
+        }
+
         return errors;
+    }
+
+    /// <remarks>
+    /// A schedule under a misspelt provider id would never match a request and price every peak
+    /// hour at the off-peak rate without a word, which is the error the schedule exists to remove.
+    /// </remarks>
+    private static void ValidatePeakPricing(string provider, PeakPricingOptions? schedule, List<string> errors)
+    {
+        var property = $"{nameof(BillingOptions.PeakPricing)}.{provider}";
+        if (!ModelProviders.TryGetPaid(provider, out _))
+        {
+            errors.Add(Error(property, "names no paid provider."));
+            return;
+        }
+
+        if (schedule is null)
+        {
+            return;
+        }
+
+        if (schedule.Multiplier is <= 0m or > 100m)
+        {
+            errors.Add(Error($"{property}.{nameof(PeakPricingOptions.Multiplier)}", "must be greater than 0 and at most 100."));
+        }
+
+        if (schedule.Multiplier == 1m)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(schedule.HolidayCalendar) && !HolidayCalendars.IsKnown(schedule.HolidayCalendar))
+        {
+            errors.Add(Error(
+                $"{property}.{nameof(PeakPricingOptions.HolidayCalendar)}",
+                $"'{schedule.HolidayCalendar}' is not a holiday calendar; the known ones are {string.Join(", ", HolidayCalendars.Known)}."));
+        }
+
+        if (schedule.Days.Count == 0 || schedule.WindowsUtc.Count == 0)
+        {
+            errors.Add(Error(property, "needs at least one day and one window for a multiplier other than 1."));
+        }
+
+        foreach (var window in schedule.WindowsUtc)
+        {
+            if (!PeakPricingPolicy.TryParseWindow(window, out _, out _))
+            {
+                errors.Add(Error(
+                    $"{property}.{nameof(PeakPricingOptions.WindowsUtc)}",
+                    $"'{window}' is not HH:mm-HH:mm with the start before the end (a window past midnight is two)."));
+            }
+        }
     }
 
     private static string Error(string property, string message) =>

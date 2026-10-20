@@ -149,7 +149,8 @@ internal static class BillingBudgetEnforcementServiceTestsHelper
         IDailyUsageRollupRepository rollups,
         BudgetReservationLedger? ledger = null,
         IRateCardRepository? rateCards = null,
-        BudgetSpendCache? spendCache = null)
+        BudgetSpendCache? spendCache = null,
+        PeakPricingPolicy? peakPricing = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(budgets);
@@ -165,6 +166,7 @@ internal static class BillingBudgetEnforcementServiceTestsHelper
             ledger ?? new BudgetReservationLedger(TimeSpan.FromMinutes(2)),
             spendCache ?? new BudgetSpendCache(new Microsoft.Extensions.Caching.Memory.MemoryCache(
                 new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())),
-            Microsoft.Extensions.Options.Options.Create(new Pol33.Core.Configuration.BillingOptions()));
+            Microsoft.Extensions.Options.Options.Create(new Pol33.Core.Configuration.BillingOptions()),
+            peakPricing);
     }
 }

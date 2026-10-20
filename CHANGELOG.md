@@ -4,6 +4,26 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Billing — peak-hour prices
+
+- **DeepSeek's peak hours are priced.** DeepSeek bills twice its off-peak price Monday to Friday,
+  01:00–04:00 and 06:00–10:00 UTC, except on Chinese public holidays. A model's rate card now
+  holds the off-peak price, and `Billing:PeakPricing:{provider}` (multiplier, days, UTC windows,
+  start date, holiday calendar) multiplies its token prices for a request that started in those
+  hours. DeepSeek's schedule ships in `appsettings.json`.
+- **China's holidays come from the `lunar-csharp` package** (MIT, no dependencies), which carries
+  the State Council's arrangement for each published year, make-up working days included. A new
+  year arrives with a package update; `ExcludedDates` adds dates by hand meanwhile.
+- Applied where a cost is made: the usage writer, `POST /admin/api/usage/reprice` (which reports
+  `peakEvents`), and the reservations of hard-stop budgets and monthly provider caps.
+  `IBudgetEnforcementService.TryReserveAsync` takes the serving provider for this.
+- The provider that served the request decides, so a standby on another provider is priced at the
+  card. A per-request price is never multiplied.
+- `GET /admin/api/providers` returns `peakPricing`; Providers › the provider › Models states it,
+  and names this or next year when the calendar has no holidays for it yet.
+- **Upgrading:** a DeepSeek rate card set to the peak price must be lowered to the off-peak one,
+  then the usage since 2026-08-16 repriced.
+
 ### Providers — reconciliation against the balance, and repricing stored usage
 
 - **The gateway's spend is checked against the provider's own.** Every balance read is kept

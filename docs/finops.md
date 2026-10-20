@@ -100,6 +100,57 @@ because budget enforcement prices every request before forwarding it. Admin edit
 entry immediately in-process; across replicas the TTL bounds staleness. Historical lookups bypass
 the cache.
 
+### Peak hours
+
+Some providers charge more at certain hours. DeepSeek bills **twice** its off-peak price Monday to
+Friday, **01:00–04:00 and 06:00–10:00 UTC**, except on Chinese public holidays, since
+2026-08-16 16:00 UTC. A single price per model is wrong at one of the two times of day, whichever
+price it holds.
+
+A model's rate card holds the **off-peak** price. A provider's peak hours are configured under
+`Billing:PeakPricing:{provider}`; the gateway ships DeepSeek's in `appsettings.json`:
+
+```json
+"PeakPricing": {
+  "deepseek": {
+    "Multiplier": 2,
+    "EffectiveFromUtc": "2026-08-16T16:00:00Z",
+    "Days": [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" ],
+    "WindowsUtc": [ "01:00-04:00", "06:00-10:00" ],
+    "HolidayCalendar": "china"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `Multiplier` | Peak price over the rate card. Applies to the input, cached-input and output prices; a per-request price is not multiplied. |
+| `EffectiveFromUtc` | Requests before it are priced at the card at every hour, so a reprice of older days does not charge a peak rate that did not exist yet. Optional. |
+| `Days` | Days of the week, in UTC, that have peak hours. |
+| `WindowsUtc` | `HH:mm-HH:mm` in UTC, start included, end excluded; `24:00` may end one. A window past midnight is written as two. |
+| `HolidayCalendar` | A calendar whose days off have no peak hours. `china` is mainland China's public holidays as the State Council arranges them, from the [`lunar-csharp`](https://www.nuget.org/packages/lunar-csharp) package: the holidays and the weekdays joined to them, not the weekend days worked to make up for them. Matched on the request's UTC date; DeepSeek's windows fall inside the same day in Beijing time, so that is also the Chinese date. |
+| `ExcludedDates` | More UTC dates with no peak hours, beside the calendar's: a holiday the package does not carry yet. |
+
+- **A new year's holidays arrive with a package update.** The State Council announces each
+  year's arrangement late in the year before, and `lunar-csharp` publishes a release carrying it
+  (1.6.8 added 2026's). Until then the calendar has no holidays for that year and every weekday is
+  priced with its peak hours. Providers › DeepSeek › Models names such a year: a note for next
+  year, a warning for this one. Bump `lunar-csharp` in `Directory.Packages.props`, or list the
+  dates in `ExcludedDates` (`Billing__PeakPricing__deepseek__ExcludedDates__N` in the environment)
+  meanwhile.
+- **Make-up working days are off-peak** when they fall on a weekend: DeepSeek's peak days are
+  Monday to Friday, and the calendar only removes days from those.
+- **The provider that served the request decides**, not the model: a DeepSeek model carried by an
+  OpenRouter standby is priced at the card at every hour.
+- **When the request started decides.** The ledger records a request when it ends; its start is
+  that time less its duration, so a request started at 03:59 and finished at 04:01 is a peak one.
+- **Budgets and caps reserve at the peak price** in peak hours, so a hard stop holds then too.
+- **Validation:** a provider id that is not a paid provider, a multiplier outside (0, 100], or a
+  malformed window stops the gateway at start, since a misspelt schedule would silently price every
+  peak hour at the off-peak rate.
+- `GET /admin/api/providers` returns each provider's `peakPricing` (null for none), and Providers ›
+  the provider › Models states it beside the prices.
+
 ### Repricing stored usage
 
 A price change applies to requests from then on. To correct usage already stored at a wrong price,
@@ -118,7 +169,9 @@ difference (so the ledger/rollup reconciliation below stays balanced), and rebui
 `provider_spend_daily` buckets for those days from the ledger. The monthly caps and budgets drop
 their cached spend for every tenant touched, and the write is audited as `usage.reprice`.
 
-Rows are priced from their stored token counts, cached prompt tokens at the card's cached price. A
+Rows are priced from their stored token counts, cached prompt tokens at the card's cached price,
+and at the serving provider's peak price for a row that started in its peak hours; the report's
+`peakEvents` counts those. A
 row whose cost the upstream reported (`costSource: reported`, OpenRouter) is left alone, since that
 is the provider's own charge; so is a row with no input/output split.
 

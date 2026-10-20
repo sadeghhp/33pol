@@ -33,7 +33,8 @@ public static class BillingPersistenceServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton<IProviderSpendCapService>(sp => new ProviderSpendCapService(
             sp.GetRequiredService<IServiceScopeFactory>(),
             sp.GetRequiredService<ProviderSpendLedger>(),
-            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Pol33.Core.Configuration.BillingOptions>>())));
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Pol33.Core.Configuration.BillingOptions>>(),
+            peakPricing: sp.GetService<Pol33.Core.Billing.PeakPricingPolicy>())));
 
         // All three registrations must resolve the SAME instance. Registering the interface by
         // implementation type (Singleton<IUsagePersistenceHandler, BillingUsageBatchPersistenceHandler>)

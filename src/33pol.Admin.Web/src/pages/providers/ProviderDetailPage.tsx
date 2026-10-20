@@ -7,6 +7,7 @@ import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/
 import {
   capRatio,
   connectionOf,
+  describePeakPricing,
   describeReconciliation,
   describeTenantChange,
   formatPerMillion,
@@ -168,6 +169,31 @@ function ProviderHeadline(props: { provider: ProviderOverview }) {
   );
 }
 
+/** The provider's peak hours, beside the prices they multiply. */
+function PeakPricingNote(props: { provider: ProviderOverview }) {
+  const peak = () => describePeakPricing(props.provider);
+  return (
+    <Show when={peak()}>
+      {(p) => (
+        <>
+          <p class="hint">{p().text}</p>
+          <Show when={p().missingYear}>
+            {(year) => (
+              <p class="notice" classList={{ warn: p().missingIsThisYear }}>
+                The holiday calendar has no holidays for {year()} yet, so every weekday of {year()} is priced with its
+                peak hours. {p().missingIsThisYear
+                  ? 'Update the lunar-csharp package, or list the holidays'
+                  : 'They are announced late in the year before; update the lunar-csharp package once they are, or list them'}{' '}
+                in <code>Billing:PeakPricing:{props.provider.provider}:ExcludedDates</code>.
+              </p>
+            )}
+          </Show>
+        </>
+      )}
+    </Show>
+  );
+}
+
 function ModelsTab(props: { provider: ProviderOverview }) {
   const store = useProvidersStore();
   const [added, setAdded] = createSignal<AddedModel[] | null>(null);
@@ -271,6 +297,7 @@ function ModelsTab(props: { provider: ProviderOverview }) {
                 </tbody>
               </table>
             </div>
+            <PeakPricingNote provider={props.provider} />
             <p class="hint">Stop, start, edit or remove a model on the <A class="rl-link" href="/routing">Routing</A> page.</p>
           </Show>
         </Show>
@@ -518,6 +545,7 @@ function SpendTab(props: { provider: ProviderOverview }) {
               {props.provider.reportsCost
                 ? `What ${props.provider.displayName} reported it charged for each request, summed. A request it reported no cost for is priced from the model's price.`
                 : `${props.provider.displayName} does not report a charge per request, so this is tokens times each model's price.`}
+              {props.provider.peakPricing ? ' A request that started in its peak hours is priced at the peak price.' : ''}
             </p>
           </div>
           <Show when={props.provider.supportsBalance && store.reconciliation()}>

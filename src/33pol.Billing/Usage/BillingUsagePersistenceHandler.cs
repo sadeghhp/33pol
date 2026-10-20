@@ -32,8 +32,12 @@ public sealed class BillingUsagePersistenceHandler(
     // Optional. When present, what each request cost at a paid provider is added to that
     // provider's spend table, which is what the monthly caps are held against.
     IProviderSpendRepository? providerSpend = null,
-    IProviderSpendCapService? spendCaps = null) : IUsagePersistenceHandler
+    IProviderSpendCapService? spendCaps = null,
+    // Optional. When absent, every request is priced at its model's rate card whatever the hour.
+    PeakPricingPolicy? peakPricing = null) : IUsagePersistenceHandler
 {
+    private readonly PeakPricingPolicy _peakPricing = peakPricing ?? PeakPricingPolicy.None;
+
     public async ValueTask PersistAsync(UsageEvent usageEvent, CancellationToken cancellationToken = default)
     {
         await PersistBatchAsync([usageEvent], cancellationToken).ConfigureAwait(false);
@@ -475,6 +479,14 @@ public sealed class BillingUsagePersistenceHandler(
         {
             return null;
         }
+
+        // At the provider's peak hours the card's token prices are multiplied. Read from when the
+        // request started, which is the time the ledger can give back to a reprice as well.
+        var recordedAt = usageEvent.TimestampUtc == default ? DateTimeOffset.UtcNow : usageEvent.TimestampUtc;
+        rateCard = _peakPricing.Apply(
+            rateCard,
+            usageEvent.Provider,
+            PeakPricingPolicy.StartOf(recordedAt, usageEvent.DurationMs));
 
         // Total-only usage carries no input/output split, so it cannot be priced with the per-side
         // rates; the calculator applies the conservative (dearer-rate) policy.

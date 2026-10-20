@@ -20,6 +20,7 @@ public sealed class NoOpBudgetEnforcementService : IBudgetEnforcementService
         string canonicalModelId,
         long? requestedMaxTokens,
         long requestBodyBytes,
+        string? provider,
         CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(BudgetCheckResult.Allowed);
 

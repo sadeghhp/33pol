@@ -107,4 +107,11 @@ public sealed class BillingOptions
     /// day as a discrepancy.
     /// </remarks>
     public int ReconciliationLookbackDays { get; set; } = 3;
+
+    /// <summary>
+    /// Peak hours by paid provider id: when a request the provider serves costs its model's rate card
+    /// times the schedule's multiplier. A provider with no entry is priced at the rate card at every
+    /// hour.
+    /// </summary>
+    public Dictionary<string, PeakPricingOptions> PeakPricing { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -20,8 +20,11 @@ public sealed class BillingRepriceService(
     IRateCardCostCalculator calculator,
     IModelRegistry registry,
     BudgetSpendCache budgetSpendCache,
-    IProviderSpendCapService spendCaps) : IBillingRepriceService
+    IProviderSpendCapService spendCaps,
+    PeakPricingPolicy? peakPricing = null) : IBillingRepriceService
 {
+    private readonly PeakPricingPolicy _peakPricing = peakPricing ?? PeakPricingPolicy.None;
+
     public const int MaxRangeDays = 366;
 
     public async Task<BillingRepriceReport> RepriceAsync(BillingRepriceRequest request, CancellationToken cancellationToken)
@@ -58,7 +61,7 @@ public sealed class BillingRepriceService(
 
         var updates = new List<BillingEventCostUpdate>();
         var priced = new List<(BillingEventRecord Event, decimal NewTotal)>(events.Count);
-        int skippedReported = 0, skippedNoTokens = 0;
+        int skippedReported = 0, skippedNoTokens = 0, peakEvents = 0;
         long prompt = 0, cached = 0, completion = 0;
 
         foreach (var row in events)
@@ -82,7 +85,19 @@ public sealed class BillingRepriceService(
                 continue;
             }
 
-            var cost = calculator.Calculate(rateCard, row.PromptTokens, row.CompletionTokens, row.CachedPromptTokens);
+            // Priced as the persistence handler priced it: at the serving provider's peak rate when
+            // the request started in its peak hours.
+            var startedAt = PeakPricingPolicy.StartOf(row.RecordedAt, row.DurationMs);
+            if (_peakPricing.MultiplierAt(row.Provider, startedAt) != 1m)
+            {
+                peakEvents++;
+            }
+
+            var cost = calculator.Calculate(
+                _peakPricing.Apply(rateCard, row.Provider, startedAt),
+                row.PromptTokens,
+                row.CompletionTokens,
+                row.CachedPromptTokens);
             priced.Add((row, cost.TotalCost));
             if (cost.TotalCost != row.TotalCost || cost.InputCost != row.InputCost || cost.OutputCost != row.OutputCost)
             {
@@ -122,6 +137,7 @@ public sealed class BillingRepriceService(
             Repriced = updates.Count,
             SkippedReported = skippedReported,
             SkippedNoTokens = skippedNoTokens,
+            PeakEvents = peakEvents,
             PromptTokens = prompt,
             CachedPromptTokens = cached,
             CompletionTokens = completion,
