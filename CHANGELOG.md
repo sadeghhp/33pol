@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Forwarding — a paid request the client leaves is still recorded
+
+- **When the client goes away, a request a paid provider serves is read to its end.** The provider
+  bills a request it accepted whether or not anyone reads the answer, and cancelling the upstream
+  with the client only lost the usage. A week of DeepSeek traffic showed it: every `client_canceled`
+  request (2% to 45% of bourseview's a day, mostly non-streamed reasoning calls that outlived the
+  caller's timeout) was billed by DeepSeek, about 45K input and 4K output tokens each, and recorded
+  by the gateway as nothing, so the gateway counted half the output DeepSeek charged.
+- The gateway now stops writing to the departed client but keeps reading the upstream response,
+  within the usual header and idle deadlines, and records its real usage. The outcome is still
+  `client_canceled`; the usage event settles the budget and cap reservations as a served request's
+  does. A self-hosted backend is still cancelled with the client, where stopping saves the work.
+- `gateway_usage_parse_failures_total` and `gateway_usage_estimated_total` for paid models should
+  fall to about zero.
+
 ### Billing — peak-hour prices
 
 - **DeepSeek's peak hours are priced.** DeepSeek bills twice its off-peak price Monday to Friday,

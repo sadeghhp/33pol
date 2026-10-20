@@ -42,6 +42,19 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         _modelValueRange = modelValueRange;
     }
 
+    /// <summary>
+    /// Whether the upstream exchange outlives the client: when the client goes away, the forwarder
+    /// stops writing to it but reads the upstream response to its end, so its usage is captured.
+    /// </summary>
+    /// <remarks>
+    /// For a paid provider. It charges for every request it accepted whether or not anyone reads the
+    /// answer, so cancelling the upstream when the client leaves saves nothing and loses the only
+    /// record of what was charged: DeepSeek billed requests a client timed out on while the gateway
+    /// recorded no usage for them at all. The read stays bound by the usual upstream deadlines.
+    /// A self-hosted backend is cancelled as before, because there stopping does save the work.
+    /// </remarks>
+    public bool CompleteUpstreamOnClientCancel { get; init; }
+
     public override async ValueTask TransformRequestAsync(
         HttpContext httpContext,
         HttpRequestMessage proxyRequest,
