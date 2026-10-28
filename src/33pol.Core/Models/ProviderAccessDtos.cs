@@ -83,3 +83,63 @@ public sealed class AccessCheckResponse
     /// <summary>The list entry that allowed or denied the model, when one did.</summary>
     public string? Rule { get; init; }
 }
+
+/// <summary>
+/// Every inference key of one tenant against every registered model: what the gateway would answer
+/// for each pair now, decided by the same rules as <see cref="AccessCheckResponse"/>.
+/// </summary>
+public sealed class AccessMatrixResponse
+{
+    /// <summary>The columns, in the order each key's <see cref="AccessMatrixKey.Cells"/> follow.</summary>
+    public required IReadOnlyList<AccessMatrixModel> Models { get; init; }
+
+    public required IReadOnlyList<AccessMatrixKey> Keys { get; init; }
+
+    /// <summary>True when the tenant has a model list of its own; false when every self-hosted model is open to it.</summary>
+    public bool TenantRestricted { get; init; }
+
+    /// <summary>The paid providers the tenant is opened for.</summary>
+    public required IReadOnlyList<string> TenantOpenProviders { get; init; }
+}
+
+public sealed class AccessMatrixModel
+{
+    public required string Id { get; init; }
+
+    public required string Provider { get; init; }
+
+    public required string ProviderDisplayName { get; init; }
+
+    public bool Paid { get; init; }
+
+    /// <summary>False when an operator has stopped the model.</summary>
+    public bool Serving { get; init; }
+}
+
+public sealed class AccessMatrixKey
+{
+    public Guid Id { get; init; }
+
+    public required string KeyPrefix { get; init; }
+
+    public string? Label { get; init; }
+
+    public string? Assignee { get; init; }
+
+    /// <summary><c>active</c>, <c>revoked</c> or <c>expired</c>. Archived keys are left out.</summary>
+    public required string Status { get; init; }
+
+    /// <summary>One per model, in the order of <see cref="AccessMatrixResponse.Models"/>.</summary>
+    public required IReadOnlyList<AccessMatrixCell> Cells { get; init; }
+}
+
+public sealed class AccessMatrixCell
+{
+    public bool Allowed { get; init; }
+
+    /// <summary>The same reason codes as <see cref="AccessCheckResponse.Reason"/>; null when allowed.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>The list entry that allowed or denied the model, when one did.</summary>
+    public string? Rule { get; init; }
+}

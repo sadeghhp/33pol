@@ -1,0 +1,83 @@
+/* Loaded with the Access page only. Tokens, tables, tags and the toolbar come from app.css.
+
+   ================================================================
+   ACCESS (Model access: every key against every model)
+   am-prefixed. One column per model; the first column stays put
+   while the grid scrolls sideways.
+   ================================================================ */
+
+.am-inactive { margin: 0; white-space: nowrap; }
+
+.am-legend {
+  display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4);
+  list-style: none; margin: 0 0 var(--space-3); padding: 0;
+  font-size: var(--text-xs); color: var(--text-secondary);
+}
+.am-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.am-count { margin-bottom: var(--space-2); }
+
+.am-table { table-layout: fixed; }
+.am-col-name { width: 14rem; }
+.am-col-model { width: 6.5rem; }
+.am-table th, .am-table td { padding: 0.4rem 0.5rem; }
+.am-table td { text-align: center; }
+
+/* The name column stays in view while the models scroll under it. */
+.am-name {
+  position: sticky; left: 0; z-index: 1;
+  background: var(--bg-surface); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+thead .am-name { z-index: 2; }
+
+/* Model ids are matched exactly, so they are shown as typed, not in the header's capitals. */
+.am-model { vertical-align: bottom; text-transform: none; letter-spacing: normal; }
+.am-model-id {
+  display: block; font-family: var(--font-mono); font-size: var(--text-2xs);
+  color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.am-model-provider { display: block; font-size: var(--text-2xs); font-weight: var(--fw-normal); color: var(--text-tertiary); }
+
+.am-tenant .am-name, .am-tenant td { background: var(--bg-sunken); }
+.am-tenant .am-name { font-weight: var(--fw-semi); }
+.am-tenant .am-name a { color: var(--text-primary); }
+.am-tenant .am-name .tag { margin-left: var(--space-2); }
+.am-summary { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.am-error { color: var(--error-text); text-align: left !important; font-size: var(--text-xs); }
+
+.am-key { padding-left: 1.4rem !important; font-weight: var(--fw-normal); color: var(--text-primary); }
+.am-key-label { margin-right: var(--space-2); }
+.am-prefix { font-size: var(--text-2xs); color: var(--text-tertiary); }
+.am-key .tag { margin-left: var(--space-2); }
+.am-key-row.off .am-key-label { color: var(--text-secondary); }
+.am-key-row:hover td, .am-key-row:hover .am-name { background: var(--bg-hover); }
+.am-key-row:hover .am-name { background: var(--bg-surface); box-shadow: inset 0 0 0 999px var(--bg-hover); }
+
+/* One answer. A letter, not only a colour, so it reads without colour too. */
+.am-cell {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2.1rem; height: 1.5rem; padding: 0 0.35rem;
+  border: 1px solid transparent; border-radius: var(--r-sm);
+  font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--fw-semi);
+  line-height: 1; cursor: pointer;
+}
+span.am-cell { cursor: default; }
+.am-cell.is-allowed { color: var(--live-text); background: var(--live-soft); border-color: var(--live-border); }
+.am-cell.is-refused { color: var(--error-text); background: var(--error-soft); border-color: var(--error-border); }
+.am-cell.is-stopped { color: var(--text-secondary); background: var(--bg-sunken); border-color: var(--border-strong); }
+button.am-cell:hover { border-color: var(--text-tertiary); }
+button.am-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The drawer for one cell. */
+.am-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-3); }
+.am-tag-allowed { color: var(--live-text); border-color: var(--live-border); background: var(--live-soft); }
+.am-steps { list-style: none; margin: var(--space-2) 0 var(--space-3); padding: 0; }
+.am-step { display: flex; align-items: center; gap: var(--space-2); padding: 0.3rem 0; font-size: var(--text-sm); }
+.am-step .icon { display: inline-flex; width: 1rem; justify-content: center; }
+.am-step .icon svg { width: 15px; height: 15px; }
+.am-step.is-pass .icon { color: var(--live-text); }
+.am-step.is-fail { font-weight: var(--fw-semi); }
+.am-step.is-fail .icon { color: var(--error-text); }
+.am-step.is-skipped { color: var(--text-tertiary); }
+.am-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.am-actions .hint { flex-basis: 100%; margin: 0; }

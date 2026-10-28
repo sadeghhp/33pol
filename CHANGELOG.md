@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — Access grid
+
+- **One grid answers "who can call this model?"** A new **Access grid** page (`#/access`) shows
+  every key of every tenant against every model, each cell the gateway's own answer: allowed, or
+  the first check that refused it (provider closed, not on the tenant's list, not on the key's
+  list, model stopped). Opening a cell lists the checks in the gateway's order and links to where
+  the answer is changed. Search, provider and outcome filters are kept in the address. A tenant's
+  own admin key sees its own tenant.
+- **`GET /admin/api/access/matrix`** returns one tenant's grid in one request, decided by the same
+  evaluation as `GET /admin/api/access/check`, so the two never disagree.
+
 ### Forwarding — a paid request the client leaves is still recorded
 
 - **When the client goes away, a request a paid provider serves is read to its end.** The provider

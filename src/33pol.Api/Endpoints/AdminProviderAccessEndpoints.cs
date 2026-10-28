@@ -31,6 +31,7 @@ public static class AdminProviderAccessEndpoints
         group.MapPut("/keys/{id:guid}/provider-access/{provider}", PutApiKeyAccessAsync);
 
         group.MapGet("/access/check", CheckAsync);
+        group.MapGet("/access/matrix", GetMatrixAsync);
 
         return endpoints;
     }
@@ -148,6 +149,20 @@ public static class AdminProviderAccessEndpoints
         ForKeyAsync(httpContext, async tenantId =>
             Results.Json(await access.CheckAsync(tenantId, keyId, model ?? string.Empty, cancellationToken)
                 .ConfigureAwait(false)));
+
+    /// <summary>Every key of the tenant in scope against every model; an operator picks the tenant with X-33pol-Tenant.</summary>
+    private static async Task<IResult> GetMatrixAsync(
+        HttpContext httpContext,
+        IProviderAccessAdminService access,
+        CancellationToken cancellationToken)
+    {
+        if (!AdminTenantScope.TryResolve(httpContext, out var tenantId))
+        {
+            return AdminTenantScope.Denied();
+        }
+
+        return Results.Json(await access.GetMatrixAsync(tenantId, cancellationToken).ConfigureAwait(false));
+    }
 
     /// <summary>Resolves the tenant and maps the key lookups' failures the way the grant endpoints do.</summary>
     private static async Task<IResult> ForKeyAsync(HttpContext httpContext, Func<Guid, Task<IResult>> handle)

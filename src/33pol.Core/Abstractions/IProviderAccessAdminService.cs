@@ -47,4 +47,11 @@ public interface IProviderAccessAdminService
         Guid apiKeyId,
         string model,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What <see cref="CheckAsync"/> would answer for every inference key of the tenant and every
+    /// registered model. Archived keys are left out.
+    /// </summary>
+    Task<AccessMatrixResponse> GetMatrixAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("Provider access administration requires ConnectionStrings:GatewayDb.");
 }

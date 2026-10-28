@@ -5,6 +5,7 @@ const TABS = [
   { label: 'Overview', panel: '#panel-dashboard' },
   { label: 'API keys', panel: '#panel-keys' },
   { label: 'Tenants', panel: '#panel-tenants' },
+  { label: 'Access grid', panel: '#panel-access' },
   { label: 'Rate limits', panel: '#panel-ratelimits' },
   { label: 'Routing', panel: '#panel-routing' },
   { label: 'Usage', panel: '#panel-usage' },

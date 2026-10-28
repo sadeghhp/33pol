@@ -222,6 +222,75 @@ public sealed class ProviderAccessAdminService : IProviderAccessAdminService
         };
     }
 
+    /// <remarks>
+    /// Reads the tenant's lists and switches once and each key's list once, then runs the same
+    /// evaluation as <see cref="CheckAsync"/> for every pair, so the grid and the single check can
+    /// never disagree. Admin-only keys are left out: they cannot call a model at all.
+    /// </remarks>
+    public async Task<AccessMatrixResponse> GetMatrixAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        var tenantGrants = await _tenantGrants.ListByTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        var access = await _providerAccess.ListByTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        var keys = await _apiKeys.ListByTenantAsync(tenantId, includeArchived: false, cancellationToken)
+            .ConfigureAwait(false);
+
+        var models = _registry.GetAllModels()
+            .Where(m => !string.IsNullOrWhiteSpace(m.Id))
+            .DistinctBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(m => (Config: m, Provider: ModelProviders.Resolve(m)))
+            .ToList();
+
+        var now = DateTimeOffset.UtcNow;
+        var rows = new List<AccessMatrixKey>();
+        foreach (var key in keys
+                     .Where(k => k.Role is ApiKeyRole.Inference or ApiKeyRole.Both && k.ArchivedAt is null)
+                     .OrderBy(k => k.Label ?? k.KeyPrefix, StringComparer.OrdinalIgnoreCase))
+        {
+            var keyGrants = await _apiKeyGrants.ListByApiKeyAsync(key.Id, cancellationToken).ConfigureAwait(false);
+            var cells = new List<AccessMatrixCell>(models.Count);
+            foreach (var (config, provider) in models)
+            {
+                var decision = ModelGrantEvaluator.Evaluate(tenantGrants, keyGrants, access, key.Id, config.Id, provider);
+                var stopped = decision.IsAllowed && config.IsStopped();
+                cells.Add(new AccessMatrixCell
+                {
+                    Allowed = decision.IsAllowed && !stopped,
+                    Reason = stopped ? "model_stopped" : decision.Refusal.ToReason(),
+                    Rule = decision.Rule,
+                });
+            }
+
+            rows.Add(new AccessMatrixKey
+            {
+                Id = key.Id,
+                KeyPrefix = key.KeyPrefix,
+                Label = key.Label,
+                Assignee = key.Assignee,
+                Status = ApiKeyStatus.Describe(isArchived: false, key.RevokedAt is not null, key.ExpiresAt, now),
+                Cells = cells,
+            });
+        }
+
+        return new AccessMatrixResponse
+        {
+            Models = models.Select(m => new AccessMatrixModel
+            {
+                Id = m.Config.Id,
+                Provider = m.Provider,
+                ProviderDisplayName = ModelProviders.DisplayName(m.Provider),
+                Paid = ModelProviders.IsPaid(m.Provider),
+                Serving = !m.Config.IsStopped(),
+            }).ToList(),
+            Keys = rows,
+            TenantRestricted = tenantGrants.Count > 0,
+            TenantOpenProviders = ModelProviders.Paid
+                .Select(d => d.Id)
+                .Where(p => ModelGrantEvaluator.IsProviderOpen(access, null, p))
+                .ToList(),
+        };
+    }
+
     private async Task<ProviderAccessResponse> DescribeAsync(
         Guid tenantId,
         IReadOnlyList<ProviderAccessRecord> access,
