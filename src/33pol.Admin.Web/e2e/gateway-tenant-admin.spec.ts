@@ -45,7 +45,7 @@ test("a tenant's own admin key signs in and sees only its tenant", async ({ page
   // It lands on the first page it may open, with the operator's pages left out of the menu.
   await expect(page.locator('#panel-usage, .page').first()).toBeVisible();
   await expect(page).toHaveURL(/#\/usage/);
-  await expect(page.getByRole('tab')).toHaveText(['Usage & cost', 'API keys', 'Limits']);
+  await expect(page.getByRole('tab')).toHaveText(['Usage & cost', 'API keys', 'Access grid', 'Limits']);
   await expect(page.locator('.topbar .key-tag').first()).toContainText(`Team ${slug}`);
   // 40sotun runs the GPUs every tenant shares: not this key's to open.
   await expect(page.locator('.rail-link', { hasText: '40sotun' })).toHaveCount(0);

@@ -16,6 +16,7 @@ const LogsPage = lazy(() => import('../pages/logs/LogsPage'));
 const ErrorsPage = lazy(() => import('../pages/errors/ErrorsPage'));
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const LimitsPage = lazy(() => import('../pages/limits/LimitsPage'));
+const AccessPage = lazy(() => import('../pages/access/AccessPage'));
 
 /**
  * A page whose data only an operator key may read. A tenant's own admin key is sent to its first
@@ -39,6 +40,7 @@ export const routes: RouteDefinition[] = [
   { path: '/tenants', component: operatorOnly(TenantsPage) },
   { path: '/tenants/:id', component: operatorOnly(TenantDetailPage) },
   { path: '/keys', component: KeysPage },
+  { path: '/access', component: AccessPage },
   { path: '/ratelimits', component: operatorOnly(RateLimitsPage) },
   { path: '/limits', component: LimitsPage },
   { path: '/logs', component: operatorOnly(LogsPage) },

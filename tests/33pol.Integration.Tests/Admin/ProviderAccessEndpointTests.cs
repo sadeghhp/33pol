@@ -75,6 +75,46 @@ public sealed class ProviderAccessEndpointTests
     }
 
     [Fact]
+    public async Task Matrix_AgreesWithWhatACallerIsTold()
+    {
+        await using var factory = CreateFactory();
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        var admin = CreateClient(factory, AdminKey);
+        await RegisterPaidModelAsync(admin);
+        var (keyId, secret) = await CreateInferenceKeyAsync(admin);
+        var caller = CreateClient(factory, secret);
+        (await admin.PutAsJsonAsync(
+            $"/admin/api/keys/{keyId}/model-grants",
+            new { modelIds = new[] { SelfHostedModel }, patterns = new[] { "qwen/*" } })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync("/admin/api/tenant/provider-access/openrouter", new { open = true }))
+            .EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(await admin.GetStringAsync("/admin/api/access/matrix"));
+        var models = doc.RootElement.GetProperty("models").EnumerateArray()
+            .Select(m => m.GetProperty("id").GetString()).ToList();
+        var keys = doc.RootElement.GetProperty("keys").EnumerateArray().ToList();
+
+        // The admin key that signed in cannot call a model, so it has no row.
+        var row = keys.Should().ContainSingle().Subject;
+        row.GetProperty("id").GetGuid().Should().Be(keyId);
+        var cells = row.GetProperty("cells").EnumerateArray().ToList();
+        cells.Should().HaveCount(models.Count);
+
+        string? ReasonFor(string model)
+        {
+            var cell = cells[models.IndexOf(model)];
+            return cell.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+        }
+
+        ReasonFor(SelfHostedModel).Should().BeNull();
+        (await ChatAsync(caller, SelfHostedModel)).Status.Should().Be(HttpStatusCode.OK);
+        ReasonFor(PaidModel).Should().Be("provider_closed_for_key");
+        (await ChatAsync(caller, PaidModel)).Should().Be((HttpStatusCode.Forbidden, "provider_closed_for_key"));
+        doc.RootElement.GetProperty("tenantOpenProviders").EnumerateArray().Select(p => p.GetString())
+            .Should().Equal("openrouter");
+    }
+
+    [Fact]
     public async Task SelfHostedProvider_HasNoSwitch()
     {
         await using var factory = CreateFactory();

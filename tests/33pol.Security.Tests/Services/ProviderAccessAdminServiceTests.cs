@@ -118,6 +118,72 @@ public sealed class ProviderAccessAdminServiceTests
         result.Reason.Should().Be("model_not_found");
     }
 
+    [Fact]
+    public async Task Matrix_GivesEachKeyAndModelTheSameAnswerAsTheCheck()
+    {
+        var otherKey = Guid.NewGuid();
+        var adminKey = Guid.NewGuid();
+        var archivedKey = Guid.NewGuid();
+        _tenantGrants.ListByTenantAsync(TenantId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ModelGrantRecord>>(
+            [
+                new ModelGrantRecord(Guid.NewGuid(), TenantId, "local-a", GrantEffect.Allow),
+                new ModelGrantRecord(Guid.NewGuid(), TenantId, "local-stopped", GrantEffect.Allow),
+                new ModelGrantRecord(Guid.NewGuid(), TenantId, "qwen/*", GrantEffect.Allow),
+            ]));
+        _keyGrants.ListByApiKeyAsync(KeyId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ApiKeyModelGrantRecord>>(
+            [
+                new ApiKeyModelGrantRecord(Guid.NewGuid(), KeyId, "local-a", GrantEffect.Allow),
+                new ApiKeyModelGrantRecord(Guid.NewGuid(), KeyId, "local-b", GrantEffect.Allow),
+                new ApiKeyModelGrantRecord(Guid.NewGuid(), KeyId, "local-stopped", GrantEffect.Allow),
+                new ApiKeyModelGrantRecord(Guid.NewGuid(), KeyId, "qwen/*", GrantEffect.Allow),
+            ]));
+        _keyGrants.ListByApiKeyAsync(otherKey, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ApiKeyModelGrantRecord>>([]));
+        Switches(Switch(null, true));
+
+        var apiKeys = Substitute.For<IApiKeyRepository>();
+        apiKeys.ListByTenantAsync(TenantId, false, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ApiKeyRecord>>(
+            [
+                Key(KeyId, ApiKeyRole.Inference, "alpha"),
+                Key(otherKey, ApiKeyRole.Both, "beta", revoked: true),
+                Key(adminKey, ApiKeyRole.Admin, "admin"),
+                Key(archivedKey, ApiKeyRole.Inference, "gone") with { ArchivedAt = DateTimeOffset.UtcNow },
+            ]));
+        var registry = Substitute.For<IModelRegistry>();
+        registry.GetAllModels().Returns(
+        [
+            new ModelConfig { Id = "local-b", Url = "http://10.0.0.1:8000" },
+            new ModelConfig { Id = "local-a", Url = "http://10.0.0.1:8000" },
+            new ModelConfig { Id = "LOCAL-A", Url = "http://10.0.0.2:8000" },
+            new ModelConfig { Id = "local-stopped", Url = "http://10.0.0.1:8000", State = ModelRouteStates.Stopped },
+            new ModelConfig { Id = PaidModel, Url = "https://openrouter.ai/api" },
+        ]);
+        var sut = new ProviderAccessAdminService(_access, _tenantGrants, _keyGrants, apiKeys, registry, _grantService);
+
+        var matrix = await sut.GetMatrixAsync(TenantId);
+
+        matrix.Models.Select(m => m.Id).Should().Equal("local-a", "local-b", "local-stopped", PaidModel);
+        matrix.Models[3].Paid.Should().BeTrue();
+        matrix.Models[2].Serving.Should().BeFalse();
+        matrix.TenantRestricted.Should().BeTrue();
+        matrix.TenantOpenProviders.Should().Equal(ModelProviders.OpenRouter);
+
+        matrix.Keys.Select(k => k.Label).Should().Equal("alpha", "beta");
+        matrix.Keys[1].Status.Should().Be(ApiKeyStatus.Revoked);
+
+        matrix.Keys[0].Cells.Select(c => c.Reason).Should().Equal(
+            null, "model_not_on_tenant_list", "model_stopped", "provider_closed_for_key");
+        matrix.Keys[0].Cells[0].Rule.Should().Be("local-a");
+        matrix.Keys[1].Cells.Should().OnlyContain(c => !c.Allowed);
+    }
+
+    private static ApiKeyRecord Key(Guid id, ApiKeyRole role, string label, bool revoked = false) =>
+        new(id, TenantId, "hash", $"sk-{label}", role, [], null, revoked ? DateTimeOffset.UtcNow : null,
+            DateTimeOffset.UtcNow, null, Label: label);
+
     private void Switches(params ProviderAccessRecord[] records) =>
         _access.ListByTenantAsync(TenantId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<ProviderAccessRecord>>(records));
