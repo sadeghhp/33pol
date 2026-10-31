@@ -156,6 +156,49 @@ namespace Pol33.Persistence.Migrations
                     b.ToTable("api_key_model_grants", (string)null);
                 });
 
+            modelBuilder.Entity("Pol33.Persistence.Entities.ApiKeySecretTargetEntity", b =>
+                {
+                    b.Property<Guid>("ApiKeyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Environment")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("LastPushedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LastPushedKeyPrefix")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProjectId")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SecretName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SecretPath")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ApiKeyId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("api_key_secret_targets", (string)null);
+                });
+
             modelBuilder.Entity("Pol33.Persistence.Entities.BillingEventEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1275,6 +1318,17 @@ namespace Pol33.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Pol33.Persistence.Entities.ApiKeyModelGrantEntity", b =>
+                {
+                    b.HasOne("Pol33.Persistence.Entities.ApiKeyEntity", "ApiKey")
+                        .WithMany()
+                        .HasForeignKey("ApiKeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ApiKey");
+                });
+
+            modelBuilder.Entity("Pol33.Persistence.Entities.ApiKeySecretTargetEntity", b =>
                 {
                     b.HasOne("Pol33.Persistence.Entities.ApiKeyEntity", "ApiKey")
                         .WithMany()

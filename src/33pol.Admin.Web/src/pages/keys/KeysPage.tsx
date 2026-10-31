@@ -10,6 +10,7 @@ import {
   IconCpu,
   IconEdit,
   IconGauge,
+  IconKey,
   IconPlus,
   IconRefresh,
   IconSearch,
@@ -21,6 +22,8 @@ import { formatNum, formatTime } from '../../domain/format';
 import type { KeyStatusFilter } from '../../domain/filters';
 import { openKeyAccessDrawer } from '../../stores/keyGrants';
 import { KeyModelAccessDrawer } from '../../components/KeyModelAccessDrawer';
+import { KeyRotateDrawer } from '../../components/KeyRotateDrawer';
+import { isTenantAdmin } from '../../stores/session';
 import { queueAddRuleIntent } from '../../stores/rateLimits';
 import {
   DEFAULT_KEY_EDIT,
@@ -77,6 +80,7 @@ export default function KeysPage() {
   const [bulkRevokeOpen, setBulkRevokeOpen] = createSignal(false);
   const [deleteKeyRow, setDeleteKeyRow] = createSignal<Record<string, unknown> | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = createSignal('');
+  const [rotateRow, setRotateRow] = createSignal<Record<string, unknown> | null>(null);
   const [busy, setBusy] = createSignal(false);
 
   onMount(() => {
@@ -323,6 +327,9 @@ export default function KeysPage() {
                         <button type="button" class="icon-btn" title="View usage" aria-label="View usage" onClick={() => goUsage(id())}><IconBarChart /></button>
                         <Show when={active()}>
                           <button type="button" class="icon-btn" title="Limit this key…" aria-label="Limit this key" onClick={() => goRateLimit(id())}><IconGauge /></button>
+                          <Show when={!isTenantAdmin()}>
+                            <button type="button" class="icon-btn" title="Rotate key…" aria-label="Rotate key" onClick={() => setRotateRow(row)}><IconKey /></button>
+                          </Show>
                           <button type="button" class="icon-btn danger" title="Revoke key" aria-label="Revoke key" onClick={() => setRevokeId(id())}><IconShieldOff /></button>
                         </Show>
                         <Show when={row.canArchive === true && !row.isArchived}>
@@ -398,6 +405,8 @@ export default function KeysPage() {
       </Drawer>
 
       <KeyModelAccessDrawer />
+
+      <KeyRotateDrawer row={rotateRow()} onClose={() => setRotateRow(null)} />
 
       <Dialog open={!!revokeId()} title="Revoke API key?" onClose={() => setRevokeId(null)}>
         <p>This will revoke the key immediately. This cannot be undone.</p>

@@ -1494,6 +1494,10 @@ tr.request-detail-row td { background: var(--bg-inset); padding-top: 0.75rem; }
   font-size: var(--text-sm); word-break: break-all; color: var(--text-primary);
 }
 
+.rotate-title { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-md); font-weight: var(--fw-semi); }
+.rotate-result > * + * { margin-top: var(--space-3); }
+.rotate-result ul.notice { padding-left: var(--space-5, 1.25rem); }
+
 .grant-list { margin-top: var(--space-3); max-height: 15rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--space-3); background: var(--bg-inset); }
 .grant-list label.checkbox { margin-bottom: 0.4rem; }
 .grant-list label.checkbox:last-child { margin-bottom: 0; }

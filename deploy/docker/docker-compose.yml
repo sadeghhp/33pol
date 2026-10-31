@@ -117,6 +117,15 @@ services:
       # not gRPC: HTTP/2 is switched off for this process below, and gRPC needs it.
       Gateway__Tracing__OtlpEndpoint: ${GATEWAY_TRACING_OTLP_ENDPOINT:-}
       Gateway__Tracing__SampleRatio: ${GATEWAY_TRACING_SAMPLE_RATIO:-1}
+      # Key rotation writes new key values to Infisical through a Universal Auth machine identity.
+      # All empty, the default: rotation still works and shows the new value once instead.
+      # See docs/runbooks/key-rotation.md.
+      Gateway__Infisical__SiteUrl: ${GATEWAY_INFISICAL_SITE_URL:-}
+      Gateway__Infisical__ClientId: ${GATEWAY_INFISICAL_CLIENT_ID:-}
+      Gateway__Infisical__ClientSecret: ${GATEWAY_INFISICAL_CLIENT_SECRET:-}
+      Gateway__Infisical__DefaultProjectId: ${GATEWAY_INFISICAL_PROJECT_ID:-}
+      Gateway__Infisical__DefaultEnvironment: ${GATEWAY_INFISICAL_ENVIRONMENT:-}
+      Gateway__Infisical__DefaultGraceHours: ${GATEWAY_KEY_ROTATION_GRACE_HOURS:-24}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}

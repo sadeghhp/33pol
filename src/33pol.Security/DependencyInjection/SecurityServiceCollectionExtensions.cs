@@ -126,6 +126,16 @@ public static class SecurityServiceCollectionExtensions
         services.AddScoped<IAdminKeyService, AdminKeyService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IApiKeyLastUsedTracker, DebouncedApiKeyLastUsedTracker>();
+
+        // Key rotation and the Infisical writer it pushes new values through. The writer is always
+        // registered and reports IsConfigured=false without Gateway:Infisical, so rotation still
+        // works (handing the new value back) on a gateway that has no Infisical access.
+        services
+            .AddOptions<InfisicalOptions>()
+            .Bind(configuration.GetSection(InfisicalOptions.SectionName));
+        services.AddHttpClient(Secrets.InfisicalSecretWriter.HttpClientName);
+        services.AddSingleton<ISecretStoreWriter, Secrets.InfisicalSecretWriter>();
+        services.AddScoped<IApiKeyRotationService, ApiKeyRotationService>();
         services.AddHostedService<GatewayAuthenticationInitializer>();
 
         return services;

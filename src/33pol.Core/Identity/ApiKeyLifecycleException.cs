@@ -44,6 +44,9 @@ public sealed class ApiKeyLifecycleException : Exception
     public static ApiKeyLifecycleException SelfAction(string action) =>
         new("self_action", $"A key cannot {action} itself. Use a different admin key.");
 
+    public static ApiKeyLifecycleException NotActive(string action, string status) =>
+        new("key_not_active", $"Only an active key can be {action}; this key is {status}.");
+
     public static ApiKeyLifecycleException LastAdminKey() =>
         new(
             "last_admin_key",

@@ -139,6 +139,11 @@ function keyTenantHeaders(id: string): Record<string, string> {
   return tenantHeaders(byId[id]?.tenantId);
 }
 
+/** The tenant header a call about this key needs, for stores outside this module. */
+export function headersForKey(id: string): Record<string, string> {
+  return keyTenantHeaders(id);
+}
+
 export function useKeysStore() {
   return {
     statusFilter,

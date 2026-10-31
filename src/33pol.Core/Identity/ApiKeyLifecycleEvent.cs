@@ -21,4 +21,10 @@ public enum ApiKeyLifecycleEvent
 
     /// <summary>The key arrived from another tenant. Recorded under the tenant it joined.</summary>
     MovedIn,
+
+    /// <summary>
+    /// The key was replaced by a successor. Recorded on the old key; it keeps working until its
+    /// grace window ends (its new expiry), or is revoked at once when the grace window is zero.
+    /// </summary>
+    Rotated,
 }

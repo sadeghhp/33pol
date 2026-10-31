@@ -29,6 +29,8 @@ public sealed class GatewayDbContext : DbContext
 
     public DbSet<ApiKeyLifecycleEventEntity> ApiKeyLifecycleEvents => Set<ApiKeyLifecycleEventEntity>();
 
+    public DbSet<ApiKeySecretTargetEntity> ApiKeySecretTargets => Set<ApiKeySecretTargetEntity>();
+
     public DbSet<RateCardEntity> RateCards => Set<RateCardEntity>();
 
     public DbSet<PlanEntity> Plans => Set<PlanEntity>();
