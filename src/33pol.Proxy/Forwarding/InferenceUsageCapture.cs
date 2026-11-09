@@ -144,11 +144,28 @@ public sealed class InferenceUsageCapture
     public void OnBodyNotParseable() =>
         _metrics.RecordUsageParseFailure(_canonicalModelId);
 
+    /// <summary>
+    /// Whether a successful response with no usage in it is still recorded, as a request of zero
+    /// tokens marked <see cref="UsageTokenSource.Estimated"/>. Set for OpenRouter's Decisions API,
+    /// whose answer may carry no usage: the request is then counted and priced at the model's
+    /// per-request price (0 when it has none) instead of vanishing from the ledger.
+    /// </summary>
+    public bool RecordWithoutUsage { get; init; }
+
+    /// <summary>Whether the upstream answered with a success status. Set by the transformer.</summary>
+    public bool ResponseSucceeded { get; set; }
+
     private void Capture(ParsedUsage usage)
     {
         if (!usage.HasUsage)
         {
             _metrics.RecordUsageParseFailure(_canonicalModelId);
+            if (RecordWithoutUsage && ResponseSucceeded)
+            {
+                _metrics.RecordEstimatedUsage(_canonicalModelId);
+                EnqueueUsage(ParsedUsage.None, estimatedPromptTokens: 0, estimatedCompletionTokens: 0);
+            }
+
             return;
         }
 

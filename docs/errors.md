@@ -40,6 +40,7 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 | 400 | `invalid_request_error` | `model_not_allowed` |
 | 400 | `invalid_request_error` | `request_too_large` |
 | 400 | `invalid_request_error` | `unsupported_parameter` |
+| 400 | `invalid_request_error` | `model_not_on_provider_route` |
 | 401 | `authentication_error` | `invalid_api_key` |
 | 401 | `authentication_error` | `expired_api_key` |
 | 403 | `permission_error` | `insufficient_scope` |
@@ -47,6 +48,7 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 | 403 | `permission_error` | `provider_closed_for_key` |
 | 403 | `permission_error` | `model_not_on_key_list` |
 | 403 | `permission_error` | `spend_cap_reached` |
+| 403 | `permission_error` | `fallback_model_not_allowed` |
 | 404 | `invalid_request_error` | `model_not_found` |
 | 502 | `backend_error` | `backend_unhealthy` |
 | 502 | `backend_error` | `upstream_error` |
@@ -69,6 +71,21 @@ The four rows above are checked in that order and the first refusal ends the req
 carries `error.details.reason` (the tenant-list refusal as `model_not_on_tenant_list`) and
 `error.details.provider`. A key without a grant used to be answered `insufficient_scope`; a
 client that matched on that code for a missing grant should match `model_not_on_key_list` too.
+
+### The `models` fallback list and provider routes
+
+A chat body may carry OpenRouter's `models` array of fallback ids. Every id in it is held to the
+rules `model` is: it must be registered, in service, served by the same provider as `model`, and
+on the key's list. The first id that is not refuses the whole request with 403
+`fallback_model_not_allowed`, with `error.details.model` naming it and `error.details.reason`
+saying why (`model_not_found`, `model_stopped`, `other_provider`, or the grant refusal's own
+reason). Each accepted id is rewritten to its upstream id before forwarding. A `models` value that
+is not an array of strings is 400 `invalid_json`.
+
+The routes are also served under a provider prefix, `/openrouter/v1/...` and
+`/openrouter/alpha/decisions`. A model whose provider is not that one is refused there with 400
+`model_not_on_provider_route`, and so is a non-OpenRouter model on `/alpha/decisions`, which only
+OpenRouter serves.
 See [Paid providers](security.md#paid-providers).
 
 `spend_cap_reached` is checked last, after a backend is chosen, and carries

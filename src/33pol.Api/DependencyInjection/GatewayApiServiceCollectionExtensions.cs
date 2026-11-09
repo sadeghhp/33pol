@@ -16,6 +16,7 @@ public static class GatewayApiServiceCollectionExtensions
         services.AddSingleton<IErrorResponseWriter, OpenAiErrorResponseWriter>();
         services.AddSingleton<GatewayProcessClock>();
         services.AddScoped<ModelsApiService>();
+        services.AddSingleton<Endpoints.ProviderModelEndpointsCache>();
         services.AddSingleton<GatewayHealthService>();
         services.AddScoped<GatewayOperatorAccess>();
         services.AddSingleton<GatewayReadinessService>();

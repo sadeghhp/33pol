@@ -227,7 +227,10 @@ public sealed class GatewayExceptionHandlingMiddleware(
             return "admin";
         }
 
-        return value.StartsWith("/v1", StringComparison.OrdinalIgnoreCase) ? "inference" : "other";
+        return value.StartsWith("/v1", StringComparison.OrdinalIgnoreCase) ||
+               value.StartsWith("/alpha/", StringComparison.OrdinalIgnoreCase)
+            ? "inference"
+            : "other";
     }
 
     private async Task WriteAsync(HttpContext context, GatewayErrorCode code)

@@ -1,0 +1,1 @@
+{"error":{"message":"The model is not served by the provider this route is for.","type":"invalid_request_error","code":"model_not_on_provider_route","param":"model"}}

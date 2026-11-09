@@ -103,6 +103,10 @@ public static class GatewayHostBuilderExtensions
         // record the proxy instead of the caller.
         app.UseGatewayForwardedHeaders();
 
+        // /openrouter/v1/... is /v1/... limited to OpenRouter's models. Moved into PathBase before
+        // anything reads the path, so logging, policies, limits and routing all see the plain route.
+        app.UseProviderRoutePrefix();
+
         app.UseSerilogRequestLogging(options =>
         {
             options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
@@ -167,6 +171,7 @@ public static class GatewayHostBuilderExtensions
         app.MapMaintenanceAdminEndpoints();
         app.MapGatewayPanelEndpoints();
         app.MapModelsEndpoints();
+        app.MapCallerProviderEndpoints();
         // Ahead of the static-file handler so the console's assets are compressed, and scoped to
         // /admin rather than global. The scope is the load-bearing part: WebApplication runs the
         // terminal endpoint middleware after everything registered here, so an unscoped

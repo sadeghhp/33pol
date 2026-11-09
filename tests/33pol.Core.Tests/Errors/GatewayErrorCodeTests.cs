@@ -29,6 +29,8 @@ public sealed class GatewayErrorCodeTests
         { GatewayErrorCode.GatewayDraining, "gateway_draining" },
         { GatewayErrorCode.NotReady, "not_ready" },
         { GatewayErrorCode.UnsupportedParameter, "unsupported_parameter" },
+        { GatewayErrorCode.FallbackModelNotAllowed, "fallback_model_not_allowed" },
+        { GatewayErrorCode.ModelNotOnProviderRoute, "model_not_on_provider_route" },
     };
 
     [Theory]

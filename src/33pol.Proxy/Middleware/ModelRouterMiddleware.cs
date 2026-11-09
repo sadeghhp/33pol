@@ -13,6 +13,7 @@ using Pol33.Core.Models;
 using Pol33.Core.Identity;
 using Pol33.Core.Observability;
 using Pol33.Core.RateLimiting;
+using Pol33.Core.Routing;
 using Pol33.Core.Security;
 using Pol33.Core.Usage;
 using System.Security.Claims;
@@ -223,6 +224,44 @@ public sealed class ModelRouterMiddleware
             return;
         }
 
+        // A provider-prefixed route (/openrouter/v1/...) serves that provider's models only, and the
+        // Decisions API is OpenRouter's alone. Checked before grants: the answer is about the route,
+        // and it is the same for every caller.
+        var modelProvider = ModelProviders.Resolve(modelConfig);
+        var routeScope = ProviderRouteScope.Get(context.Items);
+        var isDecisions = InferenceRouteClassifier.IsDecisionsPath(context.Request.Path);
+        var requiredProvider = routeScope ?? (isDecisions ? ModelProviders.OpenRouter : null);
+        if (!ProviderRouteScope.Admits(requiredProvider, modelProvider))
+        {
+            await RejectAtAdmissionAsync(
+                context,
+                modelConfig.Id,
+                requestInfo.Stream,
+                _errors.Write(
+                    GatewayErrorCode.ModelNotOnProviderRoute,
+                    message: isDecisions && routeScope is null
+                        ? $"Model '{requestInfo.Model}' is served by {ModelProviders.DisplayName(modelProvider)}; the Decisions API is OpenRouter's."
+                        : $"Model '{requestInfo.Model}' is served by {ModelProviders.DisplayName(modelProvider)}, not by {ModelProviders.DisplayName(requiredProvider!)} as this route is.",
+                    details: new Dictionary<string, object>
+                    {
+                        ["reason"] = "model_not_on_provider_route",
+                        ["provider"] = modelProvider,
+                        ["route_provider"] = requiredProvider!,
+                    }),
+                outcome: "model_not_on_provider_route").ConfigureAwait(false);
+            return;
+        }
+
+        if (requestInfo.FallbackModelsMalformed)
+        {
+            await context.WriteGatewayErrorAsync(
+                _errors.Write(
+                    GatewayErrorCode.InvalidJson,
+                    message: "'models' must be an array of model id strings."),
+                context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
         _metricsCollector.RecordModelResolve(
             string.Equals(requestInfo.Model, modelConfig.Id, StringComparison.OrdinalIgnoreCase)
                 ? "resolved"
@@ -281,10 +320,35 @@ public sealed class ModelRouterMiddleware
             }
         }
 
+        // OpenRouter's "models" fallback list names more models the provider may serve the request
+        // with. Each is held to the rules "model" just passed, or the list would be a way round them.
+        IReadOnlyList<BodyValueRewrite>? fallbackRewrites = null;
+        if (requestInfo.FallbackModels is { Count: > 0 } fallbackModels)
+        {
+            var fallback = await CheckFallbackModelsAsync(
+                context, modelProvider, fallbackModels, callerTenantId, callerApiKeyId).ConfigureAwait(false);
+            if (fallback.Error is not null)
+            {
+                _metricsCollector.RecordGrantDenial(callerTenantId?.ToString() ?? string.Empty, modelConfig.Id);
+                await RejectAtAdmissionAsync(
+                    context,
+                    modelConfig.Id,
+                    requestInfo.Stream,
+                    fallback.Error,
+                    outcome: "fallback_model_not_allowed").ConfigureAwait(false);
+                return;
+            }
+
+            fallbackRewrites = fallback.Rewrites;
+        }
+
         // One backend of the model takes the request. Choosing it is also the health and circuit
         // admission: a backend is only chosen if it is in service, healthy and its breaker lets
         // this request in.
-        var selection = await SelectBackendAsync(context, modelConfig, requestInfo, callerTenantId, callerApiKeyId)
+        // A standby elsewhere may not carry a request that is pinned to the model's provider: by its
+        // route, or by a fallback list of that provider's ids.
+        var pinnedProvider = requiredProvider ?? (fallbackRewrites is not null ? modelProvider : null);
+        var selection = await SelectBackendAsync(context, modelConfig, requestInfo, callerTenantId, callerApiKeyId, pinnedProvider)
             .ConfigureAwait(false);
         if (selection.Backend is not { } backend)
         {
@@ -495,7 +559,11 @@ public sealed class ModelRouterMiddleware
                 usageTenant,
                 requestBodyBytes,
                 quotaPartition: ratePartitionKey,
-                provider: servedProvider);
+                provider: servedProvider)
+            {
+                // A Decisions answer may carry no usage; it is still a request OpenRouter served.
+                RecordWithoutUsage = isDecisions,
+            };
 
             var upstreamBearerToken = _upstreamBearerTokenResolver.ResolveBearerToken(backend.UpstreamAuth);
             if (backend.UpstreamAuth is not null && string.IsNullOrWhiteSpace(upstreamBearerToken))
@@ -646,6 +714,7 @@ public sealed class ModelRouterMiddleware
                 // Deepgram takes its key as "Token", not "Bearer".
                 UpstreamAuthScheme = ModelProviders.UpstreamAuthScheme(backend.Url),
                 Speech = speechRoute,
+                AdditionalRewrites = fallbackRewrites,
             };
 
             // The forwarder owns both deadlines (header timeout vs response-idle timeout) and reports
@@ -1029,7 +1098,8 @@ public sealed class ModelRouterMiddleware
         ModelConfig model,
         InferenceRequestInfo request,
         Guid? tenantId,
-        Guid? apiKeyId)
+        Guid? apiKeyId,
+        string? pinnedProvider = null)
     {
         var serving = model.GetBackends().Where(b => b.IsServing()).ToList();
         if (serving.Count == 0)
@@ -1062,7 +1132,8 @@ public sealed class ModelRouterMiddleware
             var permitted = new List<ModelBackendConfig>(standbys.Count);
             foreach (var standby in standbys)
             {
-                if (await MayUseStandbyAsync(context, model, standby, tenantId, apiKeyId).ConfigureAwait(false))
+                if (ProviderRouteScope.Admits(pinnedProvider, ModelProviders.ResolveBackend(model, standby)) &&
+                    await MayUseStandbyAsync(context, model, standby, tenantId, apiKeyId).ConfigureAwait(false))
                 {
                     permitted.Add(standby);
                 }
@@ -1169,6 +1240,127 @@ public sealed class ModelRouterMiddleware
         await using var scope = _scopeFactory.CreateAsyncScope();
         var modelGrants = scope.ServiceProvider.GetRequiredService<IModelGrantService>();
         return await modelGrants.IsProviderOpenAsync(tenant, key, provider, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks every id of a <c>models</c> fallback list as <c>model</c> was checked, and works out
+    /// what each is rewritten to.
+    /// </summary>
+    /// <remarks>
+    /// <para>The provider picks among these ids itself, after the gateway has let the request go, so
+    /// the only point at which the gateway can hold them to the key's grants is here. Each must be
+    /// registered (aliases resolve as for <c>model</c>), not stopped, served by the same provider as
+    /// <c>model</c>, and allowed for the key. The first that is not refuses the whole request.</para>
+    ///
+    /// <para>The request is billed as any other: at the provider's reported cost for whichever model
+    /// served it, which the response's own <c>model</c> field names.</para>
+    /// </remarks>
+    private async ValueTask<FallbackCheck> CheckFallbackModelsAsync(
+        HttpContext context,
+        string modelProvider,
+        IReadOnlyList<FallbackModelEntry> entries,
+        Guid? tenantId,
+        Guid? apiKeyId)
+    {
+        var rewrites = new List<BodyValueRewrite>(entries.Count);
+        var granted = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        AsyncServiceScope? scope = null;
+        try
+        {
+            foreach (var entry in entries)
+            {
+                if (!_registry.TryGetModel(entry.Id, out var model) || model is null)
+                {
+                    return FallbackCheck.Refused(Refuse(entry.Id, "model_not_found", $"Model '{entry.Id}' in 'models' not found."));
+                }
+
+                if (model.IsStopped() || !model.IsInService())
+                {
+                    return FallbackCheck.Refused(Refuse(entry.Id, "model_stopped", $"Model '{entry.Id}' in 'models' is not in service."));
+                }
+
+                var provider = ModelProviders.Resolve(model);
+                if (!string.Equals(provider, modelProvider, StringComparison.OrdinalIgnoreCase))
+                {
+                    return FallbackCheck.Refused(Refuse(
+                        entry.Id,
+                        "other_provider",
+                        $"Model '{entry.Id}' in 'models' is served by {ModelProviders.DisplayName(provider)}, not by {ModelProviders.DisplayName(modelProvider)} as 'model' is."));
+                }
+
+                if (_authState.IsAuthenticationRequired && !model.AllowsPublicGatewayAccess())
+                {
+                    if (tenantId is not { } tenant || apiKeyId is not { } key)
+                    {
+                        return FallbackCheck.Refused(Refuse(entry.Id, "api_key_required", $"Model '{entry.Id}' in 'models' needs an API key."));
+                    }
+
+                    if (!granted.ContainsKey(model.Id))
+                    {
+                        scope ??= _scopeFactory.CreateAsyncScope();
+                        var modelGrants = scope.Value.ServiceProvider.GetRequiredService<IModelGrantService>();
+                        var access = await modelGrants
+                            .EvaluateAsync(tenant, key, model.Id, context.RequestAborted)
+                            .ConfigureAwait(false);
+                        if (!access.IsAllowed)
+                        {
+                            return FallbackCheck.Refused(Refuse(
+                                entry.Id,
+                                access.Refusal.ToReason()!,
+                                $"Model '{entry.Id}' in 'models': {access.Describe(model.Id)}"));
+                        }
+
+                        granted[model.Id] = true;
+                    }
+                }
+
+                var upstreamId = UpstreamIdOf(model);
+                if (!string.Equals(entry.Id, upstreamId, StringComparison.Ordinal))
+                {
+                    rewrites.Add(new BodyValueRewrite(entry.ValueRange, upstreamId));
+                }
+            }
+        }
+        finally
+        {
+            if (scope is { } created)
+            {
+                await created.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        return new FallbackCheck(null, rewrites);
+
+        WrittenErrorResponse Refuse(string id, string reason, string message) =>
+            _errors.Write(
+                GatewayErrorCode.FallbackModelNotAllowed,
+                message: message,
+                details: new Dictionary<string, object>
+                {
+                    ["reason"] = reason,
+                    ["model"] = id,
+                    ["provider"] = modelProvider,
+                });
+    }
+
+    /// <summary>
+    /// The id a fallback model is sent upstream as: the name its first primary backend knows it by,
+    /// otherwise its own id.
+    /// </summary>
+    private static string UpstreamIdOf(ModelConfig model)
+    {
+        var backends = model.GetBackends();
+        var backend = backends.FirstOrDefault(b => b.IsServing() && !b.IsStandby())
+                      ?? backends.FirstOrDefault(b => !b.IsStandby())
+                      ?? backends.FirstOrDefault();
+        return backend is not null && !string.IsNullOrWhiteSpace(backend.UpstreamModel)
+            ? backend.UpstreamModel
+            : model.Id;
+    }
+
+    private sealed record FallbackCheck(WrittenErrorResponse? Error, IReadOnlyList<BodyValueRewrite> Rewrites)
+    {
+        public static FallbackCheck Refused(WrittenErrorResponse error) => new(error, []);
     }
 
     /// <summary>The backend a request goes to, or the answer when none can take it.</summary>
@@ -1609,6 +1801,11 @@ public sealed class ModelRouterMiddleware
         if (value.EndsWith("/v1/rerank", StringComparison.OrdinalIgnoreCase))
         {
             return "rerank";
+        }
+
+        if (InferenceRouteClassifier.IsDecisionsPath(path))
+        {
+            return "decisions";
         }
 
         return SpeechRoutes.Classify(path) switch

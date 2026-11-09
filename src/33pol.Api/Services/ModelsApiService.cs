@@ -11,8 +11,15 @@ public sealed class ModelsApiService(
     IBackendHealthStore healthStore,
     IModelGrantService modelGrants)
 {
-    public OpenAiModelListResponse ListHealthyModels() =>
-        ListHealthyModelsCore(_ => true);
+    public OpenAiModelListResponse ListHealthyModels(string? provider = null) =>
+        ListHealthyModelsCore(model => OfProvider(model, provider));
+
+    /// <summary>
+    /// Whether <paramref name="model"/> is listed on a route scoped to <paramref name="provider"/>
+    /// (<c>/openrouter/v1/models</c>). Every model is, on an unscoped route.
+    /// </summary>
+    private static bool OfProvider(ModelConfig model, string? provider) =>
+        provider is null || string.Equals(ModelProviders.Resolve(model), provider, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Listing for callers with no usable credential on a gateway that requires one.
@@ -20,10 +27,10 @@ public sealed class ModelsApiService(
     /// (public ones). <c>models</c> is a minimal inventory of every healthy model with an
     /// <c>api_key_required</c> flag, so the caller can see what exists and that a key is needed.
     /// </summary>
-    public OpenAiModelListResponse ListAnonymousHealthyModels()
+    public OpenAiModelListResponse ListAnonymousHealthyModels(string? provider = null)
     {
         var healthy = registry.GetAllModels()
-            .Where(model => model.IsInService() && healthStore.IsBackendHealthy(model.Id))
+            .Where(model => model.IsInService() && healthStore.IsBackendHealthy(model.Id) && OfProvider(model, provider))
             .ToList();
 
         return new OpenAiModelListResponse
@@ -45,12 +52,13 @@ public sealed class ModelsApiService(
     public async Task<OpenAiModelListResponse> ListHealthyModelsAsync(
         Guid tenantId,
         Guid apiKeyId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? provider = null)
     {
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in registry.GetAllModels())
         {
-            if (!model.IsInService() || !healthStore.IsBackendHealthy(model.Id))
+            if (!model.IsInService() || !healthStore.IsBackendHealthy(model.Id) || !OfProvider(model, provider))
             {
                 continue;
             }
@@ -71,12 +79,12 @@ public sealed class ModelsApiService(
         return ListHealthyModelsCore(model => allowed.Contains(model.Id));
     }
 
-    public (OpenAiModelResponse? Model, ErrorResult? Error) TryGetModel(string name) =>
-        TryGetModelCore(name, _ => true);
+    public (OpenAiModelResponse? Model, ErrorResult? Error) TryGetModel(string name, string? provider = null) =>
+        TryGetModelCore(name, _ => true, provider);
 
-    public (OpenAiModelResponse? Model, ErrorResult? Error) TryGetPublicModel(string name)
+    public (OpenAiModelResponse? Model, ErrorResult? Error) TryGetPublicModel(string name, string? provider = null)
     {
-        if (!registry.TryGetModel(name, out var model) || model is null || !model.IsInService() || !model.AllowsPublicGatewayAccess())
+        if (!registry.TryGetModel(name, out var model) || model is null || !model.IsInService() || !model.AllowsPublicGatewayAccess() || !OfProvider(model, provider))
         {
             return (null, ErrorResult.FromCode(
                 GatewayErrorCode.ModelNotFound,
@@ -91,9 +99,10 @@ public sealed class ModelsApiService(
         string name,
         Guid tenantId,
         Guid apiKeyId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? provider = null)
     {
-        if (!registry.TryGetModel(name, out var model) || model is null || !model.IsInService())
+        if (!registry.TryGetModel(name, out var model) || model is null || !model.IsInService() || !OfProvider(model, provider))
         {
             return (null, ErrorResult.FromCode(
                 GatewayErrorCode.ModelNotFound,
@@ -126,13 +135,14 @@ public sealed class ModelsApiService(
 
     private (OpenAiModelResponse? Model, ErrorResult? Error) TryGetModelCore(
         string name,
-        Func<string, bool> includeModel)
+        Func<string, bool> includeModel,
+        string? provider = null)
     {
         // A stopped route — or one with no backend in service — is invisible here for the same
         // reason it is absent from the listing: the
         // gateway will not forward to it, so reporting it as an available model would hand callers a
         // model id that answers 404 on first use.
-        if (!registry.TryGetModel(name, out var model) || model is null || !model.IsInService())
+        if (!registry.TryGetModel(name, out var model) || model is null || !model.IsInService() || !OfProvider(model, provider))
         {
             return (null, ErrorResult.FromCode(
                 GatewayErrorCode.ModelNotFound,
