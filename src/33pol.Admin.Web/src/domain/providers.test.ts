@@ -111,8 +111,10 @@ describe('connectionOf', () => {
     expect(connectionOf(provider({ supportsBalance: false, balance: null })).state).toBe('ok');
   });
 
-  it('says a speech provider is not callable yet, whatever its key', () => {
-    expect(connectionOf(provider({ forwardable: false })).label).toBe('Not callable yet');
+  it('says a provider is not callable yet, and still whether its key is set', () => {
+    expect(connectionOf(provider({ forwardable: false })).label).toBe('Key set · not callable yet');
+    expect(connectionOf(provider({ forwardable: false, keyConfigured: false })).label).toBe('No key · not callable yet');
+    expect(connectionOf(provider({ forwardable: false })).state).toBe('muted');
   });
 });
 

@@ -47,6 +47,12 @@ public sealed class InferenceUsageCapture
     public void CaptureFromSseText(string sseText) => Capture(UsageJsonParser.ParseSseText(sseText));
 
     /// <summary>
+    /// Records a speech request's billed units (audio seconds or characters, carried as prompt
+    /// tokens; see <see cref="SpeechUsageParser"/>). Nothing readable counts as a parse failure.
+    /// </summary>
+    public void CaptureSpeech(ParsedUsage usage) => Capture(usage);
+
+    /// <summary>
     /// Captures usage from a non-streaming JSON body, falling back to a fragment scan of the
     /// retained tail when the body outgrew the head buffer.
     /// </summary>

@@ -39,6 +39,7 @@ Every code below is implemented. `Phase` in `GatewayErrorDefinition` records whi
 | 400 | `invalid_request_error` | `missing_model` |
 | 400 | `invalid_request_error` | `model_not_allowed` |
 | 400 | `invalid_request_error` | `request_too_large` |
+| 400 | `invalid_request_error` | `unsupported_parameter` |
 | 401 | `authentication_error` | `invalid_api_key` |
 | 401 | `authentication_error` | `expired_api_key` |
 | 403 | `permission_error` | `insufficient_scope` |

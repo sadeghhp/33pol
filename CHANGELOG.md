@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Providers — Deepgram can be called
+
+- **Deepgram speech goes through the gateway** on its own routes: `POST /v1/listen?model=<id>`
+  (speech to text, audio or `{"url": …}`) and `POST /v1/speak?model=<id>` (text to speech). The
+  model is the query parameter; an alias reaches Deepgram as the canonical id. The company key is
+  sent as `Authorization: Token …`, which Deepgram requires. Grants, caps, budgets, rate limits
+  and the breaker apply as for chat.
+- **Speech is billed in its own units**, carried in the prompt-token columns: audio seconds
+  (`metadata.duration` × channels, rounded up) for listen, characters (`dg-char-count`) for
+  speak. A Deepgram rate card is priced per million of those units. Caps reserve the most the body
+  could cost before forwarding.
+- A `callback` request is refused with the new 400 `unsupported_parameter`: it could not be billed.
+- **Providers shows Deepgram's credit**, summed over the USD balances of the key's projects
+  (needs `billing:read`), so its badge reads Connected like DeepSeek's.
+- New model type `speech-synthesis` (aliases `text-to-speech`, `tts`); `stt` folds onto
+  `audio-transcription`.
+- A provider the gateway cannot call yet (ElevenLabs) now says whether its key is set:
+  "Key set · not callable yet".
+
 ### Admin console — Access grid
 
 - **One grid answers "who can call this model?"** A new **Access grid** page (`#/access`) shows

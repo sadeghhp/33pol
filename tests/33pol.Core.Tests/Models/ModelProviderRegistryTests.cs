@@ -37,16 +37,31 @@ public sealed class ModelProviderRegistryTests
         }
     }
 
-    /// <summary>The speech providers are gated and listed, and marked as not yet callable.</summary>
+    /// <summary>
+    /// Deepgram is forwarded over its own speech routes; ElevenLabs is gated and listed but not
+    /// yet callable.
+    /// </summary>
     [Fact]
-    public void SpeechProviders_AreNotForwardable()
+    public void Deepgram_IsForwardable_ElevenLabsIsNot()
     {
         ModelProviders.TryGetPaid(ModelProviders.Deepgram, out var deepgram).Should().BeTrue();
-        deepgram.Forwardable.Should().BeFalse();
+        deepgram.Forwardable.Should().BeTrue();
+        deepgram.Balance.Should().Be(ProviderBalanceKind.Deepgram);
         ModelProviders.TryGetPaid(ModelProviders.ElevenLabs, out var elevenLabs).Should().BeTrue();
         elevenLabs.Forwardable.Should().BeFalse();
         ModelProviders.TryGetPaid(ModelProviders.OpenAi, out var openAi).Should().BeTrue();
         openAi.Forwardable.Should().BeTrue();
+    }
+
+    /// <summary>Deepgram refuses a key sent as Bearer; it wants the Token scheme.</summary>
+    [Theory]
+    [InlineData("https://api.deepgram.com", "Token")]
+    [InlineData("https://api.openai.com", "Bearer")]
+    [InlineData("http://172.26.81.2:2220", "Bearer")]
+    [InlineData(null, "Bearer")]
+    public void UpstreamAuthScheme_FollowsTheHost(string? url, string expected)
+    {
+        ModelProviders.UpstreamAuthScheme(url).Should().Be(expected);
     }
 
     /// <summary>

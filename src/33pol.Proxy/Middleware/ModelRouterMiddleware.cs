@@ -158,7 +158,7 @@ public sealed class ModelRouterMiddleware
             try
             {
                 context.Request.Body.Position = 0;
-                requestInfo = await InferenceRequestParser.ParseAsync(context.Request.Body, context.RequestAborted)
+                requestInfo = await InferenceRequestReader.ReadAsync(context, context.RequestAborted)
                     .ConfigureAwait(false);
                 InferenceRequestParseCache.SetParsed(context, requestInfo);
             }
@@ -175,6 +175,18 @@ public sealed class ModelRouterMiddleware
         {
             await context.WriteGatewayErrorAsync(
                 _errors.Write(GatewayErrorCode.MissingModel),
+                context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
+        // Deepgram answers a callback request at once with only a request id and posts the result
+        // elsewhere later, so the gateway would never see what it cost: no charge, no cap.
+        if (SpeechRoutes.HasCallback(context.Request) is { } callbackParameter)
+        {
+            await context.WriteGatewayErrorAsync(
+                _errors.Write(
+                    GatewayErrorCode.UnsupportedParameter,
+                    message: $"'{callbackParameter}' is not supported through the gateway: the cost of a callback request cannot be metered. Call without it and read the result from the response."),
                 context.RequestAborted).ConfigureAwait(false);
             return;
         }
@@ -462,6 +474,16 @@ public sealed class ModelRouterMiddleware
             // the whole prompt regardless of how the response ended.
             var requestBodyBytes = context.Request.Body.CanSeek ? context.Request.Body.Length : 0L;
 
+            // What the budget and the provider cap reserve against. A speech request is billed in
+            // audio seconds or characters (see SpeechUsageParser), so its body bytes are turned into
+            // the most units they can hold, and it has no completion to reserve for. The reservation
+            // takes a body length and prices it at four bytes a token, hence the multiplication.
+            var speechRoute = SpeechRoutes.Classify(context.Request.Path);
+            var reservedMaxTokens = speechRoute == SpeechRoute.None ? requestInfo.MaxTokens : 1;
+            var reservedBodyBytes = speechRoute == SpeechRoute.None
+                ? requestBodyBytes
+                : SpeechRoutes.EstimateMaxUnits(speechRoute, requestBodyBytes) * UsageEventFactory.EstimatedBytesPerPromptToken;
+
             // The same partition key the quota middleware checked this request under. Committing the
             // usage anywhere else means the next check never sees it.
             var usageCapture = new InferenceUsageCapture(
@@ -512,8 +534,8 @@ public sealed class ModelRouterMiddleware
                 usageTenant?.TenantId,
                 requestId,
                 modelConfig.Id,
-                requestInfo.MaxTokens,
-                requestBodyBytes,
+                reservedMaxTokens,
+                reservedBodyBytes,
                 servedProvider,
                 context.RequestAborted).ConfigureAwait(false);
             if (!budgetReservation.IsAllowed)
@@ -552,8 +574,8 @@ public sealed class ModelRouterMiddleware
                     servedProvider,
                     requestId,
                     modelConfig.Id,
-                    requestInfo.MaxTokens,
-                    requestBodyBytes,
+                    reservedMaxTokens,
+                    reservedBodyBytes,
                     context.RequestAborted).ConfigureAwait(false);
                 if (!spend.IsAllowed)
                 {
@@ -621,6 +643,9 @@ public sealed class ModelRouterMiddleware
                 // A paid provider charges for the answer whether or not the client stays for it, so
                 // the gateway stays for it instead and records what was charged.
                 CompleteUpstreamOnClientCancel = ModelProviders.IsPaid(servedProvider),
+                // Deepgram takes its key as "Token", not "Bearer".
+                UpstreamAuthScheme = ModelProviders.UpstreamAuthScheme(backend.Url),
+                Speech = speechRoute,
             };
 
             // The forwarder owns both deadlines (header timeout vs response-idle timeout) and reports
@@ -1586,6 +1611,11 @@ public sealed class ModelRouterMiddleware
             return "rerank";
         }
 
-        return "unknown";
+        return SpeechRoutes.Classify(path) switch
+        {
+            SpeechRoute.Listen => "listen",
+            SpeechRoute.Speak => "speak",
+            _ => "unknown",
+        };
     }
 }

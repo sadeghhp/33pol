@@ -11,10 +11,11 @@ What the gateway knows about each provider:
 | OpenRouter | Yes (`usage.cost`) | Yes: the key's limit, or the account's credits | Yes |
 | OpenAI | No: tokens times the model's price | No | Model ids only, no prices |
 | DeepSeek | No: tokens times the model's price | Yes (`/user/balance`) | Model ids only, no prices |
-| Deepgram, ElevenLabs | No | No | No |
+| Deepgram | No: audio seconds or characters times the model's price | Yes (`/v1/projects/{id}/balances`, needs the `billing:read` scope) | No |
+| ElevenLabs | No | No | No |
 
-Deepgram and ElevenLabs are listed, gated and capped, and cannot be called yet: the gateway
-forwards chat, completions, embeddings and rerank, and their speech APIs are none of those.
+ElevenLabs is listed, gated and capped, and cannot be called yet. Deepgram is forwarded over its
+own speech routes; see [Deepgram](#deepgram).
 
 ## Credit low
 
@@ -132,3 +133,33 @@ curl -X POST "$GATEWAY/admin/api/models/Qwen3-27B/backends" -H "Authorization: B
 - A request refused by a rate limit is not sent to the standby.
 
 `gateway_standby_served_total{model,provider}` counts the requests a standby carried.
+
+## Deepgram
+
+The gateway forwards Deepgram's own speech routes, so a Deepgram client only needs its base
+address set to the gateway and its key set to a gateway key:
+
+| Route | Body | Billed by |
+|-------|------|-----------|
+| `POST /v1/listen?model=<id>` (speech to text, pre-recorded) | audio, or `{"url": …}` | audio seconds: `metadata.duration` times `metadata.channels`, rounded up |
+| `POST /v1/speak?model=<id>` (text to speech) | `{"text": …}` | characters: the `dg-char-count` response header, else the request's text |
+
+- The model is the `model` query parameter, not a body field. It must be a registered model, or an
+  alias of one; the gateway sends Deepgram the canonical id (or the backend's `upstreamModel`).
+  For text to speech each voice is a model (`aura-2-thalia-en`), so register each voice you open.
+- Register a model on the Routing page with URL `https://api.deepgram.com` and upstream auth
+  `DEEPGRAM_API_KEY`. The gateway sends the company key as `Authorization: Token …`, which is
+  what Deepgram accepts.
+- Price a Deepgram model's rate card per million **units** in the input price, output price 0.
+  For speech to text the unit is a second: $0.0043 a minute is $71.67 a million seconds. For text
+  to speech it is a character: $0.030 per 1,000 characters is $30 a million.
+- Usage carries the units in the prompt-token columns, so the usage tables, caps, budgets and
+  repricing work unchanged. A token-per-minute limit on a Deepgram model counts these units.
+- Before forwarding, caps and budgets reserve the most the body could cost: a second for every
+  1,000 bytes of audio, a character for every byte of text. A `{"url": …}` request reserves one
+  second and is charged its real length.
+- Streaming transcription (the `wss://` live route) is not supported. A `callback` request is
+  refused with 400 `unsupported_parameter`: its answer has no duration in it, so it could not be
+  billed or held to a cap.
+- **Credit left** sums the USD balances of every project the key can see. A key without
+  `billing:read` reads as "not answering" with HTTP 403, while calls through it still work.

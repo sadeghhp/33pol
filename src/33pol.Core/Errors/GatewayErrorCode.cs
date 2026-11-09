@@ -26,4 +26,5 @@ public enum GatewayErrorCode
     CircuitOpen,
     GatewayDraining,
     NotReady,
+    UnsupportedParameter,
 }

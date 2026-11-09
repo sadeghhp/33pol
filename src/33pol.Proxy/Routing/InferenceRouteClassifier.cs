@@ -32,6 +32,8 @@ public static class InferenceRouteClassifier
         "/v1/completions",
         "/v1/embeddings",
         "/v1/rerank",
+        SpeechRoutes.ListenPath,
+        SpeechRoutes.SpeakPath,
     ];
 
     public static bool IsPassthroughPath(PathString path)

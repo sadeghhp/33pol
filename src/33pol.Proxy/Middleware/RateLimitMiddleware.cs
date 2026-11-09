@@ -291,6 +291,15 @@ public sealed class RateLimitMiddleware
     {
         var body = context.Request.Body;
         var bodyBytes = body.CanSeek ? body.Length : context.Request.ContentLength ?? 0;
+
+        // A speech request is metered in audio seconds or characters, and produces no completion.
+        // Four bytes a token would read a minute of audio as hundreds of thousands of tokens.
+        var speech = SpeechRoutes.Classify(context.Request.Path);
+        if (speech != SpeechRoute.None)
+        {
+            return SpeechRoutes.EstimateMaxUnits(speech, bodyBytes);
+        }
+
         var prompt = UsageEventFactory.EstimatePromptTokens(bodyBytes);
 
         var completion = request?.MaxTokens is > 0
@@ -556,8 +565,8 @@ public sealed class RateLimitMiddleware
 
         try
         {
-            var info = await InferenceRequestParser
-                .ParseAsync(context.Request.Body, context.RequestAborted)
+            var info = await InferenceRequestReader
+                .ReadAsync(context, context.RequestAborted)
                 .ConfigureAwait(false);
             InferenceRequestParseCache.SetParsed(context, info);
             return info;

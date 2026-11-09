@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Pol33.Core.Usage;
 using Pol33.Proxy.Parsing;
 using Pol33.Proxy.Routing;
 using Yarp.ReverseProxy.Forwarder;
@@ -55,17 +56,31 @@ public sealed class StreamingHttpTransformer : HttpTransformer
     /// </remarks>
     public bool CompleteUpstreamOnClientCancel { get; init; }
 
+    /// <summary>The scheme the upstream key is sent under: <c>Bearer</c>, or <c>Token</c> for Deepgram.</summary>
+    public string UpstreamAuthScheme { get; init; } = "Bearer";
+
+    /// <summary>
+    /// Which speech route this is, if any. A speech request names its model in the query string and
+    /// carries audio, so the model is rewritten there and usage is read in Deepgram's terms.
+    /// </summary>
+    public SpeechRoute Speech { get; init; } = SpeechRoute.None;
+
     public override async ValueTask TransformRequestAsync(
         HttpContext httpContext,
         HttpRequestMessage proxyRequest,
         string destinationPrefix,
         CancellationToken cancellationToken)
     {
+        // The upstream knows the model by its canonical name; an alias is swapped in the query.
+        var query = Speech != SpeechRoute.None
+            ? SpeechRoutes.WithModel(httpContext.Request.QueryString, _canonicalModelId)
+            : httpContext.Request.QueryString;
+
         // The transformer owns the outbound URI; the forwarder hands over a request without one.
         proxyRequest.RequestUri = InferenceDestinationBuilder.BuildOutboundUri(
             destinationPrefix,
             httpContext.Request.Path,
-            httpContext.Request.QueryString);
+            query);
 
         CopyAllowedRequestHeaders(httpContext.Request, proxyRequest);
 
@@ -78,7 +93,13 @@ public sealed class StreamingHttpTransformer : HttpTransformer
 
         if (!string.IsNullOrWhiteSpace(_upstreamBearerToken))
         {
-            proxyRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _upstreamBearerToken);
+            proxyRequest.Headers.Authorization = new AuthenticationHeaderValue(UpstreamAuthScheme, _upstreamBearerToken);
+        }
+
+        // The body of a speech request is audio, or JSON with no model in it: nothing to splice.
+        if (Speech != SpeechRoute.None)
+        {
+            return;
         }
 
         if (_clientModelName is null ||
@@ -141,7 +162,14 @@ public sealed class StreamingHttpTransformer : HttpTransformer
     {
         if (_usageCapture is not null && proxyResponse?.Content is not null)
         {
-            await PrepareUsageCapturingContentAsync(proxyResponse, cancellationToken).ConfigureAwait(false);
+            if (Speech != SpeechRoute.None)
+            {
+                await PrepareSpeechUsageAsync(httpContext, proxyResponse, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await PrepareUsageCapturingContentAsync(proxyResponse, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // Response headers and body copy are handled by InferenceHttpForwarder for both
@@ -152,6 +180,92 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         _ = proxyResponse;
         _ = cancellationToken;
         return true;
+    }
+
+    /// <summary>
+    /// Reads what a Deepgram answer is billed by. Only a success is billed: Deepgram charges
+    /// nothing for a refused request, and its error body has no figures to read.
+    /// </summary>
+    /// <remarks>
+    /// <c>/v1/listen</c> answers JSON whose <c>metadata</c> leads the body, so the first part of the
+    /// body is enough even for a long transcript. <c>/v1/speak</c> answers audio, and its character
+    /// count comes in the <c>dg-char-count</c> header; the request's own text is the fallback.
+    /// </remarks>
+    private async Task PrepareSpeechUsageAsync(
+        HttpContext httpContext,
+        HttpResponseMessage proxyResponse,
+        CancellationToken cancellationToken)
+    {
+        if (!proxyResponse.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        if (Speech == SpeechRoute.Speak)
+        {
+            var counted = SpeechUsageParser.FromSpeakCharacterCount(ReadHeader(proxyResponse, SpeakCharacterCountHeader));
+            if (!counted.HasUsage)
+            {
+                counted = await CountSpeakRequestCharactersAsync(httpContext.Request.Body, cancellationToken).ConfigureAwait(false);
+            }
+
+            _usageCapture!.CaptureSpeech(counted);
+            return;
+        }
+
+        var originalHeaders = proxyResponse.Content!.Headers;
+        if (HasNonIdentityContentEncoding(originalHeaders))
+        {
+            _usageCapture!.OnBodyNotParseable();
+            return;
+        }
+
+        var originalStream = await proxyResponse.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var capturingStream = new UsageCapturingStream(
+            originalStream,
+            (head, _, _) => _usageCapture!.CaptureSpeech(SpeechUsageParser.ParseListenResponse(head)),
+            isStreaming: false,
+            onCaptureFailed: _usageCapture!.OnCaptureFailed);
+        proxyResponse.Content = CopyContentHeaders(originalHeaders, new StreamContent(capturingStream));
+    }
+
+    private const string SpeakCharacterCountHeader = "dg-char-count";
+
+    // A speak request is a line of JSON; anything past this is not one worth counting by hand.
+    private const int MaxSpeakBodyBytesToCount = 1024 * 1024;
+
+    private static string? ReadHeader(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values) ||
+        (response.Content is not null && response.Content.Headers.TryGetValues(name, out values))
+            ? values.FirstOrDefault()
+            : null;
+
+    private static async Task<ParsedUsage> CountSpeakRequestCharactersAsync(
+        Stream body,
+        CancellationToken cancellationToken)
+    {
+        if (!body.CanSeek || body.Length is <= 0 or > MaxSpeakBodyBytesToCount)
+        {
+            return ParsedUsage.None;
+        }
+
+        body.Position = 0;
+        var buffer = new byte[body.Length];
+        await body.ReadExactlyAsync(buffer, cancellationToken).ConfigureAwait(false);
+        return SpeechUsageParser.FromSpeakRequestBody(buffer);
+    }
+
+    private static StreamContent CopyContentHeaders(HttpContentHeaders from, StreamContent to)
+    {
+        foreach (var header in from)
+        {
+            if (!string.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase))
+            {
+                to.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+        }
+
+        return to;
     }
 
     /// <summary>

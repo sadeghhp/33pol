@@ -25,6 +25,7 @@ public sealed class GatewayErrorCatalogTests
         { GatewayErrorCode.CircuitOpen, 502, "backend_error", 3 },
         { GatewayErrorCode.GatewayDraining, 503, "service_unavailable", 3 },
         { GatewayErrorCode.NotReady, 503, "service_unavailable", 3 },
+        { GatewayErrorCode.UnsupportedParameter, 400, "invalid_request_error", 3 },
     };
 
     [Theory]

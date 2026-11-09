@@ -25,6 +25,7 @@ public static class GatewayErrorCodeExtensions
         GatewayErrorCode.CircuitOpen => "circuit_open",
         GatewayErrorCode.GatewayDraining => "gateway_draining",
         GatewayErrorCode.NotReady => "not_ready",
+        GatewayErrorCode.UnsupportedParameter => "unsupported_parameter",
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown gateway error code."),
     };
 }

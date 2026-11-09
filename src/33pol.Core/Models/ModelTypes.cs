@@ -22,6 +22,8 @@ public static class ModelTypes
 
     public const string AudioTranscription = "audio-transcription";
 
+    public const string SpeechSynthesis = "speech-synthesis";
+
     /// <summary>Every recognised type, in the order the admin UI lists them.</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -32,6 +34,7 @@ public static class ModelTypes
         ImageGeneration,
         VideoGeneration,
         AudioTranscription,
+        SpeechSynthesis,
     ];
 
     /// <summary>
@@ -68,6 +71,11 @@ public static class ModelTypes
         ["audio_transcription"] = AudioTranscription,
         ["transcription"] = AudioTranscription,
         ["speech-to-text"] = AudioTranscription,
+        ["stt"] = AudioTranscription,
+        ["speech-synthesis"] = SpeechSynthesis,
+        ["speech_synthesis"] = SpeechSynthesis,
+        ["text-to-speech"] = SpeechSynthesis,
+        ["tts"] = SpeechSynthesis,
     };
 
     /// <summary>

@@ -39,6 +39,7 @@ public sealed record AdminModelTypeDescriptor(
         ModelTypes.ImageGeneration => "Image generation",
         ModelTypes.VideoGeneration => "Video generation",
         ModelTypes.AudioTranscription => "Audio transcription",
+        ModelTypes.SpeechSynthesis => "Speech synthesis",
         _ => modelType,
     };
 

@@ -128,6 +128,11 @@ public static class GatewayErrorCatalog
                 "service_unavailable",
                 "The gateway is not ready.",
                 Phase: 3),
+            [GatewayErrorCode.UnsupportedParameter] = new(
+                400,
+                "invalid_request_error",
+                "The gateway does not support a parameter of this request.",
+                Phase: 3),
         };
 }
 
