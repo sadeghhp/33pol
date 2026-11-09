@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Scripts — a smoke test for Easy's OpenRouter paths
+
+- **`scripts/easy-openrouter-smoke.py`** sends one request down each OpenRouter path
+  easy-agent-api uses, shaped the way Easy sends it: the chat failover chain, the vision
+  failover, Gemini and GPT-6.1, the external embedding space, both rerankers and the guardrail
+  judge's Decisions fallback (`/openrouter/alpha/decisions`). Several of these carry traffic only
+  when something else fails, so live traffic does not prove them.
+- It runs on a throwaway Inference key in tenant `easy` (30-minute expiry, only the probed models),
+  revokes it whatever happens, then deletes it, or archives it once it has usage, since a used key
+  keeps its billing history. The secret is never printed. Plans by default; `--apply` sends.
+
 ### Providers — Deepgram can be called
 
 - **Deepgram speech goes through the gateway** on its own routes: `POST /v1/listen?model=<id>`
