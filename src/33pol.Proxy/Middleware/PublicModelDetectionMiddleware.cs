@@ -63,8 +63,8 @@ public sealed class PublicModelDetectionMiddleware
 
         try
         {
-            var requestInfo = await InferenceRequestParser
-                .ParseAsync(context.Request.Body, context.RequestAborted)
+            var requestInfo = await InferenceRequestReader
+                .ReadAsync(context, context.RequestAborted)
                 .ConfigureAwait(false);
 
             // Published for the router, which needs the same three scalars and must not pay for a

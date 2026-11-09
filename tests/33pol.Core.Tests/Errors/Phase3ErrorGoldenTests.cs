@@ -25,6 +25,7 @@ public sealed class Phase3ErrorGoldenTests
         GatewayErrorCode.CircuitOpen,
         GatewayErrorCode.GatewayDraining,
         GatewayErrorCode.NotReady,
+        GatewayErrorCode.UnsupportedParameter,
     };
 
     [Theory]

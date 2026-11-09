@@ -28,6 +28,7 @@ public sealed class GatewayErrorCodeTests
         { GatewayErrorCode.CircuitOpen, "circuit_open" },
         { GatewayErrorCode.GatewayDraining, "gateway_draining" },
         { GatewayErrorCode.NotReady, "not_ready" },
+        { GatewayErrorCode.UnsupportedParameter, "unsupported_parameter" },
     };
 
     [Theory]

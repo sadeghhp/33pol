@@ -206,6 +206,58 @@ public sealed class InferenceProxyEndpointTests
         handler.LastRequest!.RequestUri!.AbsolutePath.Should().Be("/v1/rerank");
     }
 
+    /// <summary>
+    /// Deepgram speech to text: the model is in the query string and the body is audio. The audio
+    /// reaches the upstream as sent, and an alias is swapped for the canonical id in the query.
+    /// </summary>
+    [Fact]
+    public async Task PostListen_ForwardsTheAudio_AndRewritesTheModelInTheQuery()
+    {
+        var handler = new MockUpstreamHandler();
+        using var factory = GatewayWebApplicationFactory.Create(handler);
+        using var client = factory.CreateClient();
+        var audio = new ByteArrayContent(Encoding.ASCII.GetBytes("RIFF....WAVEfmt not-json {"));
+        audio.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
+
+        var response = await client.PostAsync("/v1/listen?model=gpt-local&smart_format=true", audio);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        handler.LastRequest!.RequestUri!.AbsolutePath.Should().Be("/v1/listen");
+        handler.LastRequest.RequestUri.Query.Should().Be("?model=local-mock&smart_format=true");
+        handler.LastRequest.Content!.Headers.ContentType!.MediaType.Should().Be("audio/wav");
+        handler.LastRequestBody.Should().Be("RIFF....WAVEfmt not-json {");
+    }
+
+    /// <summary>A callback request would be answered with no duration, so it could not be billed.</summary>
+    [Fact]
+    public async Task PostListen_WithACallback_IsRefused()
+    {
+        var handler = new MockUpstreamHandler();
+        using var factory = GatewayWebApplicationFactory.Create(handler);
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync(
+            "/v1/listen?model=gpt-local&callback=https%3A%2F%2Fexample.com%2Fhook",
+            JsonBody("""{"url":"https://example.com/a.wav"}"""));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("unsupported_parameter");
+        handler.SendCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PostSpeak_WithoutAModel_IsRefusedBeforeTheUpstream()
+    {
+        var handler = new MockUpstreamHandler();
+        using var factory = GatewayWebApplicationFactory.Create(handler);
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/v1/speak", JsonBody("""{"text":"hello"}"""));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        handler.SendCount.Should().Be(0);
+    }
+
     [Fact]
     public async Task PostRerank_AliasModel_RewritesCanonicalIdForUpstream()
     {

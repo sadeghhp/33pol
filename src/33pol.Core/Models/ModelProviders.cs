@@ -13,6 +13,9 @@ public enum ProviderBalanceKind
 
     /// <summary>DeepSeek: <c>GET /user/balance</c>.</summary>
     DeepSeek,
+
+    /// <summary>Deepgram: <c>GET /v1/projects</c>, then each project's <c>/balances</c>.</summary>
+    Deepgram,
 }
 
 /// <summary>
@@ -24,9 +27,14 @@ public enum ProviderBalanceKind
 /// <param name="CatalogUrl">The model list, when the provider publishes one in the OpenAI shape.</param>
 /// <param name="ReportsCost">Whether responses carry the charge in <c>usage.cost</c>.</param>
 /// <param name="Forwardable">
-/// False for a provider whose API is not one of the routes the gateway forwards (speech providers:
-/// the gateway forwards chat, completions, embeddings and rerank). Such a provider is still gated,
-/// capped and listed, so a backend registered at its address is never open by default.
+/// False for a provider whose API is not one of the routes the gateway forwards (the gateway
+/// forwards chat, completions, embeddings, rerank and Deepgram's <c>/v1/listen</c> and
+/// <c>/v1/speak</c>). Such a provider is still gated, capped and listed, so a backend registered at
+/// its address is never open by default.
+/// </param>
+/// <param name="UpstreamAuthScheme">
+/// The <c>Authorization</c> scheme the company key is sent under. Deepgram takes <c>Token</c>;
+/// the others take <c>Bearer</c>.
 /// </param>
 public sealed record ModelProviderDefinition(
     string Id,
@@ -37,7 +45,8 @@ public sealed record ModelProviderDefinition(
     string? CatalogUrl,
     bool ReportsCost,
     ProviderBalanceKind Balance,
-    bool Forwardable = true);
+    bool Forwardable = true,
+    string UpstreamAuthScheme = "Bearer");
 
 /// <summary>
 /// Who serves a model: the company's own hardware, or a provider that bills per request. Access
@@ -95,8 +104,8 @@ public static class ModelProviders
             "DEEPGRAM_API_KEY",
             CatalogUrl: null,
             ReportsCost: false,
-            ProviderBalanceKind.None,
-            Forwardable: false),
+            ProviderBalanceKind.Deepgram,
+            UpstreamAuthScheme: "Token"),
         new(
             ElevenLabs,
             "ElevenLabs",
@@ -196,6 +205,14 @@ public static class ModelProviders
 
         return backend.IsStandby() ? FromUrl(backend.Url) : Resolve(model);
     }
+
+    /// <summary>
+    /// The <c>Authorization</c> scheme for a key sent to <paramref name="url"/>. Read from the
+    /// address the request goes to, not from the model's provider setting, because the scheme is
+    /// what that host accepts.
+    /// </summary>
+    public static string UpstreamAuthScheme(string? url) =>
+        TryGetPaid(FromUrl(url), out var definition) ? definition.UpstreamAuthScheme : "Bearer";
 
     /// <summary>The provider a backend address belongs to; self-hosted when it is none of the paid ones.</summary>
     public static string FromUrl(string? url)

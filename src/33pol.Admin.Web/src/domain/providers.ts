@@ -97,10 +97,11 @@ export type ConnectionState = 'ok' | 'warn' | 'fail' | 'muted';
  */
 export function connectionOf(p: ProviderOverview): { state: ConnectionState; label: string; detail: string } {
   if (!p.forwardable) {
+    // Still says whether the key is in place, so an operator who just stored one can see it took.
     return {
       state: 'muted',
-      label: 'Not callable yet',
-      detail: 'The gateway forwards chat, completions, embeddings and rerank. This provider\'s speech API is not one of them yet; access and caps set here are kept for when it is.',
+      label: p.keyConfigured ? 'Key set · not callable yet' : 'No key · not callable yet',
+      detail: 'The gateway forwards chat, completions, embeddings, rerank and Deepgram speech. This provider\'s API is not one of them yet; access and caps set here are kept for when it is.',
     };
   }
   if (!p.keyConfigured) {

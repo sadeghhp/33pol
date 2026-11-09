@@ -79,6 +79,33 @@ public sealed class ProviderBalanceParserTests
     }
 
     [Fact]
+    public void Deepgram_ListsTheProjectsTheKeyReaches()
+    {
+        using var doc = JsonDocument.Parse(
+            """{"projects":[{"project_id":"p-1","name":"Main"},{"project_id":"p-2","name":"Other"},{"name":"no id"}]}""");
+
+        ProviderBalanceParser.DeepgramProjectIds(doc.RootElement).Should().Equal("p-1", "p-2");
+    }
+
+    [Fact]
+    public void Deepgram_AddsUpTheUsdBalances_AndLeavesHoursOut()
+    {
+        using var doc = JsonDocument.Parse(
+            """{"balances":[{"balance_id":"b1","amount":150.25,"units":"usd"},{"balance_id":"b2","amount":"49.75","units":"USD"},{"balance_id":"b3","amount":10,"units":"hour"}]}""");
+
+        ProviderBalanceParser.TryParseDeepgramBalances(doc.RootElement, out var amount).Should().BeTrue();
+        amount.Should().Be(200m);
+    }
+
+    [Fact]
+    public void Deepgram_WithNoUsdBalance_ReportsNone()
+    {
+        using var doc = JsonDocument.Parse("""{"balances":[{"amount":10,"units":"hour"}]}""");
+
+        ProviderBalanceParser.TryParseDeepgramBalances(doc.RootElement, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void StatusStore_AFailedRead_KeepsTheLastFiguresAndSaysWhy()
     {
         var store = new ProviderStatusStore();

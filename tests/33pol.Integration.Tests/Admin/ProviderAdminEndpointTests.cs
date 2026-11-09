@@ -32,7 +32,8 @@ public sealed class ProviderAdminEndpointTests
         providers["openrouter"].GetProperty("supportsBalance").GetBoolean().Should().BeTrue();
         providers["openai"].GetProperty("supportsBalance").GetBoolean().Should().BeFalse();
         providers["deepseek"].GetProperty("supportsCatalog").GetBoolean().Should().BeTrue();
-        providers["deepgram"].GetProperty("forwardable").GetBoolean().Should().BeFalse();
+        providers["deepgram"].GetProperty("forwardable").GetBoolean().Should().BeTrue();
+        providers["deepgram"].GetProperty("supportsBalance").GetBoolean().Should().BeTrue();
         providers["elevenlabs"].GetProperty("forwardable").GetBoolean().Should().BeFalse();
         providers["openrouter"].GetProperty("openTenantCount").GetInt32().Should().Be(0, "a provider starts closed to everyone");
     }

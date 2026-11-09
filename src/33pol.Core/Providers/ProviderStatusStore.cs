@@ -188,6 +188,68 @@ public static class ProviderBalanceParser
                data.ValueKind == System.Text.Json.JsonValueKind.Object;
     }
 
+    /// <summary>Deepgram <c>GET /v1/projects</c>: the id of every project the key can see.</summary>
+    public static IReadOnlyList<string> DeepgramProjectIds(System.Text.Json.JsonElement root)
+    {
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !root.TryGetProperty("projects", out var projects) ||
+            projects.ValueKind != System.Text.Json.JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var ids = new List<string>();
+        foreach (var project in projects.EnumerateArray())
+        {
+            if (project.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                project.TryGetProperty("project_id", out var id) &&
+                id.ValueKind == System.Text.Json.JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(id.GetString()))
+            {
+                ids.Add(id.GetString()!);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Deepgram <c>GET /v1/projects/{id}/balances</c>: the sum of the project's balances held in
+    /// USD. A balance held in hours of audio is not money and is left out.
+    /// </summary>
+    public static bool TryParseDeepgramBalances(System.Text.Json.JsonElement root, out decimal amount)
+    {
+        amount = 0m;
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !root.TryGetProperty("balances", out var balances) ||
+            balances.ValueKind != System.Text.Json.JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        var found = false;
+        foreach (var balance in balances.EnumerateArray())
+        {
+            if (balance.ValueKind != System.Text.Json.JsonValueKind.Object || Number(balance, "amount") is not { } value)
+            {
+                continue;
+            }
+
+            var units = balance.TryGetProperty("units", out var u) && u.ValueKind == System.Text.Json.JsonValueKind.String
+                ? u.GetString()
+                : "usd";
+            if (!string.Equals(units, "usd", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            amount += value;
+            found = true;
+        }
+
+        return found;
+    }
+
     /// <summary>A number, or a string holding one; anything else is "not reported".</summary>
     private static decimal? Number(System.Text.Json.JsonElement parent, string name)
     {
