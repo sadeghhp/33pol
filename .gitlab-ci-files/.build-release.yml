@@ -1,9 +1,16 @@
-# Image build. Every main pipeline builds two images of the same commit:
+# Image build. Every main pipeline builds ONE image and pushes it under three tags:
 #
 #   ${REPO_URL}/trading-system/33pol/stage:v<pipeline iid> and :latest
 #       the rolling image; the scheduled security pipeline scans :latest
 #   ${REPO_URL}/trading-system/33pol/prod:X.Y.Z
-#       the release image, stamped with its version; deploy_gpu1 rolls it out
+#       the release image; deploy_gpu1 rolls it out
+#
+# All three are the same image, stamped with version X.Y.Z. A second job,
+# build_stage, used to build the same commit again for the stage tags. Each build
+# restores NuGet into its runner host's BuildKit cache, and a host with an empty
+# cache spends over two minutes on that restore (pipeline 614415: the stage build
+# took 41 s on a warm host, the prod build 3.5 min on a cold one). One build pays
+# that at most once.
 #
 # X.Y is RELEASE_LINE in .gitlab-ci.yml and Z is the pipeline IID, so every main
 # pipeline has a version of its own without anybody pushing a tag. The tag and the
@@ -12,52 +19,6 @@
 # tarball.
 #
 # REPO_URL, REPO_USER and REPO_PASSWORD are inherited from the group.
-#
-# ANCHORS ARE PER-FILE. A YAML anchor does not cross an `include:` boundary, so
-# &build_image_define lives in the same file as the two jobs that dereference it.
-
-.build_image:
-  script: &build_image_define
-    - IMAGE="${REPO_URL}/${CI_PROJECT_NAMESPACE}/${PROJECT_DIR}/${REPO_DIR}"
-    - echo "${REPO_PASSWORD}" | docker login -u "${REPO_USER}" --password-stdin "${REPO_URL}"
-    - |
-      tag_args=()
-      for t in ${IMAGE_TAGS}; do
-        tag_args+=(--tag "${IMAGE}:${t}")
-      done
-      # Only the release image stamps a version; the rolling one keeps the Dockerfile default.
-      version_args=()
-      if [[ -n "${IMAGE_VERSION:-}" ]]; then
-        version_args=(--build-arg "APP_VERSION=${IMAGE_VERSION}"
-                      --build-arg "APP_ASSEMBLY_VERSION=${IMAGE_VERSION}")
-      fi
-    # The Dockerfile defaults to the public images and feeds so that gpu1 can keep
-    # building it unchanged; these arguments point it at the internal mirrors.
-    - DOCKER_BUILDKIT=1 docker build "${tag_args[@]}" "${version_args[@]}"
-      --build-arg NODE_IMAGE=${MIRROR_REGISTRY}/node:20-alpine
-      --build-arg SDK_IMAGE=${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/sdk:10.0
-      --build-arg RUNTIME_IMAGE=${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/aspnet:10.0
-      --build-arg NPM_REGISTRY=${NPM_REGISTRY}
-      --build-arg NUGET_SOURCE=${NUGET_SOURCE} .
-    - |
-      for t in ${IMAGE_TAGS}; do
-        docker push "${IMAGE}:${t}"
-      done
-
-build_stage:
-  stage: build
-  needs: ["frontend", "build_test", "integration_tests", "coverage", "prometheus_rules", "install_scripts"]
-  retry: 2
-  variables:
-    REPO_DIR: "stage"
-    PROJECT_DIR: "33pol"
-    IMAGE_TAGS: "${TAG} latest"
-  tags:
-    - afranet-shell-tradingsystemgroup
-  script:
-    - *build_image_define
-  rules:
-    - !reference [.rules_main, rules]
 
 
 # Works the version out once and hands it to build_prod, deploy_gpu1 and release
@@ -78,16 +39,32 @@ build_prod:
   stage: build
   needs: ["release_version", "frontend", "build_test", "integration_tests", "coverage", "prometheus_rules", "install_scripts"]
   retry: 2
-  variables:
-    REPO_DIR: "prod"
-    PROJECT_DIR: "33pol"
   tags:
     - afranet-shell-tradingsystemgroup
   script:
+    - REPO="${REPO_URL}/${CI_PROJECT_NAMESPACE}/33pol"
+    - echo "${REPO_PASSWORD}" | docker login -u "${REPO_USER}" --password-stdin "${REPO_URL}"
     # A dotenv variable is not reliably expanded inside a `variables:` value, so
     # the version is taken over here, in the shell.
-    - IMAGE_TAGS="${RELEASE_SEMVER}"
-    - IMAGE_VERSION="${RELEASE_SEMVER}"
-    - *build_image_define
+    - IMAGES=("${REPO}/prod:${RELEASE_SEMVER}" "${REPO}/stage:${TAG}" "${REPO}/stage:latest")
+    - |
+      tag_args=()
+      for image in "${IMAGES[@]}"; do
+        tag_args+=(--tag "${image}")
+      done
+    # The Dockerfile defaults to the public images and feeds so that gpu1 can keep
+    # building it unchanged; these arguments point it at the internal mirrors.
+    - DOCKER_BUILDKIT=1 docker build "${tag_args[@]}"
+      --build-arg "APP_VERSION=${RELEASE_SEMVER}"
+      --build-arg "APP_ASSEMBLY_VERSION=${RELEASE_SEMVER}"
+      --build-arg NODE_IMAGE=${MIRROR_REGISTRY}/node:20-alpine
+      --build-arg SDK_IMAGE=${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/sdk:10.0
+      --build-arg RUNTIME_IMAGE=${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/aspnet:10.0
+      --build-arg NPM_REGISTRY=${NPM_REGISTRY}
+      --build-arg NUGET_SOURCE=${NUGET_SOURCE} .
+    - |
+      for image in "${IMAGES[@]}"; do
+        docker push "${image}"
+      done
   rules:
     - !reference [.rules_main, rules]

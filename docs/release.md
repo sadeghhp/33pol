@@ -55,7 +55,7 @@ as the patch number, for example `2.2.41`. Raise `RELEASE_LINE` in a commit to s
 |-----|--------------|
 | `frontend`, `build_test`, `integration_tests`, `coverage`, `prometheus_rules`, `install_scripts` | The same gate as a merge request |
 | `release_version` | Works out the version and hands it to the jobs below |
-| `build_prod` | Pushes `docker.mofid.dev/trading-system/33pol/prod:<version>`, stamped with that version |
+| `build_prod` | Builds one image stamped with that version and pushes it as `docker.mofid.dev/trading-system/33pol/prod:<version>`, `stage:v<pipeline iid>` and `stage:latest` |
 | `deploy_gpu1` | Manual. On the gpu1 runner, pulls that image and rolls it out with `33pol-deploy.sh deploy --image` (see [deploy/docker/README.md](../deploy/docker/README.md#deploying-an-image-ci-built)) |
 | `release` | Runs by itself after a successful deploy: creates the tag `v<version>` and a GitLab release listing the commits since the previous tag |
 

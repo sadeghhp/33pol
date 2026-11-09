@@ -13,7 +13,7 @@ stages:
 #                       prometheus_rules, install_scripts
 #                       -- the gate in front of the image build
 #   .perf.yml           the k6 smoke
-#   .build-release.yml  the version and the two images of a main pipeline
+#   .build-release.yml  the version and the one image of a main pipeline
 #   .deploy.yml         manual deploy of that version to gpu1, then its release
 #
 # Every job runs on the Afranet runners except the deploy and the release, which
@@ -41,7 +41,7 @@ workflow:
       variables:
         CI_PIPELINE_NAME: "Scheduled: Security DevSecOps Pipeline"
     # Merge request pipelines: the quality gate and the k6 smoke, never an image
-    # (build_stage keys on $CI_COMMIT_BRANCH, which is unset in an MR pipeline).
+    # (build_prod keys on $CI_COMMIT_BRANCH, which is unset in an MR pipeline).
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     # Branch pipelines exist ONLY for main. Other branches get a pipeline through
     # their MR, so nothing runs twice.

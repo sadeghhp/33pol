@@ -1,7 +1,7 @@
 # The gate in front of the image build.
 #
-# build_stage and build_prod `needs:` every job here, so a failure in any of them
-# blocks both images. All of them start at once; only coverage waits, for the
+# build_prod `needs:` every job here, so a failure in any of them blocks the
+# image. All of them start at once; only coverage waits, for the
 # test jobs whose results it reads.
 
 
