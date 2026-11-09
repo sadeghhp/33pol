@@ -21,11 +21,24 @@ public readonly record struct JsonValueRange(long Start, long End)
 /// and delimiters excluded. Lets the forwarder swap an alias for the canonical id by splicing bytes
 /// instead of re-serialising the document.
 /// </param>
+/// <param name="FallbackModels">
+/// The top-level <c>models</c> array (OpenRouter's fallback list), each id with the byte range of
+/// its string token; null when the body has no <c>models</c> key.
+/// </param>
+/// <param name="FallbackModelsMalformed">
+/// True when <c>models</c> is present but is not an array of strings. The router refuses such a
+/// body rather than forward ids it could not check.
+/// </param>
 public readonly record struct InferenceRequestInfo(
     string? Model,
     bool Stream,
     long? MaxTokens = null,
-    JsonValueRange? ModelValueRange = null);
+    JsonValueRange? ModelValueRange = null,
+    IReadOnlyList<FallbackModelEntry>? FallbackModels = null,
+    bool FallbackModelsMalformed = false);
+
+/// <summary>One id of the <c>models</c> fallback list and where its string token sits in the body.</summary>
+public readonly record struct FallbackModelEntry(string Id, JsonValueRange ValueRange);
 
 /// <summary>
 /// Reads the handful of top-level scalars the gateway routes on out of an inference request body.
@@ -53,6 +66,7 @@ public static class InferenceRequestParser
     private static ReadOnlySpan<byte> StreamPropertyName => "stream"u8;
     private static ReadOnlySpan<byte> MaxTokensPropertyName => "max_tokens"u8;
     private static ReadOnlySpan<byte> MaxCompletionTokensPropertyName => "max_completion_tokens"u8;
+    private static ReadOnlySpan<byte> ModelsPropertyName => "models"u8;
 
     public static async Task<InferenceRequestInfo> ParseAsync(
         Stream body,
@@ -140,7 +154,9 @@ public static class InferenceRequestParser
                 // OpenAI "max_tokens" (legacy) takes precedence over "max_completion_tokens" (newer),
                 // matching the order the previous document-based parser tried them in.
                 scan.MaxTokens ?? scan.MaxCompletionTokens,
-                scan.ModelValueRange);
+                scan.ModelValueRange,
+                scan.FallbackModels,
+                scan.FallbackModelsMalformed);
         }
         finally
         {
@@ -198,6 +214,34 @@ public static class InferenceRequestParser
             {
                 ReadPendingValue(ref reader, scan, bufferStartOffset);
                 scan.Pending = TopLevelProperty.None;
+                continue;
+            }
+
+            // Inside the top-level "models" array: its elements are at depth 2, and the array ends
+            // with the EndArray back at depth 1. Anything but a string element makes the list one
+            // the gateway cannot check.
+            if (scan.InFallbackModels)
+            {
+                if (reader.TokenType == JsonTokenType.EndArray && reader.CurrentDepth == 1)
+                {
+                    scan.InFallbackModels = false;
+                }
+                else if (reader.CurrentDepth == 2)
+                {
+                    if (reader.TokenType == JsonTokenType.String)
+                    {
+                        scan.FallbackModels!.Add(new FallbackModelEntry(
+                            reader.GetString()!,
+                            new JsonValueRange(
+                                bufferStartOffset + reader.TokenStartIndex,
+                                bufferStartOffset + reader.BytesConsumed)));
+                    }
+                    else if (reader.TokenType is not (JsonTokenType.EndObject or JsonTokenType.EndArray))
+                    {
+                        scan.FallbackModelsMalformed = true;
+                    }
+                }
+
                 continue;
             }
 
@@ -259,6 +303,13 @@ public static class InferenceRequestParser
             return TopLevelProperty.MaxCompletionTokens;
         }
 
+        if (reader.ValueTextEquals(ModelsPropertyName))
+        {
+            ThrowIfDuplicate(scan.FallbackModelsSeen, "models");
+            scan.FallbackModelsSeen = true;
+            return TopLevelProperty.FallbackModels;
+        }
+
         return TopLevelProperty.None;
     }
 
@@ -304,6 +355,16 @@ public static class InferenceRequestParser
                 }
 
                 break;
+
+            // null is read as no list at all: it names no model to check.
+            case TopLevelProperty.FallbackModels when reader.TokenType == JsonTokenType.StartArray:
+                scan.FallbackModels = [];
+                scan.InFallbackModels = true;
+                break;
+
+            case TopLevelProperty.FallbackModels when reader.TokenType != JsonTokenType.Null:
+                scan.FallbackModelsMalformed = true;
+                break;
         }
     }
 
@@ -314,6 +375,7 @@ public static class InferenceRequestParser
         Stream,
         MaxTokens,
         MaxCompletionTokens,
+        FallbackModels,
     }
 
     /// <summary>
@@ -336,5 +398,10 @@ public static class InferenceRequestParser
         public long? MaxTokens;
         public long? MaxCompletionTokens;
         public JsonValueRange? ModelValueRange;
+
+        public bool FallbackModelsSeen;
+        public bool InFallbackModels;
+        public bool FallbackModelsMalformed;
+        public List<FallbackModelEntry>? FallbackModels;
     }
 }

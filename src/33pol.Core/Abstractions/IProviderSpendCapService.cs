@@ -63,6 +63,56 @@ public interface IProviderSpendCapService
         Guid tenantId,
         string provider,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One key's caps and persisted spend at a provider: this UTC day, ISO week (from Monday) and
+    /// calendar month, for the key and for its tenant. Read for the caller's own <c>GET /v1/key</c>.
+    /// </summary>
+    Task<ProviderKeySpendStatus> GetKeySpendStatusAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string provider,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(ProviderKeySpendStatus.Empty);
+}
+
+/// <summary>Spend in USD over the windows OpenRouter's <c>/key</c> reports.</summary>
+public sealed record ProviderSpendWindows(decimal Daily, decimal Weekly, decimal Monthly)
+{
+    public static ProviderSpendWindows Zero { get; } = new(0m, 0m, 0m);
+}
+
+/// <summary>A key's caps and spend at one provider, and its tenant's.</summary>
+/// <param name="KeyCapUsd">The key's own monthly cap; null when it has none.</param>
+/// <param name="TenantCapUsd">The tenant's monthly cap; null when it has none.</param>
+public sealed record ProviderKeySpendStatus(
+    decimal? KeyCapUsd,
+    decimal? TenantCapUsd,
+    ProviderSpendWindows KeySpend,
+    ProviderSpendWindows TenantSpend)
+{
+    public static ProviderKeySpendStatus Empty { get; } =
+        new(null, null, ProviderSpendWindows.Zero, ProviderSpendWindows.Zero);
+
+    /// <summary>
+    /// The cap that binds the key: of the two that are set, the one with less left. Null when
+    /// neither is set. Ties go to the key's own.
+    /// </summary>
+    public ProviderSpendScope BindingScope
+    {
+        get
+        {
+            var keyLeft = KeyCapUsd - KeySpend.Monthly;
+            var tenantLeft = TenantCapUsd - TenantSpend.Monthly;
+            return (keyLeft, tenantLeft) switch
+            {
+                (null, null) => ProviderSpendScope.None,
+                ({ }, null) => ProviderSpendScope.ApiKey,
+                (null, { }) => ProviderSpendScope.Tenant,
+                ({ } k, { } t) => k <= t ? ProviderSpendScope.ApiKey : ProviderSpendScope.Tenant,
+            };
+        }
+    }
 }
 
 /// <summary>Stands in where there is no database: nothing is capped and nothing is spent.</summary>

@@ -27,4 +27,6 @@ public enum GatewayErrorCode
     GatewayDraining,
     NotReady,
     UnsupportedParameter,
+    FallbackModelNotAllowed,
+    ModelNotOnProviderRoute,
 }

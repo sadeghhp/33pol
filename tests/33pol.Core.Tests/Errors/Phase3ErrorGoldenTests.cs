@@ -26,6 +26,8 @@ public sealed class Phase3ErrorGoldenTests
         GatewayErrorCode.GatewayDraining,
         GatewayErrorCode.NotReady,
         GatewayErrorCode.UnsupportedParameter,
+        GatewayErrorCode.FallbackModelNotAllowed,
+        GatewayErrorCode.ModelNotOnProviderRoute,
     };
 
     [Theory]

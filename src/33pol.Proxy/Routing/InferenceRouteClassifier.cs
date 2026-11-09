@@ -34,7 +34,49 @@ public static class InferenceRouteClassifier
         "/v1/rerank",
         SpeechRoutes.ListenPath,
         SpeechRoutes.SpeakPath,
+        DecisionsPath,
     ];
+
+    /// <summary>
+    /// OpenRouter's Decisions API. Forwarded to the backend's <c>/alpha/decisions</c>, so the path
+    /// is kept as OpenRouter spells it rather than moved under <c>/v1</c>.
+    /// </summary>
+    public const string DecisionsPath = "/alpha/decisions";
+
+    private const string DecisionsAlias = "/v1/alpha/decisions";
+
+    /// <summary>
+    /// Folds an accepted alternative spelling onto the route it names: <c>/v1/alpha/decisions</c>
+    /// for a client that appends <c>alpha/decisions</c> to a <c>/v1</c> base URL. Any other path
+    /// comes back unchanged.
+    /// </summary>
+    public static PathString CanonicalizeAlias(PathString path) =>
+        IsExactly(path, DecisionsAlias) ? new PathString(DecisionsPath) : path;
+
+    /// <summary>Whether <paramref name="path"/> is the Decisions API, which only OpenRouter serves.</summary>
+    public static bool IsDecisionsPath(PathString path) => IsExactly(path, DecisionsPath);
+
+    /// <summary>
+    /// <c>GET /v1/key</c>, the caller's own spend and limit at a provider. Metered as control plane:
+    /// it reads the database, and is not forwarded.
+    /// </summary>
+    public const string CallerKeyPath = "/v1/key";
+
+    private static bool IsExactly(PathString path, string expected)
+    {
+        var value = path.Value;
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        if (value.Length > 1 && value[^1] == '/')
+        {
+            value = value[..^1];
+        }
+
+        return string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static bool IsPassthroughPath(PathString path)
     {
@@ -63,7 +105,8 @@ public static class InferenceRouteClassifier
     {
         var path = context.Request.Path;
         return path.StartsWithSegments(AdminApiPrefix, StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWithSegments(ModelsPrefix, StringComparison.OrdinalIgnoreCase);
+               path.StartsWithSegments(ModelsPrefix, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWithSegments(CallerKeyPath, StringComparison.OrdinalIgnoreCase);
     }
 
     private const string AdminApiPrefix = "/admin/api";

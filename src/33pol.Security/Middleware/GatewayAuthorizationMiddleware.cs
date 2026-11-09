@@ -88,6 +88,12 @@ public sealed class GatewayAuthorizationMiddleware
     /// <summary>
     /// Segment-anchored, so a path cannot slip past policy selection while still being routable.
     /// </summary>
+    /// <remarks>
+    /// <c>/alpha</c> is OpenRouter's Decisions API (<c>/alpha/decisions</c>), the one routed path
+    /// outside <c>/v1</c>. Left out, it would match no policy and skip authorization while the router
+    /// still forwarded it.
+    /// </remarks>
     private static bool RequiresInferencePolicy(PathString path) =>
-        path.StartsWithSegments("/v1", StringComparison.OrdinalIgnoreCase);
+        path.StartsWithSegments("/v1", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/alpha", StringComparison.OrdinalIgnoreCase);
 }

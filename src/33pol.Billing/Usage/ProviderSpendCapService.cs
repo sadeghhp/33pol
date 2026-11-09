@@ -100,6 +100,84 @@ public sealed class ProviderSpendCapService(
         return await ReadSpendAsync(scope.ServiceProvider, tenantId, provider, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<ProviderKeySpendStatus> GetKeySpendStatusAsync(
+        Guid tenantId,
+        Guid apiKeyId,
+        string provider,
+        CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+
+        decimal? tenantCap = null;
+        decimal? keyCap = null;
+        var access = services.GetService<IProviderAccessRepository>();
+        if (access is not null)
+        {
+            foreach (var record in await access.ListByTenantAsync(tenantId, cancellationToken).ConfigureAwait(false))
+            {
+                if (record.MonthlyCapUsd is not { } capUsd ||
+                    !string.Equals(record.Provider, provider, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (record.ApiKeyId is null)
+                {
+                    tenantCap = capUsd;
+                }
+                else if (record.ApiKeyId == apiKeyId)
+                {
+                    keyCap = capUsd;
+                }
+            }
+        }
+
+        var repository = services.GetService<IProviderSpendRepository>();
+        if (repository is null)
+        {
+            return new ProviderKeySpendStatus(keyCap, tenantCap, ProviderSpendWindows.Zero, ProviderSpendWindows.Zero);
+        }
+
+        var now = _clock();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var month = MonthStart(now);
+        var week = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var from = week < month ? week : month;
+        var rows = await repository
+            .ListAsync(from, today, provider, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        decimal keyDay = 0, keyWeek = 0, keyMonth = 0, tenantDay = 0, tenantWeek = 0, tenantMonth = 0;
+        foreach (var row in rows)
+        {
+            var isKey = row.ApiKeyId == apiKeyId;
+            if (row.UsageDate == today)
+            {
+                tenantDay += row.Cost;
+                keyDay += isKey ? row.Cost : 0;
+            }
+
+            if (row.UsageDate >= week)
+            {
+                tenantWeek += row.Cost;
+                keyWeek += isKey ? row.Cost : 0;
+            }
+
+            if (row.UsageDate >= month)
+            {
+                tenantMonth += row.Cost;
+                keyMonth += isKey ? row.Cost : 0;
+            }
+        }
+
+        return new ProviderKeySpendStatus(
+            keyCap,
+            tenantCap,
+            new ProviderSpendWindows(keyDay, keyWeek, keyMonth),
+            new ProviderSpendWindows(tenantDay, tenantWeek, tenantMonth));
+    }
+
     private async ValueTask<Snapshot> GetSnapshotAsync(Guid tenantId, string provider, CancellationToken cancellationToken)
     {
         var key = SnapshotKey(tenantId, provider);

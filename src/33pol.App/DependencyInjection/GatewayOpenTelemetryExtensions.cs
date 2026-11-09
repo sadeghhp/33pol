@@ -117,6 +117,12 @@ public static class GatewayOpenTelemetryExtensions
                     : OtlpExportProtocol.HttpProtobuf;
             });
 
+    /// <remarks>
+    /// Read when the request starts, before the provider prefix is moved into <c>PathBase</c>, so
+    /// <c>/openrouter/...</c> is named here as well as the routes it leads to.
+    /// </remarks>
     internal static bool IsTraced(PathString path) =>
-        path.StartsWithSegments("/v1", StringComparison.OrdinalIgnoreCase);
+        path.StartsWithSegments("/v1", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/alpha", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/openrouter", StringComparison.OrdinalIgnoreCase);
 }

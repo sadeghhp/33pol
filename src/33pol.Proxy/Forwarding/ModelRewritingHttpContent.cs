@@ -6,9 +6,13 @@ using Pol33.Proxy.Parsing;
 
 namespace Pol33.Proxy.Forwarding;
 
+/// <summary>A JSON string token in the request body to replace, and the id to put in its place.</summary>
+public readonly record struct BodyValueRewrite(JsonValueRange ValueRange, string Replacement);
+
 /// <summary>
-/// Forwards the buffered request body with the client's <c>model</c> value replaced by the canonical
-/// model id, streaming straight from the buffer instead of materialising a rewritten copy.
+/// Forwards the buffered request body with the client's <c>model</c> value (and, when present, the
+/// ids of its <c>models</c> fallback list) replaced by upstream ids, streaming straight from the
+/// buffer instead of materialising a rewritten copy.
 /// </summary>
 /// <remarks>
 /// <para>The rewrite it replaces read the body into a <see cref="string"/>, re-parsed it into a
@@ -18,8 +22,8 @@ namespace Pol33.Proxy.Forwarding;
 /// Large Object Heap, per aliased request — which at the default 25 MB body cap and 64 concurrent
 /// forwards per model is several times the memory a gateway pod is given.</para>
 ///
-/// <para>Only the <c>model</c> token itself moves, so everything else — key order, whitespace,
-/// escape sequences, non-ASCII content — reaches the upstream byte for byte. The previous rewrite
+/// <para>Only the replaced tokens move, so everything else — key order, whitespace, escape
+/// sequences, non-ASCII content — reaches the upstream byte for byte. The previous rewrite
 /// round-tripped the body through UTF-16, which silently replaced malformed UTF-8 with U+FFFD.</para>
 ///
 /// <para>Serialisation is repeatable: the body is seeked from the start each time, so a request that
@@ -30,14 +34,14 @@ internal sealed class ModelRewritingHttpContent : HttpContent
     private const int CopyBufferBytes = 64 * 1024;
 
     private readonly Stream _body;
-    private readonly JsonValueRange _modelValueRange;
-    private readonly byte[] _replacement;
 
-    private ModelRewritingHttpContent(Stream body, JsonValueRange modelValueRange, byte[] replacement)
+    /// <summary>Ordered by position, non-overlapping.</summary>
+    private readonly (JsonValueRange Range, byte[] Replacement)[] _splices;
+
+    private ModelRewritingHttpContent(Stream body, (JsonValueRange Range, byte[] Replacement)[] splices)
     {
         _body = body;
-        _modelValueRange = modelValueRange;
-        _replacement = replacement;
+        _splices = splices;
     }
 
     /// <summary>
@@ -49,17 +53,42 @@ internal sealed class ModelRewritingHttpContent : HttpContent
         Stream body,
         JsonValueRange modelValueRange,
         string canonicalModelId,
+        MediaTypeHeaderValue? contentType) =>
+        TryCreate(body, [new BodyValueRewrite(modelValueRange, canonicalModelId)], contentType);
+
+    /// <summary>
+    /// Builds content with every one of <paramref name="rewrites"/> applied, or returns null when
+    /// any of them does not describe a range inside <paramref name="body"/>, or two overlap.
+    /// </summary>
+    public static ModelRewritingHttpContent? TryCreate(
+        Stream body,
+        IReadOnlyList<BodyValueRewrite> rewrites,
         MediaTypeHeaderValue? contentType)
     {
-        if (!body.CanSeek ||
-            modelValueRange.Start < 0 ||
-            modelValueRange.End <= modelValueRange.Start ||
-            modelValueRange.End > body.Length)
+        if (!body.CanSeek || rewrites.Count == 0)
         {
             return null;
         }
 
-        var content = new ModelRewritingHttpContent(body, modelValueRange, EncodeJsonString(canonicalModelId));
+        var splices = rewrites
+            .OrderBy(r => r.ValueRange.Start)
+            .Select(r => (r.ValueRange, EncodeJsonString(r.Replacement)))
+            .ToArray();
+
+        long previousEnd = 0;
+        foreach (var (range, _) in splices)
+        {
+            if (range.Start < previousEnd ||
+                range.End <= range.Start ||
+                range.End > body.Length)
+            {
+                return null;
+            }
+
+            previousEnd = range.End;
+        }
+
+        var content = new ModelRewritingHttpContent(body, splices);
         content.Headers.ContentType = contentType ?? new MediaTypeHeaderValue("application/json")
         {
             CharSet = "utf-8",
@@ -92,16 +121,22 @@ internal sealed class ModelRewritingHttpContent : HttpContent
         var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferBytes);
         try
         {
-            await CopyExactlyAsync(_body, stream, _modelValueRange.Start, buffer, cancellationToken)
-                .ConfigureAwait(false);
+            long position = 0;
+            foreach (var (range, replacement) in _splices)
+            {
+                await CopyExactlyAsync(_body, stream, range.Start - position, buffer, cancellationToken)
+                    .ConfigureAwait(false);
 
-            await stream.WriteAsync(_replacement, cancellationToken).ConfigureAwait(false);
+                await stream.WriteAsync(replacement, cancellationToken).ConfigureAwait(false);
 
-            _body.Position = _modelValueRange.End;
+                _body.Position = range.End;
+                position = range.End;
+            }
+
             await CopyExactlyAsync(
                     _body,
                     stream,
-                    _body.Length - _modelValueRange.End,
+                    _body.Length - position,
                     buffer,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -114,7 +149,12 @@ internal sealed class ModelRewritingHttpContent : HttpContent
 
     protected override bool TryComputeLength(out long length)
     {
-        length = _body.Length - _modelValueRange.Length + _replacement.Length;
+        length = _body.Length;
+        foreach (var (range, replacement) in _splices)
+        {
+            length += replacement.Length - range.Length;
+        }
+
         return true;
     }
 

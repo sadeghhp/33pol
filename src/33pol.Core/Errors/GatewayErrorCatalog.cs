@@ -133,6 +133,20 @@ public static class GatewayErrorCatalog
                 "invalid_request_error",
                 "The gateway does not support a parameter of this request.",
                 Phase: 3),
+            // 403 like the grant refusals: an id in the "models" fallback list is held to the same
+            // rules as "model", or the list would be a way round them.
+            [GatewayErrorCode.FallbackModelNotAllowed] = new(
+                403,
+                "permission_error",
+                "A model in the models fallback list is not available to this API key.",
+                Phase: 3,
+                Param: "models"),
+            [GatewayErrorCode.ModelNotOnProviderRoute] = new(
+                400,
+                "invalid_request_error",
+                "The model is not served by the provider this route is for.",
+                Phase: 3,
+                Param: "model"),
         };
 }
 

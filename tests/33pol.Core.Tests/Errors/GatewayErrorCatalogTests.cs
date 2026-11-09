@@ -26,6 +26,8 @@ public sealed class GatewayErrorCatalogTests
         { GatewayErrorCode.GatewayDraining, 503, "service_unavailable", 3 },
         { GatewayErrorCode.NotReady, 503, "service_unavailable", 3 },
         { GatewayErrorCode.UnsupportedParameter, 400, "invalid_request_error", 3 },
+        { GatewayErrorCode.FallbackModelNotAllowed, 403, "permission_error", 3 },
+        { GatewayErrorCode.ModelNotOnProviderRoute, 400, "invalid_request_error", 3 },
     };
 
     [Theory]

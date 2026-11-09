@@ -64,6 +64,11 @@ public sealed class StreamingHttpTransformer : HttpTransformer
     /// carries audio, so the model is rewritten there and usage is read in Deepgram's terms.
     /// </summary>
     public SpeechRoute Speech { get; init; } = SpeechRoute.None;
+    /// <summary>
+    /// Other ids in the body to replace besides <c>model</c>: the entries of a <c>models</c>
+    /// fallback list, each with its upstream id. Only entries whose id changes need be given.
+    /// </summary>
+    public IReadOnlyList<BodyValueRewrite>? AdditionalRewrites { get; init; }
 
     public override async ValueTask TransformRequestAsync(
         HttpContext httpContext,
@@ -102,16 +107,29 @@ public sealed class StreamingHttpTransformer : HttpTransformer
             return;
         }
 
-        if (_clientModelName is null ||
-            string.Equals(_clientModelName, _canonicalModelId, StringComparison.OrdinalIgnoreCase) ||
-            !httpContext.Request.Body.CanSeek)
+        if (!httpContext.Request.Body.CanSeek)
         {
             return;
         }
 
-        var modelValueRange = _modelValueRange
-            ?? await LocateModelValueAsync(httpContext.Request.Body, cancellationToken).ConfigureAwait(false);
-        if (modelValueRange is null)
+        var rewrites = new List<BodyValueRewrite>(1 + (AdditionalRewrites?.Count ?? 0));
+        if (_clientModelName is not null &&
+            !string.Equals(_clientModelName, _canonicalModelId, StringComparison.OrdinalIgnoreCase))
+        {
+            var modelValueRange = _modelValueRange
+                ?? await LocateModelValueAsync(httpContext.Request.Body, cancellationToken).ConfigureAwait(false);
+            if (modelValueRange is not null)
+            {
+                rewrites.Add(new BodyValueRewrite(modelValueRange.Value, _canonicalModelId));
+            }
+        }
+
+        if (AdditionalRewrites is not null)
+        {
+            rewrites.AddRange(AdditionalRewrites);
+        }
+
+        if (rewrites.Count == 0)
         {
             // Nothing to splice — forward the body untouched rather than guess at its shape.
             return;
@@ -119,8 +137,7 @@ public sealed class StreamingHttpTransformer : HttpTransformer
 
         var rewritten = ModelRewritingHttpContent.TryCreate(
             httpContext.Request.Body,
-            modelValueRange.Value,
-            _canonicalModelId,
+            rewrites,
             proxyRequest.Content?.Headers.ContentType);
         if (rewritten is not null)
         {
@@ -160,6 +177,11 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         HttpResponseMessage? proxyResponse,
         CancellationToken cancellationToken)
     {
+        if (_usageCapture is not null && proxyResponse is not null)
+        {
+            _usageCapture.ResponseSucceeded = proxyResponse.IsSuccessStatusCode;
+        }
+
         if (_usageCapture is not null && proxyResponse?.Content is not null)
         {
             if (Speech != SpeechRoute.None)

@@ -5,6 +5,7 @@ using Pol33.Api.Services;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Errors;
 using Pol33.Core.Identity;
+using Pol33.Core.Routing;
 using Pol33.Core.Security;
 using Pol33.Security.Identity;
 using System.Security.Claims;
@@ -29,18 +30,20 @@ public static class ModelsEndpoints
         IGatewayAuthenticationState authState,
         IErrorResponseWriter errors)
     {
+        // /openrouter/v1/models lists OpenRouter's models only.
+        var provider = ProviderRouteScope.Get(httpContext.Items);
         if (!TryResolveCallerIds(httpContext, out var tenantId, out var apiKeyId))
         {
             if (authState.IsAuthenticationRequired)
             {
-                return Results.Json(modelsApi.ListAnonymousHealthyModels());
+                return Results.Json(modelsApi.ListAnonymousHealthyModels(provider));
             }
 
-            return Results.Json(modelsApi.ListHealthyModels());
+            return Results.Json(modelsApi.ListHealthyModels(provider));
         }
 
         var list = await modelsApi
-            .ListHealthyModelsAsync(tenantId, apiKeyId, httpContext.RequestAborted)
+            .ListHealthyModelsAsync(tenantId, apiKeyId, httpContext.RequestAborted, provider)
             .ConfigureAwait(false);
         return Results.Json(list);
     }
@@ -52,11 +55,12 @@ public static class ModelsEndpoints
         IGatewayAuthenticationState authState,
         IErrorResponseWriter errors)
     {
+        var provider = ProviderRouteScope.Get(httpContext.Items);
         if (!TryResolveCallerIds(httpContext, out var tenantId, out var apiKeyId))
         {
             if (authState.IsAuthenticationRequired)
             {
-                var (publicResponse, publicError) = modelsApi.TryGetPublicModel(model);
+                var (publicResponse, publicError) = modelsApi.TryGetPublicModel(model, provider);
                 if (publicError is not null)
                 {
                     return Results.Json(publicError, statusCode: StatusCodes.Status404NotFound);
@@ -65,7 +69,7 @@ public static class ModelsEndpoints
                 return Results.Json(publicResponse);
             }
 
-            var (syncResponse, syncError) = modelsApi.TryGetModel(model);
+            var (syncResponse, syncError) = modelsApi.TryGetModel(model, provider);
             if (syncError is not null)
             {
                 return Results.Json(syncError, statusCode: StatusCodes.Status404NotFound);
@@ -75,7 +79,7 @@ public static class ModelsEndpoints
         }
 
         var (response, error) = await modelsApi
-            .TryGetModelAsync(model, tenantId, apiKeyId, httpContext.RequestAborted)
+            .TryGetModelAsync(model, tenantId, apiKeyId, httpContext.RequestAborted, provider)
             .ConfigureAwait(false);
         if (error is not null)
         {

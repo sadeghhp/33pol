@@ -30,6 +30,13 @@ public static class ProxyServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Moves a provider prefix (<c>/openrouter</c>) into <c>PathBase</c> and records it. Must be
+    /// registered before the access log and routing, which both read the path.
+    /// </summary>
+    public static IApplicationBuilder UseProviderRoutePrefix(this IApplicationBuilder app) =>
+        app.UseMiddleware<ProviderRoutePrefixMiddleware>();
+
     public static IApplicationBuilder UseGatewayExceptionHandling(this IApplicationBuilder app) =>
         app.UseMiddleware<GatewayExceptionHandlingMiddleware>();
 

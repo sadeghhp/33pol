@@ -11,6 +11,14 @@ internal sealed class MockUpstreamHandler : HttpMessageHandler
 
     public int SendCount { get; private set; }
 
+    /// <summary>Forgets what was sent so far, so a test reads only its own requests.</summary>
+    public void Reset()
+    {
+        SendCount = 0;
+        LastRequest = null;
+        LastRequestBody = null;
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
