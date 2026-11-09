@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Job: build_test. Runs inside the toolbox.
+#
+# Every test project except Integration.Tests, which runs one test at a time and so
+# gets its own sharded job (integration-tests.sh). The coverage gate reads the
+# results of both, in the coverage job.
 set -euo pipefail
 
 save_coverage() {
@@ -9,19 +13,16 @@ save_coverage() {
 }
 trap save_coverage EXIT
 
-# The gateway serves the admin console from wwwroot, so the assets are built first
-# and the solution build is told not to build them again.
-(cd src/33pol.Admin.Web && npm ci --ignore-scripts --registry "${NPM_REGISTRY}" && npm run build)
-node build/check-admin-assets.mjs
+# shellcheck source=build-solution.sh
+source .gitlab-ci-files/scripts/build-solution.sh
 node scripts/check-rate-limit-help.mjs
 node build/check-admin-bundle-gates.mjs
 
-dotnet restore 33pol.sln --source "${NUGET_SOURCE}"
-dotnet build 33pol.sln -c Release --no-restore -p:SkipFrontendBuild=true
+# One solution-wide run keeps the test projects running side by side. The filter
+# leaves Integration.Tests with nothing to run.
 dotnet test 33pol.sln -c Release --no-build \
+  --filter "FullyQualifiedName!~Pol33.Integration.Tests." \
   --collect:"XPlat Code Coverage" \
   --results-directory ./TestResults
-
-bash build/check-coverage.sh TestResults
 
 python3 -m unittest discover -s tests/scripts -p "test_*.py"
