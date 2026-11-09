@@ -1,7 +1,8 @@
 # The gate in front of the image build.
 #
-# build_stage and build_prod `needs:` all four jobs here, so a failure in any of
-# them blocks both images.
+# build_stage and build_prod `needs:` every job here, so a failure in any of them
+# blocks both images. All of them start at once; only coverage waits, for the
+# test jobs whose results it reads.
 
 
 # Admin console: typecheck, unit tests, production build, bundle and help gates,
@@ -15,16 +16,43 @@ frontend:
     - !reference [.rules_quality, rules]
 
 
-# The solution: Release build, the whole test suite with coverage, the per-assembly
-# coverage thresholds, and the operator script tests. Waits for frontend because it
-# is the longest job in the pipeline and a broken console fails in a fraction of
-# that time.
+# The solution: Release build, every test project but Integration.Tests with
+# coverage, and the operator script tests.
 build_test:
   extends: .toolbox
   stage: test
-  needs: ["frontend"]
   variables:
     TOOLBOX_SCRIPT: build-test.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# Integration.Tests runs one test at a time and took 13 of build_test's 17 minutes
+# in one job (pipeline 614298), so it is split into shards that run side by side.
+# integration-tests.sh says which tests each shard holds.
+integration_tests:
+  extends: .toolbox
+  stage: test
+  parallel:
+    matrix:
+      - INTEGRATION_SHARD: [admin-a, admin-b, rest]
+  variables:
+    TOOLBOX_SCRIPT: integration-tests.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# The per-assembly coverage thresholds over build_test and every integration
+# shard together. Needing `integration_tests` waits for all three shards and
+# downloads their ci-out/ artifacts.
+coverage:
+  extends: .toolbox
+  stage: test
+  needs: ["build_test", "integration_tests"]
+  before_script:
+    - rm -rf coverage-in && mv ci-out coverage-in
+  variables:
+    TOOLBOX_SCRIPT: coverage.sh
   rules:
     - !reference [.rules_quality, rules]
 

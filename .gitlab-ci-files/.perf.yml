@@ -6,12 +6,13 @@
 # needs a staging gateway, and 33pol has none: it runs on gpu1 only.
 
 
-# 30 seconds against the mock upstream, after build_test: a smoke over a build
-# that does not pass its tests measures nothing.
+# 30 seconds against the mock upstream. It builds the gateway itself, so it starts
+# with the test jobs instead of after them: a failing test still fails the
+# pipeline, and the smoke no longer adds its 3.5 minutes on top.
 k6_smoke:
   extends: .toolbox
   stage: test
-  needs: ["build_test"]
+  needs: []
   variables:
     TOOLBOX_SCRIPT: k6-smoke.sh
     SMOKE_DURATION: 30s
