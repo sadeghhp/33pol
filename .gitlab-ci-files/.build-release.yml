@@ -47,6 +47,26 @@ build_prod:
     # A dotenv variable is not reliably expanded inside a `variables:` value, so
     # the version is taken over here, in the shell.
     - IMAGES=("${REPO}/prod:${RELEASE_SEMVER}" "${REPO}/stage:${TAG}" "${REPO}/stage:latest")
+    # Fill this host's BuildKit NuGet cache from the toolbox jobs' volume first;
+    # nuget-seed.Dockerfile says why. Best effort: if it fails, the build below
+    # restores from the mirror as before, only slower.
+    - |
+      seed_image="${MIRROR_REGISTRY}/mcr.microsoft.com/dotnet/sdk:10.0"
+      seed_dir="$(mktemp -d)"
+      # A file the runner user cannot read is left out, not a reason to stop.
+      if docker run --rm --user "$(id -u):$(id -g)" \
+           -v pol33-ci-nuget:/from:ro -v "${seed_dir}:/to" \
+           "${seed_image}" sh -c 'cp -r /from/. /to/ 2>/dev/null; exit 0' \
+         && DOCKER_BUILDKIT=1 docker build --progress=plain \
+           --file .gitlab-ci-files/nuget-seed.Dockerfile \
+           --build-arg "SDK_IMAGE=${seed_image}" \
+           --build-arg "SEED_RUN=${CI_JOB_ID}" \
+           "${seed_dir}"; then
+        echo "nuget-seed: done"
+      else
+        echo "nuget-seed: skipped, the image build restores from the mirror"
+      fi
+      rm -rf "${seed_dir}"
     - |
       tag_args=()
       for image in "${IMAGES[@]}"; do
