@@ -34,6 +34,7 @@ public static partial class GatewayErrorRedactor
         try
         {
             scrubbed = BearerPattern().Replace(scrubbed, "Bearer " + Mask);
+            scrubbed = TokenSchemePattern().Replace(scrubbed, "Token " + Mask);
             scrubbed = ApiKeyLiteralPattern().Replace(scrubbed, Mask);
             scrubbed = LabelledSecretPattern().Replace(scrubbed, "$1=" + Mask);
             scrubbed = UserInfoPattern().Replace(scrubbed, "://" + Mask + "@");
@@ -79,6 +80,11 @@ public static partial class GatewayErrorRedactor
 
     [GeneratedRegex(@"Bearer\s+[A-Za-z0-9._\-]+", RegexOptions.IgnoreCase, 100)]
     private static partial Regex BearerPattern();
+
+    // Deepgram's "Authorization: Token <key>". Case-sensitive and at least 20 characters, so prose
+    // such as "Token limit exceeded" is left alone.
+    [GeneratedRegex(@"\bToken\s+[A-Za-z0-9._\-]{20,}", RegexOptions.None, 100)]
+    private static partial Regex TokenSchemePattern();
 
     [GeneratedRegex(@"\bsk-(?:ant-)?[A-Za-z0-9_\-]{8,}", RegexOptions.None, 100)]
     private static partial Regex ApiKeyLiteralPattern();

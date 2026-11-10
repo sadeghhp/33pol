@@ -121,6 +121,33 @@ public sealed class AdminKeyEndpointTests
         inferenceResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>
+    /// A Deepgram client sends its key as <c>Authorization: Token …</c>. Pointed at the gateway with
+    /// a gateway key, it must get past authentication, and a revoked key sent that way must not.
+    /// </summary>
+    [Fact]
+    public async Task Inference_WithTheKeyUnderTheTokenScheme_IsAuthenticated()
+    {
+        await using var factory = GatewayWebApplicationFactory.CreateWithInMemoryDatabase(AdminKey);
+        await GatewayWebApplicationFactory.EnsureAuthReadyAsync(factory);
+        var adminClient = CreateAuthenticatedClient(factory, AdminKey);
+        var key = await CreateInferenceKeyAsync(adminClient);
+
+        var inference = factory.CreateClient();
+        inference.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Token", key.Secret);
+        using var body = new StringContent(
+            InferenceRequestBody, System.Text.Encoding.UTF8, "application/json");
+        var response = await inference.PostAsync("/v1/chat/completions", body);
+
+        response.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized);
+
+        await adminClient.PostAsync($"/admin/api/keys/{key.Id}/revoke", content: null);
+        using var again = new StringContent(
+            InferenceRequestBody, System.Text.Encoding.UTF8, "application/json");
+        (await inference.PostAsync("/v1/chat/completions", again))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task RevokeKeysBatch_SubsequentInferenceWithAllKeys_Returns401()
     {

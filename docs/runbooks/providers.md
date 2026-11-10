@@ -137,7 +137,9 @@ curl -X POST "$GATEWAY/admin/api/models/Qwen3-27B/backends" -H "Authorization: B
 ## Deepgram
 
 The gateway forwards Deepgram's own speech routes, so a Deepgram client only needs its base
-address set to the gateway and its key set to a gateway key:
+address set to the gateway and its key set to a gateway key. The gateway reads a caller's key from
+`Authorization: Token …` (Deepgram's scheme) as well as `Bearer` and `X-API-Key`, so the client's
+auth header can stay as it is:
 
 | Route | Body | Billed by |
 |-------|------|-----------|
