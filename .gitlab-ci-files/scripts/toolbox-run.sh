@@ -60,7 +60,11 @@ for var in CI CI_COMMIT_SHA CI_COMMIT_TAG CI_PIPELINE_IID COVERAGE_THRESHOLDS SM
 done
 
 # The two named volumes keep the NuGet and npm download caches between jobs on a
-# host; both tools lock their cache, so concurrent jobs can share them.
+# host, and every concurrent toolbox job on the host mounts the same two. npm's
+# cache is safe to share: it writes each entry to a temp file and renames it in.
+# NuGet's is not: its lock lives in the container, not in the volume, so the job
+# scripts restore through nuget-restore.sh, which takes a lock inside the volume.
+# build_prod seeds the image build from pol33-ci-nuget (.build-release.yml).
 echo "toolbox-run: running ${job_script}"
 docker run --rm --init --name "${name}" --shm-size=1g \
   -v "${root}:/src:ro" \
