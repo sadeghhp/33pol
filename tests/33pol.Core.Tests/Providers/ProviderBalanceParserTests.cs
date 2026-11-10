@@ -122,6 +122,19 @@ public sealed class ProviderBalanceParserTests
     }
 
     [Fact]
+    public void StatusStore_AForbiddenRead_SaysTheKeyWorks_UntilAnotherFailure()
+    {
+        var store = new ProviderStatusStore();
+        store.SetWatched("deepgram", true);
+
+        store.SetBalanceError("deepgram", "The key works but may not read the balance (HTTP 403).", keyWorks: true);
+        store.GetBalance("deepgram")!.KeyWorks.Should().BeTrue();
+
+        store.SetBalanceError("deepgram", "The provider answered HTTP 401.");
+        store.GetBalance("deepgram")!.KeyWorks.Should().BeFalse();
+    }
+
+    [Fact]
     public void StatusStore_AProviderThatLosesItsKey_IsNoLongerWatched()
     {
         var store = new ProviderStatusStore();

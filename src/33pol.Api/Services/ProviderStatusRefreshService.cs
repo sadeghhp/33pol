@@ -124,7 +124,7 @@ public sealed class ProviderStatusRefreshService(
         {
             // The message, never the exception object: its request carries the key.
             logger.LogWarning("The {Provider} balance could not be read: {Reason}", provider.DisplayName, ex.Message);
-            status.SetBalanceError(provider.Id, ex.Message);
+            status.SetBalanceError(provider.Id, ex.Message, keyWorks: ex is ProviderBalanceForbiddenException);
         }
     }
 

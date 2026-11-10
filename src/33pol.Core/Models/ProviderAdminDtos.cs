@@ -90,6 +90,9 @@ public sealed class ProviderBalanceDto
 
     /// <summary>Why the last read failed; null when it succeeded.</summary>
     public string? Error { get; init; }
+
+    /// <summary>True when the read failed only because the key may not see billing; calls still work.</summary>
+    public bool KeyWorks { get; init; }
 }
 
 public sealed class ProviderListResponse

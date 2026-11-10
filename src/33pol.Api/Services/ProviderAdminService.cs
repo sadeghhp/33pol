@@ -499,5 +499,6 @@ public sealed class ProviderAdminService(
                 Currency = reading.Currency,
                 ReadAtUtc = reading.ReadAt,
                 Error = reading.Error,
+                KeyWorks = reading.KeyWorks,
             };
 }
