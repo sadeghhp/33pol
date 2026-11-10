@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Fixed — a Deepgram client's key is read
+
+- **`Authorization: Token <key>` is accepted** as a caller credential, next to `Bearer` and
+  `X-API-Key`. Deepgram clients send their key that way, so a client pointed at the gateway, such
+  as easy-agent-api's speech-to-text, was refused with 401 before. Its key is still stripped
+  before forwarding; the upstream gets the company key.
+- Error text redacts a `Token <key>` value (20+ characters) like a bearer token.
+
 ### Scripts — a smoke test for Easy's OpenRouter paths
 
 - **`scripts/easy-openrouter-smoke.py`** sends one request down each OpenRouter path

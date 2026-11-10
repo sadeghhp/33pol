@@ -30,6 +30,23 @@ public sealed class GatewayErrorRedactorTests
     }
 
     [Fact]
+    public void Scrub_RemovesADeepgramTokenSchemeKey()
+    {
+        var scrubbed = GatewayErrorRedactor.Scrub("Authorization: Token 0123456789abcdef0123456789abcdef", 500);
+
+        scrubbed.Should().NotContain("0123456789abcdef0123456789abcdef");
+        scrubbed.Should().Contain("***");
+    }
+
+    /// <summary>"Token" is also an ordinary word in this gateway's messages.</summary>
+    [Fact]
+    public void Scrub_LeavesTokenProseAlone()
+    {
+        GatewayErrorRedactor.Scrub("Token limit exceeded for this key", 500)
+            .Should().Be("Token limit exceeded for this key");
+    }
+
+    [Fact]
     public void Scrub_RemovesUrlUserInfo()
     {
         var scrubbed = GatewayErrorRedactor.Scrub("failed calling https://admin:s3cret@upstream.internal/v1", 500);

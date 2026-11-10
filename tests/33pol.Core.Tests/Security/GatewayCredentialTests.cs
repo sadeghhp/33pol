@@ -33,12 +33,30 @@ public sealed class GatewayCredentialTests
         GatewayCredential.Extract(null, "bearer   sk-bearer  ").Should().Be("sk-bearer");
     }
 
-    /// <summary>A bearer prefix with nothing after it is no credential, not an empty one.</summary>
+    /// <summary>Deepgram's scheme, so a Deepgram client needs only its address and key changed.</summary>
+    [Theory]
+    [InlineData("Token sk-token")]
+    [InlineData("token   sk-token  ")]
+    public void Extract_TokenScheme_IsAccepted(string authorization)
+    {
+        GatewayCredential.Extract(null, authorization).Should().Be("sk-token");
+        GatewayCredential.IsPresent(null, authorization).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Extract_TokenScheme_StillLosesToTheApiKeyHeader()
+    {
+        GatewayCredential.Extract("sk-header", "Token sk-token").Should().Be("sk-header");
+    }
+
+    /// <summary>A scheme prefix with nothing after it is no credential, not an empty one.</summary>
     [Theory]
     [InlineData(null, null)]
     [InlineData("", "")]
     [InlineData(null, "Bearer ")]
     [InlineData(null, "Bearer    ")]
+    [InlineData(null, "Token ")]
+    [InlineData(null, "Tokens sk-token")]
     [InlineData(null, "Basic dXNlcjpwYXNz")]
     public void Extract_WithoutAUsableCredential_IsNull(string? apiKey, string? authorization)
     {

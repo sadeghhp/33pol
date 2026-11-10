@@ -19,6 +19,12 @@ public static class GatewayCredential
     public const string BearerPrefix = "Bearer ";
 
     /// <summary>
+    /// Deepgram's own scheme (<c>Authorization: Token …</c>), also accepted so a Deepgram client needs
+    /// only its base address and key changed to call the gateway.
+    /// </summary>
+    public const string TokenPrefix = "Token ";
+
+    /// <summary>
     /// The credential carried by a request, or null when it carries none.
     /// </summary>
     /// <param name="apiKeyHeader">The <see cref="ApiKeyHeader"/> value, if any.</param>
@@ -35,14 +41,23 @@ public static class GatewayCredential
             return apiKeyHeader;
         }
 
-        if (authorizationHeader is not null &&
-            authorizationHeader.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase))
+        if (authorizationHeader is null)
         {
-            var token = authorizationHeader[BearerPrefix.Length..].Trim();
-            return token.Length == 0 ? null : token;
+            return null;
         }
 
-        return null;
+        return AfterPrefix(authorizationHeader, BearerPrefix) ?? AfterPrefix(authorizationHeader, TokenPrefix);
+    }
+
+    private static string? AfterPrefix(string authorizationHeader, string prefix)
+    {
+        if (!authorizationHeader.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var token = authorizationHeader[prefix.Length..].Trim();
+        return token.Length == 0 ? null : token;
     }
 
     /// <summary>
