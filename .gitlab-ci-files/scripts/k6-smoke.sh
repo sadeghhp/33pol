@@ -5,7 +5,7 @@
 # own loopback, so two of these on one runner host do not compete for a port.
 set -euo pipefail
 
-dotnet restore 33pol.sln --source "${NUGET_SOURCE}"
+bash .gitlab-ci-files/scripts/nuget-restore.sh 33pol.sln --source "${NUGET_SOURCE}"
 dotnet build src/33pol.App/33pol.App.csproj -c Release --no-restore
 
 SMOKE_DURATION="${SMOKE_DURATION:-30s}" bash perf/ci/run-smoke.sh

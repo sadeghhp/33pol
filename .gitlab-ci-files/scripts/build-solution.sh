@@ -7,5 +7,5 @@
 (cd src/33pol.Admin.Web && npm ci --ignore-scripts --registry "${NPM_REGISTRY}" && npm run build)
 node build/check-admin-assets.mjs
 
-dotnet restore 33pol.sln --source "${NUGET_SOURCE}"
+bash .gitlab-ci-files/scripts/nuget-restore.sh 33pol.sln --source "${NUGET_SOURCE}"
 dotnet build 33pol.sln -c Release --no-restore -p:SkipFrontendBuild=true

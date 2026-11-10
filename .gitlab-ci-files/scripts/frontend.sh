@@ -27,7 +27,7 @@ node ../../build/check-admin-bundle-gates.mjs
 
 # Playwright starts the gateway through build/run-admin-e2e-gateway.sh. Chromium is
 # already in the image, so there is no `playwright install` step.
-dotnet restore ../../33pol.sln --source "${NUGET_SOURCE}"
+bash "${root}/.gitlab-ci-files/scripts/nuget-restore.sh" ../../33pol.sln --source "${NUGET_SOURCE}"
 ADMIN_E2E_PORT=5050 npm run test:e2e
 
 cd "${root}"
