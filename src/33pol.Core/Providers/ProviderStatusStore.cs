@@ -7,13 +7,25 @@ namespace Pol33.Core.Providers;
 /// <param name="Remaining">Null when the provider reported usage but no limit to subtract it from.</param>
 /// <param name="ReadAt">When figures were last read successfully; null when they never were.</param>
 /// <param name="Error">Why the most recent attempt failed; null when it succeeded.</param>
+/// <param name="KeyWorks">
+/// True when the attempt failed only because the key may not read billing: the provider accepted
+/// the key, so calls still go through.
+/// </param>
 public sealed record ProviderBalanceReading(
     decimal? Remaining,
     decimal? Limit,
     decimal? Used,
     string Currency,
     DateTimeOffset? ReadAt,
-    string? Error);
+    string? Error,
+    bool KeyWorks = false);
+
+/// <summary>
+/// The provider accepted the key but refused it the balance: the key lacks a billing scope.
+/// Calls through the gateway are not affected.
+/// </summary>
+public sealed class ProviderBalanceForbiddenException(string message, Exception? inner = null)
+    : InvalidOperationException(message, inner);
 
 /// <summary>How much of its monthly cap a tenant has used at a provider.</summary>
 public sealed record ProviderTenantCapUsage(string Provider, string TenantSlug, double Ratio);
@@ -43,11 +55,11 @@ public sealed class ProviderStatusStore
     public void SetBalance(string provider, ProviderBalanceReading reading) => _balances[provider] = reading;
 
     /// <summary>Keeps the last good figures and records why the newest attempt failed.</summary>
-    public void SetBalanceError(string provider, string error) =>
+    public void SetBalanceError(string provider, string error, bool keyWorks = false) =>
         _balances.AddOrUpdate(
             provider,
-            _ => new ProviderBalanceReading(null, null, null, "USD", null, error),
-            (_, previous) => previous with { Error = error });
+            _ => new ProviderBalanceReading(null, null, null, "USD", null, error, keyWorks),
+            (_, previous) => previous with { Error = error, KeyWorks = keyWorks });
 
     /// <summary>The providers whose balance the gateway is reading: a key is configured and the provider has a balance to read.</summary>
     public IReadOnlyCollection<string> Watched => _watched.Where(p => p.Value).Select(p => p.Key).ToList();

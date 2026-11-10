@@ -107,6 +107,12 @@ describe('connectionOf', () => {
     expect(c).toMatchObject({ state: 'fail', detail: 'The provider answered HTTP 401.' });
   });
 
+  it('warns, not fails, when the key works but may not read billing', () => {
+    const error = 'The key works but may not read the balance (HTTP 403).';
+    const c = connectionOf(provider({ balance: { remaining: null, limit: null, used: null, currency: 'USD', readAtUtc: null, error, keyWorks: true } }));
+    expect(c).toMatchObject({ state: 'warn', label: 'Key works · no credit', detail: error });
+  });
+
   it('does not call a provider without a balance broken', () => {
     expect(connectionOf(provider({ supportsBalance: false, balance: null })).state).toBe('ok');
   });

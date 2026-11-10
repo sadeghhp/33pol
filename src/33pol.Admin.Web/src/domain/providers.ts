@@ -46,6 +46,8 @@ export interface ProviderBalance {
   currency: string;
   readAtUtc: string | null;
   error: string | null;
+  /** True when the read failed only because the key may not see billing; calls still work. */
+  keyWorks?: boolean;
 }
 
 export interface ProviderTenantRow {
@@ -113,6 +115,9 @@ export function connectionOf(p: ProviderOverview): { state: ConnectionState; lab
   }
   if (!p.supportsBalance) {
     return { state: 'ok', label: 'Key set', detail: `${p.displayName} has no balance the gateway can read with an API key.` };
+  }
+  if (p.balance?.error && p.balance.keyWorks) {
+    return { state: 'warn', label: 'Key works · no credit', detail: p.balance.error };
   }
   if (p.balance?.error) {
     return { state: 'fail', label: 'Not answering', detail: p.balance.error };

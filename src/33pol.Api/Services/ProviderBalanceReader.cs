@@ -76,7 +76,7 @@ public sealed class ProviderBalanceReader(HttpClient http)
                     {
                         // The projects list answered, so the key itself works; it lacks the scope
                         // that reads billing. Said plainly so the badge does not read as a dead key.
-                        throw new InvalidOperationException(
+                        throw new ProviderBalanceForbiddenException(
                             "The key works but may not read the balance (HTTP 403). Give it the billing:read scope in Deepgram to see credit here.",
                             ex);
                     }
