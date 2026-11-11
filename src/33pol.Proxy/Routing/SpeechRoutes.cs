@@ -13,17 +13,37 @@ public enum SpeechRoute
 
     /// <summary>Deepgram text to speech: <c>POST /v1/speak?model=…</c> with <c>{"text": …}</c>; answers audio.</summary>
     Speak,
+
+    /// <summary>
+    /// OpenAI-shaped speech to text (OpenRouter): <c>POST /v1/audio/transcriptions</c>, multipart
+    /// with a <c>model</c> field and the audio as <c>file</c>, or JSON with <c>input_audio</c>.
+    /// Answers JSON whose <c>usage</c> carries the cost.
+    /// </summary>
+    Transcription,
+
+    /// <summary>
+    /// OpenAI-shaped text to speech (OpenRouter): <c>POST /v1/audio/speech</c> with
+    /// <c>{"model": …, "input": …}</c>; answers audio with no usage in it.
+    /// </summary>
+    Synthesis,
 }
 
 /// <summary>
-/// The speech routes the gateway forwards, in Deepgram's own shape so a Deepgram client only needs
-/// its base address and key changed. Unlike the OpenAI routes the model is in the query string,
-/// not the body: the body is audio, and the gateway never reads it.
+/// The speech routes the gateway forwards, each in its provider's own shape so a client only needs
+/// its base address and key changed.
 /// </summary>
+/// <remarks>
+/// Deepgram's (<c>/v1/listen</c>, <c>/v1/speak</c>) name the model in the query string: the body is
+/// audio, and the gateway never reads it. The OpenAI-shaped ones OpenRouter serves
+/// (<c>/v1/audio/transcriptions</c>, <c>/v1/audio/speech</c>) name it in the body: a JSON
+/// <c>model</c>, or a multipart <c>model</c> field (see <see cref="Pol33.Proxy.Parsing.MultipartModelField"/>).
+/// </remarks>
 public static class SpeechRoutes
 {
     public const string ListenPath = "/v1/listen";
     public const string SpeakPath = "/v1/speak";
+    public const string TranscriptionsPath = "/v1/audio/transcriptions";
+    public const string AudioSpeechPath = "/v1/audio/speech";
 
     private const string ModelParameter = "model";
 
@@ -52,10 +72,26 @@ public static class SpeechRoutes
             return SpeechRoute.Listen;
         }
 
-        return string.Equals(value, SpeakPath, StringComparison.OrdinalIgnoreCase)
-            ? SpeechRoute.Speak
+        if (string.Equals(value, SpeakPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return SpeechRoute.Speak;
+        }
+
+        if (string.Equals(value, TranscriptionsPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return SpeechRoute.Transcription;
+        }
+
+        return string.Equals(value, AudioSpeechPath, StringComparison.OrdinalIgnoreCase)
+            ? SpeechRoute.Synthesis
             : SpeechRoute.None;
     }
+
+    /// <summary>
+    /// Whether the route is one of Deepgram's, which name the model in the query string. The
+    /// OpenAI-shaped routes name it in the body, so their query is forwarded as it came.
+    /// </summary>
+    public static bool ModelInQuery(SpeechRoute route) => route is SpeechRoute.Listen or SpeechRoute.Speak;
 
     /// <summary>The <c>model</c> query parameter, or null when there is none.</summary>
     public static string? ReadModel(IQueryCollection query)
@@ -67,13 +103,13 @@ public static class SpeechRoutes
     }
 
     /// <summary>
-    /// The name of a callback parameter on a speech request, or null when there is none (or this is
-    /// not a speech request). Deepgram takes <c>callback</c> and <c>callback_method</c>.
+    /// The name of a callback parameter on a Deepgram speech request, or null when there is none (or
+    /// this is not one). Deepgram takes <c>callback</c> and <c>callback_method</c>.
     /// </summary>
     public static string? HasCallback(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (Classify(request.Path) == SpeechRoute.None)
+        if (!ModelInQuery(Classify(request.Path)))
         {
             return null;
         }
@@ -131,11 +167,16 @@ public static class SpeechRoutes
     /// The most units (audio seconds, or characters) a request body of this size can be billed
     /// for, used to reserve against budgets, caps and token limits before the answer says.
     /// </summary>
+    /// <remarks>
+    /// A transcription is reserved like a listen, in audio seconds. OpenRouter reports what it cost
+    /// (<c>usage.cost</c>), and that is what is settled; the estimate only has to bound it, and an
+    /// audio second is billed as more than a token by every ASR model it lists.
+    /// </remarks>
     public static long EstimateMaxUnits(SpeechRoute route, long requestBodyBytes) => route switch
     {
-        SpeechRoute.Listen => Math.Max(1, requestBodyBytes / MinAudioBytesPerSecond),
+        SpeechRoute.Listen or SpeechRoute.Transcription => Math.Max(1, requestBodyBytes / MinAudioBytesPerSecond),
         // A character is at least one byte of UTF-8, so the body bounds the text it carries.
-        SpeechRoute.Speak => Math.Max(1, requestBodyBytes),
+        SpeechRoute.Speak or SpeechRoute.Synthesis => Math.Max(1, requestBodyBytes),
         _ => 0,
     };
 }

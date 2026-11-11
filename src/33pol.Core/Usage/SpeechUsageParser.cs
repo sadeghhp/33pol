@@ -3,11 +3,16 @@ using System.Text.Json;
 namespace Pol33.Core.Usage;
 
 /// <summary>
-/// Reads what a speech request is billed by out of a Deepgram exchange. Speech has no tokens, so
-/// the unit is carried in the prompt-token field: seconds of audio for <c>/v1/listen</c>,
-/// characters of text for <c>/v1/speak</c>. A rate card for a speech model is priced per million
-/// of that unit, which leaves cost, caps, budgets and repricing working unchanged.
+/// Reads what a speech request is billed by. Speech has no tokens, so the unit is carried in the
+/// prompt-token field: seconds of audio for Deepgram's <c>/v1/listen</c>, characters of text for
+/// <c>/v1/speak</c> and for the OpenAI-shaped <c>/v1/audio/speech</c>. A rate card for a speech
+/// model is priced per million of that unit, which leaves cost, caps, budgets and repricing
+/// working unchanged.
 /// </summary>
+/// <remarks>
+/// An OpenAI-shaped transcription (<c>/v1/audio/transcriptions</c>) is not read here: it answers
+/// JSON with a <c>usage</c> object carrying the cost, which <see cref="UsageJsonParser"/> reads.
+/// </remarks>
 public static class SpeechUsageParser
 {
     /// <summary>
@@ -115,7 +120,17 @@ public static class SpeechUsageParser
     /// Characters in the <c>text</c> of a <c>/v1/speak</c> request body, for when the response
     /// does not carry Deepgram's count. Counted as Unicode scalar values, as Deepgram counts them.
     /// </summary>
-    public static ParsedUsage FromSpeakRequestBody(ReadOnlySpan<byte> body)
+    public static ParsedUsage FromSpeakRequestBody(ReadOnlySpan<byte> body) => CountTextProperty(body, "text");
+
+    /// <summary>
+    /// Characters in the <c>input</c> of an OpenAI-shaped <c>/v1/audio/speech</c> request: a string,
+    /// or a list of turns (strings, or objects with a <c>text</c>) for multi-speaker input.
+    /// Counted as Unicode scalar values. The answer is audio and carries no usage, so this is all
+    /// there is to bill from.
+    /// </summary>
+    public static ParsedUsage FromSynthesisRequestBody(ReadOnlySpan<byte> body) => CountTextProperty(body, "input");
+
+    private static ParsedUsage CountTextProperty(ReadOnlySpan<byte> body, string property)
     {
         if (body.IsEmpty)
         {
@@ -127,23 +142,44 @@ public static class SpeechUsageParser
             var reader = new Utf8JsonReader(body);
             using var document = JsonDocument.ParseValue(ref reader);
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                !document.RootElement.TryGetProperty("text", out var text) ||
-                text.ValueKind != JsonValueKind.String)
+                !document.RootElement.TryGetProperty(property, out var value))
             {
                 return ParsedUsage.None;
             }
 
-            var count = 0L;
-            foreach (var _ in (text.GetString() ?? string.Empty).EnumerateRunes())
-            {
-                count++;
-            }
-
+            var count = CountCharacters(value);
             return count > 0 ? ParsedUsage.Split(count, 0) : ParsedUsage.None;
         }
         catch (JsonException)
         {
             return ParsedUsage.None;
+        }
+    }
+
+    private static long CountCharacters(JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.String:
+                var count = 0L;
+                foreach (var _ in (value.GetString() ?? string.Empty).EnumerateRunes())
+                {
+                    count++;
+                }
+
+                return count;
+            case JsonValueKind.Array:
+                var total = 0L;
+                foreach (var item in value.EnumerateArray())
+                {
+                    total += item.ValueKind == JsonValueKind.Object
+                        ? item.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String ? CountCharacters(text) : 0
+                        : item.ValueKind == JsonValueKind.String ? CountCharacters(item) : 0;
+                }
+
+                return total;
+            default:
+                return 0;
         }
     }
 

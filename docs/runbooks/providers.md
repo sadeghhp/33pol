@@ -15,7 +15,8 @@ What the gateway knows about each provider:
 | ElevenLabs | No | No | No |
 
 ElevenLabs is listed, gated and capped, and cannot be called yet. Deepgram is forwarded over its
-own speech routes; see [Deepgram](#deepgram).
+own speech routes; see [Deepgram](#deepgram). OpenRouter's speech is forwarded on the OpenAI-shaped
+audio routes; see [OpenRouter speech](#openrouter-speech).
 
 ## Credit low
 
@@ -165,3 +166,33 @@ auth header can stay as it is:
   billed or held to a cap.
 - **Credit left** sums the USD balances of every project the key can see. A key without
   `billing:read` reads as "not answering" with HTTP 403, while calls through it still work.
+
+## OpenRouter speech
+
+OpenRouter's speech goes through the gateway on the OpenAI-shaped audio routes, so an OpenAI or
+OpenRouter speech client only needs its base address (`…/v1` or `…/openrouter/v1`) and key changed:
+
+| Route | Body | Billed by |
+|-------|------|-----------|
+| `POST /v1/audio/transcriptions` (speech to text) | multipart: `model`, `file` and the other fields; or JSON with `input_audio` | `usage.cost` from the answer, as for chat |
+| `POST /v1/audio/speech` (text to speech) | `{"model": …, "input": …, "voice": …}` | characters of `input`, priced by the rate card |
+
+- The model is the `model` field of the body, a form field for a multipart upload. An alias
+  reaches OpenRouter as the canonical id; for a multipart upload the parts are re-sent with only
+  the `model` value changed. The audio itself is never read.
+- Register each model on the Routing page with URL `https://openrouter.ai/api` and upstream auth
+  `OPENROUTER_API_KEY`, type `audio-transcription` or `speech-synthesis`
+  (`openai/whisper-large-v3`, `google/gemini-3.8-flash-tts`). Then open it on the caller key, as
+  for any OpenRouter model.
+- A transcription answers JSON whose `usage` carries `cost`, `input_tokens`, `output_tokens` and
+  `seconds`; the cost is what is recorded. Before forwarding it reserves like a Deepgram listen: a
+  second for every 1,000 bytes of body.
+- Text to speech answers audio with no usage and no cost on it. It is recorded as characters of
+  `input` in the prompt-token column, so price the model's rate card per million characters in the
+  input price, output price 0. Without a rate card the call is recorded with no cost, and the
+  provider's spend reconciliation shows the gap.
+- A transcription with `input_audio` inline is JSON of base64, a third larger than the audio. The
+  gateway's body limit (`Resilience:MaxRequestBodyBytes`, 25 MiB) applies to the whole body, the
+  same as OpenRouter's 25 MB file limit.
+- Speech through a chat model (`input_audio` on `/v1/chat/completions`, for example Gemini) needs
+  nothing of this: it is a chat completion.

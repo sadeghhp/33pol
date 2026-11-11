@@ -28,7 +28,8 @@ public enum ProviderBalanceKind
 /// <param name="ReportsCost">Whether responses carry the charge in <c>usage.cost</c>.</param>
 /// <param name="Forwardable">
 /// False for a provider whose API is not one of the routes the gateway forwards (the gateway
-/// forwards chat, completions, embeddings, rerank and Deepgram's <c>/v1/listen</c> and
+/// forwards chat, completions, embeddings, rerank, the OpenAI-shaped <c>/v1/audio/transcriptions</c>
+/// and <c>/v1/audio/speech</c>, and Deepgram's <c>/v1/listen</c> and
 /// <c>/v1/speak</c>). Such a provider is still gated, capped and listed, so a backend registered at
 /// its address is never open by default.
 /// </param>

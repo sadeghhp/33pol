@@ -34,6 +34,8 @@ public static class InferenceRouteClassifier
         "/v1/rerank",
         SpeechRoutes.ListenPath,
         SpeechRoutes.SpeakPath,
+        SpeechRoutes.TranscriptionsPath,
+        SpeechRoutes.AudioSpeechPath,
         DecisionsPath,
     ];
 

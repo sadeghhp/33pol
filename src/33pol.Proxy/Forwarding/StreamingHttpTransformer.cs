@@ -60,8 +60,9 @@ public sealed class StreamingHttpTransformer : HttpTransformer
     public string UpstreamAuthScheme { get; init; } = "Bearer";
 
     /// <summary>
-    /// Which speech route this is, if any. A speech request names its model in the query string and
-    /// carries audio, so the model is rewritten there and usage is read in Deepgram's terms.
+    /// Which speech route this is, if any. A Deepgram request names its model in the query string
+    /// and carries audio, so the model is rewritten there and usage is read in Deepgram's terms. An
+    /// OpenAI-shaped one names it in the body (JSON, or a multipart field for a transcription).
     /// </summary>
     public SpeechRoute Speech { get; init; } = SpeechRoute.None;
     /// <summary>
@@ -77,7 +78,7 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         CancellationToken cancellationToken)
     {
         // The upstream knows the model by its canonical name; an alias is swapped in the query.
-        var query = Speech != SpeechRoute.None
+        var query = SpeechRoutes.ModelInQuery(Speech)
             ? SpeechRoutes.WithModel(httpContext.Request.QueryString, _canonicalModelId)
             : httpContext.Request.QueryString;
 
@@ -101,14 +102,23 @@ public sealed class StreamingHttpTransformer : HttpTransformer
             proxyRequest.Headers.Authorization = new AuthenticationHeaderValue(UpstreamAuthScheme, _upstreamBearerToken);
         }
 
-        // The body of a speech request is audio, or JSON with no model in it: nothing to splice.
-        if (Speech != SpeechRoute.None)
+        // The body of a Deepgram request is audio, or JSON with no model in it: nothing to splice.
+        if (SpeechRoutes.ModelInQuery(Speech))
         {
             return;
         }
 
         if (!httpContext.Request.Body.CanSeek)
         {
+            return;
+        }
+
+        // A multipart upload is not JSON: its model field is rewritten by re-emitting the parts.
+        if (Speech == SpeechRoute.Transcription &&
+            MultipartModelField.TryGetBoundary(httpContext.Request.ContentType, out var boundary))
+        {
+            await RewriteMultipartModelAsync(httpContext.Request.Body, boundary, proxyRequest, cancellationToken)
+                .ConfigureAwait(false);
             return;
         }
 
@@ -143,6 +153,43 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         {
             proxyRequest.Content = rewritten;
         }
+    }
+
+    /// <summary>
+    /// Swaps an alias for the canonical id in a multipart upload's <c>model</c> field. The body goes
+    /// unchanged when the name is already the one the upstream knows, or holds no such field.
+    /// </summary>
+    private async Task RewriteMultipartModelAsync(
+        Stream body,
+        string boundary,
+        HttpRequestMessage proxyRequest,
+        CancellationToken cancellationToken)
+    {
+        if (_clientModelName is null ||
+            string.Equals(_clientModelName, _canonicalModelId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var rewritten = await MultipartModelField.RewriteModelAsync(body, boundary, _canonicalModelId, cancellationToken)
+            .ConfigureAwait(false);
+        if (rewritten is null)
+        {
+            return;
+        }
+
+        var contentType = proxyRequest.Content?.Headers.ContentType;
+        var content = new ByteArrayContent(rewritten);
+        if (contentType is not null)
+        {
+            content.Headers.ContentType = contentType;
+        }
+        else if (MediaTypeHeaderValue.TryParse($"multipart/form-data; boundary=\"{boundary}\"", out var parsed))
+        {
+            content.Headers.ContentType = parsed;
+        }
+
+        proxyRequest.Content = content;
     }
 
     /// <summary>
@@ -184,9 +231,13 @@ public sealed class StreamingHttpTransformer : HttpTransformer
 
         if (_usageCapture is not null && proxyResponse?.Content is not null)
         {
-            if (Speech != SpeechRoute.None)
+            if (SpeechRoutes.ModelInQuery(Speech))
             {
                 await PrepareSpeechUsageAsync(httpContext, proxyResponse, cancellationToken).ConfigureAwait(false);
+            }
+            else if (Speech == SpeechRoute.Synthesis)
+            {
+                await PrepareSynthesisUsageAsync(httpContext, proxyResponse, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -251,6 +302,30 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         proxyResponse.Content = CopyContentHeaders(originalHeaders, new StreamContent(capturingStream));
     }
 
+    /// <summary>
+    /// What an OpenAI-shaped text-to-speech answer is billed by: the characters of the request's
+    /// <c>input</c>, since the answer is audio and OpenRouter puts no usage or cost on it.
+    /// </summary>
+    /// <remarks>
+    /// The body is passed through untouched; parsing audio as JSON would only count a failure.
+    /// A transcription needs nothing of its own: it answers JSON with <c>usage.cost</c>, read like a
+    /// chat completion's.
+    /// </remarks>
+    private async Task PrepareSynthesisUsageAsync(
+        HttpContext httpContext,
+        HttpResponseMessage proxyResponse,
+        CancellationToken cancellationToken)
+    {
+        if (!proxyResponse.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var body = await ReadSmallRequestBodyAsync(httpContext.Request.Body, cancellationToken).ConfigureAwait(false);
+        _usageCapture!.CaptureSpeech(
+            body is null ? ParsedUsage.None : SpeechUsageParser.FromSynthesisRequestBody(body));
+    }
+
     private const string SpeakCharacterCountHeader = "dg-char-count";
 
     // A speak request is a line of JSON; anything past this is not one worth counting by hand.
@@ -266,15 +341,22 @@ public sealed class StreamingHttpTransformer : HttpTransformer
         Stream body,
         CancellationToken cancellationToken)
     {
+        var buffer = await ReadSmallRequestBodyAsync(body, cancellationToken).ConfigureAwait(false);
+        return buffer is null ? ParsedUsage.None : SpeechUsageParser.FromSpeakRequestBody(buffer);
+    }
+
+    /// <summary>The buffered request body, or null when it is empty, unseekable or too large to be a line of text.</summary>
+    private static async Task<byte[]?> ReadSmallRequestBodyAsync(Stream body, CancellationToken cancellationToken)
+    {
         if (!body.CanSeek || body.Length is <= 0 or > MaxSpeakBodyBytesToCount)
         {
-            return ParsedUsage.None;
+            return null;
         }
 
         body.Position = 0;
         var buffer = new byte[body.Length];
         await body.ReadExactlyAsync(buffer, cancellationToken).ConfigureAwait(false);
-        return SpeechUsageParser.FromSpeakRequestBody(buffer);
+        return buffer;
     }
 
     private static StreamContent CopyContentHeaders(HttpContentHeaders from, StreamContent to)

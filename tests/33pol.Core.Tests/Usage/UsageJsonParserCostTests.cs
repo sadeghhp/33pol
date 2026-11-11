@@ -107,4 +107,26 @@ public sealed class UsageJsonParserCostTests
         usage.Cost.Should().Be(0.01m);
         usage.CachedPromptTokens.Should().Be(20);
     }
+
+    /// <summary>OpenRouter's /v1/audio/transcriptions answers usage in the input/output names.</summary>
+    [Fact]
+    public void Parse_ReadsATranscriptionsUsage_InTheInputOutputNames()
+    {
+        var usage = Parse(
+            """{"text":"hello","usage":{"cost":0.000508,"input_tokens":83,"output_tokens":30,"seconds":9.2,"total_tokens":113}}""");
+
+        usage.Kind.Should().Be(UsageParseKind.Split);
+        usage.PromptTokens.Should().Be(83);
+        usage.CompletionTokens.Should().Be(30);
+        usage.Cost.Should().Be(0.000508m);
+    }
+
+    [Fact]
+    public void Parse_PrefersThePromptCompletionNames_WhenBothAreThere()
+    {
+        var usage = Parse("""{"usage":{"prompt_tokens":10,"completion_tokens":2,"input_tokens":99,"output_tokens":99}}""");
+
+        usage.PromptTokens.Should().Be(10);
+        usage.CompletionTokens.Should().Be(2);
+    }
 }

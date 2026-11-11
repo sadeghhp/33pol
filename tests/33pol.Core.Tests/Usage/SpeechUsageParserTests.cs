@@ -84,4 +84,28 @@ public sealed class SpeechUsageParserTests
     {
         SpeechUsageParser.FromSpeakRequestBody(Utf8(body)).HasUsage.Should().BeFalse();
     }
+
+    [Fact]
+    public void Synthesis_CountsTheInputCharacters()
+    {
+        SpeechUsageParser.FromSynthesisRequestBody(Utf8("""{"model":"google/gemini-3.8-flash-tts","input":"سلام دنیا","voice":"Kore"}"""))
+            .PromptTokens.Should().Be(9);
+    }
+
+    [Fact]
+    public void Synthesis_CountsEveryTurnOfAMultiSpeakerInput()
+    {
+        SpeechUsageParser.FromSynthesisRequestBody(Utf8("""{"input":[{"speaker":"a","text":"hi"},{"speaker":"b","text":"there"},"!"]}"""))
+            .PromptTokens.Should().Be(8);
+    }
+
+    [Theory]
+    [InlineData("""{"text":"the Deepgram field"}""")]
+    [InlineData("""{"input":""}""")]
+    [InlineData("""{"input":42}""")]
+    [InlineData("not json")]
+    public void Synthesis_WithoutInputText_IsNotBilled(string body)
+    {
+        SpeechUsageParser.FromSynthesisRequestBody(Utf8(body)).HasUsage.Should().BeFalse();
+    }
 }
