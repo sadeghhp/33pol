@@ -1812,6 +1812,8 @@ public sealed class ModelRouterMiddleware
         {
             SpeechRoute.Listen => "listen",
             SpeechRoute.Speak => "speak",
+            SpeechRoute.Transcription => "transcriptions",
+            SpeechRoute.Synthesis => "speech",
             _ => "unknown",
         };
     }

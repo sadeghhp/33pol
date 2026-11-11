@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Providers — OpenRouter speech can be called
+
+- **`POST /v1/audio/transcriptions` and `POST /v1/audio/speech` are forwarded**, also under
+  `/openrouter/v1`, in the OpenAI shape OpenRouter serves. A speech client such as
+  easy-agent-api's can now reach OpenRouter through the gateway instead of directly. The model is
+  read from the body: the JSON `model`, or the `model` form field of a multipart upload (rewritten
+  for an alias, the audio untouched). Grants, caps, budgets, rate limits and the breaker apply as
+  for chat.
+- **A transcription is billed by the `usage.cost` it answers with.** Usage objects that count
+  `input_tokens` / `output_tokens` instead of `prompt_tokens` / `completion_tokens` are now read.
+- **Text to speech is billed by characters** of `input`, carried as prompt tokens like Deepgram's
+  speak, since its answer is audio with no usage. Caps reserve a character per byte of body.
+
 ### Fixed — a Deepgram client's key is read
 
 - **`Authorization: Token <key>` is accepted** as a caller credential, next to `Bearer` and

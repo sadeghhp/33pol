@@ -103,8 +103,12 @@ public static class UsageJsonParser
 
     private static ParsedUsage ReadTokenCounts(JsonElement usage)
     {
-        var hasPrompt = TryReadTokenCount(usage, "prompt_tokens", out var promptTokens);
-        var hasCompletion = TryReadTokenCount(usage, "completion_tokens", out var completionTokens);
+        // OpenAI's chat shape, else the input/output names its audio transcription (and its
+        // Responses API) use: OpenRouter's /v1/audio/transcriptions answers usage that way.
+        var hasPrompt = TryReadTokenCount(usage, "prompt_tokens", out var promptTokens) ||
+                        TryReadTokenCount(usage, "input_tokens", out promptTokens);
+        var hasCompletion = TryReadTokenCount(usage, "completion_tokens", out var completionTokens) ||
+                            TryReadTokenCount(usage, "output_tokens", out completionTokens);
         var hasTotal = TryReadTokenCount(usage, "total_tokens", out var totalTokens);
 
         // Exactly one side plus a total: the other side is known exactly (total - present). Some
