@@ -4,6 +4,48 @@ All notable changes to this project are documented here. Version tags follow [Se
 
 ## [Unreleased]
 
+### Admin console — redesigned: seven sections, one change tray
+
+The console keeps its stack, stores and admin API, and gets a new shell, the Autumn colours and
+fewer, larger pages. See `docs/admin-ui.md` and `docs/console-redesign-plan-2026-11-16.md`.
+
+- **Seven sections instead of twelve pages**, grouped in the rail as Watch (Home, Logs and errors),
+  Configure (Models and GPUs, Tenants and keys, Limits), Money (Usage and cost) and Gateway
+  (Settings), with **Open in** for Grafana, Prometheus, the logs dashboard and 40sotun. Light
+  (Autumn, the default), dark (Autumn Ember) or the system's theme; every colour is a token in
+  `styles/tokens.css`.
+- **Every old address still works**, filters kept: `#/routing`, `#/providers/<id>`, `#/keys`,
+  `#/access?…`, `#/errors?model=…`, `#/logs`, `#/settings?sub=…` and the rest redirect to their
+  new place.
+- **Change tray.** Configuration edits (key details and access, model edits, stop and start,
+  standby, rate limits, CORS) are staged with a sentence on what saving does, and saved together
+  from the top bar's tray, in order, stopping at the first failure. Leaving with something staged
+  asks first.
+- **Home** answers "is something wrong now?": "N things need you" (the gateway's attention items,
+  40sotun drift and low provider credit, each with two actions), the windowed vitals, a GPU strip,
+  the live tail, and "Why was a request refused?" for a key and a model. Wallboard mode stays.
+- **Logs and errors** is one search over three sources: the in-memory tail, grouped errors and
+  **History** from Loki through the new `GET /admin/api/logs/history` (structured filters only; the
+  gateway builds the LogQL). A pasted request ID opens its **request trace**; the key and model
+  drawers show their recent requests.
+- **Models and GPUs** puts self-hosted and paid models in one table with a model drawer, the paid
+  providers as cards with a drawer, and the **GPUs** from 40sotun with drift between its inventory,
+  what answers and what the gateway routes to. Writes to 40sotun stay in 40sotun.
+- **Tenants and keys** is one page: the tenant list, the tenant (summary, keys, model list,
+  limits), the **key drawer** in place of the key pages and drawers, and the access grid as a view.
+- **Search (Ctrl K)** finds tenants, keys, models, providers, GPUs, settings, actions and request
+  IDs, in the browser, and opens the drawer rather than the page.
+- **The Overview's cards moved to the page they are about**: gateway spend and top consumers to
+  Usage and cost, refusals before routing to Logs and errors, rate-limit activity and monthly
+  quotas to Rate limits, expiring and idle keys to Tenants and keys, gateway health and recent admin
+  activity to Settings. Home keeps the backends, traffic and errors by model under **More**. Each
+  section is read only while a page that shows it is open, every 30 s as before.
+- **Usage and cost** and **Settings** are restyled; Settings is one page of cards and gains a health
+  line per connected tool (Loki, Grafana, Prometheus, 40sotun).
+- Old page components, about 600 lines of CSS no element used, and unused store and domain
+  exports are deleted. A tenant's own admin key still sees only Tenants and keys, Limits and Usage
+  and cost, for its own tenant.
+
 ### Providers — OpenRouter speech can be called
 
 - **`POST /v1/audio/transcriptions` and `POST /v1/audio/speech` are forwarded**, also under

@@ -38,17 +38,24 @@ scratch" applies to the layout and the look, not to the data layer, which is tes
 
 ## 3. Phases
 
-| # | Phase | Frontend | Backend | Size |
-|---|---|---|---|---|
-| 0 | Foundations | Autumn tokens, new shell and rail, redirects | none | M |
-| 1 | Change tray | Global staged-changes store; Limits moved onto it | none | M |
-| 2 | Tenants and keys | Tenants + API keys + Access grid in one page; key drawer | none | L |
-| 3 | Models and GPUs | Routing + Providers in one page; model drawer | none | L |
-| 4 | 40sotun in the console | GPUs tab, Home GPU strip, drift | none in 33pol; maybe a CORS-free read in the hub | M |
-| 5 | Logs and errors + Loki | One search page; Loki history; request trace | Loki read route | L |
-| 6 | Home | Attention with actions, "why refused", live tail | none | M |
-| 7 | Search (Ctrl K) | Palette over the stores; actions | none | S |
-| 8 | Usage, Settings, clean-up | Restyle; delete old CSS; update docs | none | M |
+| # | Phase | Frontend | Backend | Size | Done |
+|---|---|---|---|---|---|
+| 0 | Foundations | Autumn tokens, new shell and rail, redirects | none | M | [x] |
+| 1 | Change tray | Global staged-changes store; Limits moved onto it | none | M | [x] |
+| 2 | Tenants and keys | Tenants + API keys + Access grid in one page; key drawer | none | L | [x] |
+| 3 | Models and GPUs | Routing + Providers in one page; model drawer | none | L | [x] |
+| 4 | 40sotun in the console | GPUs tab, Home GPU strip, drift | none in 33pol; maybe a CORS-free read in the hub | M | [x] |
+| 5 | Logs and errors + Loki | One search page; Loki history; request trace | Loki read route | L | [x] |
+| 6 | Home | Attention with actions, "why refused", live tail | none | M | [x] |
+| 7 | Search (Ctrl K) | Palette over the stores; actions | none | S | [x] |
+| 8 | Usage, Settings, clean-up | Restyle; delete old CSS; update docs | none | M | [x] |
+
+**Status (2026-11-16).** Every phase is built and merged into the local integration branch
+`console-redesign` (one session per phase, then a clean-up branch), not yet into `main`, so the
+"one merge request per phase" rule became one integration branch in practice. Only
+`tsc --noEmit` and `npm run build` were run on it; the Vitest and Playwright suites are left to CI,
+and nobody has opened the merged console in a browser yet. See "Clean-up" under Phase 8 for what the
+last pass moved, deleted and left.
 
 Phases 2 and 3 can run in parallel: they touch different pages and stores. Phase 4 needs phase 3,
 phase 6 uses phases 4 and 5 when they are there, and phase 7 can go anywhere after 2 and 3.
@@ -105,7 +112,7 @@ phase 6 uses phases 4 and 5 when they are there, and phase 7 can go anywhere aft
 | Today | New home | Done |
 |---|---|---|
 | Tenants, tenant detail | Tenants and keys (`pages/tenants/TenantsKeysPage.tsx`, `TenantPanel.tsx`) | [x] list with search and traffic badge; summary (shared limit and source, current use bar, month to date, refusals); keys table; model list (`TenantModelAccess`); limits (rules table, rule drawer, add a limit, own tenant rule); new tenant; edit tenant; move keys |
-| API keys | Tenants and keys › key drawer (`pages/tenants/KeyDrawer.tsx`) | [x] create (New key); edit details (staged); model access and provider switches with caps (staged, `components/KeyAccessEditor.tsx`); check a model; rotate (`components/KeyRotatePanel.tsx`, operator only); revoke and bulk revoke; archive and restore; delete a never-used key; view usage; limit this key. [ ] Recent requests from Loki (phase 5) |
+| API keys | Tenants and keys › key drawer (`pages/tenants/KeyDrawer.tsx`) | [x] create (New key); edit details (staged); model access and provider switches with caps (staged, `components/KeyAccessEditor.tsx`); check a model; rotate (`components/KeyRotatePanel.tsx`, operator only); revoke and bulk revoke; archive and restore; delete a never-used key; view usage; limit this key. [x] Recent requests from Loki (phase 5) |
 | Access grid | Tenants and keys › Access grid (`pages/tenants/AccessGridView.tsx`) | [x] same P / T / K / S cells, legend, summary rows, filters in the hash; a cell opens the key drawer at the check that refused |
 | `#/keys`, `#/keys?tenant=`, `#/access?…` | redirects (`app/hashRedirect.ts`) | [x] filters kept |
 
@@ -207,6 +214,35 @@ edge:
 - Delete the old page components and the CSS no page uses any more.
 - Rewrite `docs/admin-ui.md` (information architecture, hashes, what a tenant admin key sees), and
   add a CHANGELOG entry per phase.
+
+**Clean-up (done 2026-11-16).**
+
+- *The Overview cards* went to the page that owns each subject (`components/overview/OverviewCards.tsx`;
+  `stores/overviewSections.ts` now reads only the sections a mounted page shows, same endpoints and
+  30 s beat): FinOps and top consumers → Usage and cost; policy pressure → Logs and errors (Errors,
+  grouped, as "Refusals before routing"); rate-limit activity and monthly quotas → Rate limits;
+  expiring and idle keys → Tenants and keys; control plane and recent activity → Settings.
+  **Kept on Home** (under More), against the phase 6 note: backends and health, errors by model and
+  traffic by model. They read the live summary, which is pushed only while Home is open, and the
+  traffic table follows Home's window picker; moving them would have meant a slower, stale copy.
+  The wallboard keeps policy pressure and the rate-limits headline.
+- *Deleted*: 512 dead CSS selectors (old Tenants, Keys, Routing, Providers and Overview pages, the old
+  rate-limit strip, calendar bands, history and help layouts), the one-to-one colour aliases in
+  app.css, and unused exports (attentionRows, useHealthPolling, reloadTenant, clearRequests,
+  clearSummary, asModelRow, DEFAULT_KEY_EDIT, EMPTY_CATALOG_FILTER, 17 icons, the settings and
+  routing stores' sub-tab signals). Every module under `src` was already reachable: the phases had
+  deleted their old pages.
+- *Consistency*: no literal colour left outside tokens.css; `.tag` spans in pages became `Chip`;
+  Home's window picker and the rate-limit activity toggles became `Segmented`.
+- *Feature-map gaps fixed*: Ctrl K's request-ID result now opens the request trace
+  (`?trace=`, it pointed at an address the new page ignored); Ctrl K's Settings entries open the
+  right card (`/settings?sub=`); Copy ID and Copy URL, which the Routing rows had, are in the model
+  drawer.
+- *Left as they are*: writes that still save at once (tenant edit, the tenant's model list and
+  provider switches, the provider drawer's tenant access, caps, key and alerts, add and remove a
+  model, archive and restore, config reload) and the rate-limit page's own `rl-switch` and checkbox
+  toggles (not the `Switch` primitive); domain helpers that still return `tag …` class strings
+  (circuit state, rate-limit diff kinds), styled by app.css.
 
 ## 4. What is not in this plan
 
