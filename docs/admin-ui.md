@@ -50,14 +50,14 @@ assets are self-hosted fonts only (Alpine is not published).
 | Section | Hash | Content |
 |---------|------|---------|
 | Overview | `#/dashboard` | Attention list, windowed vitals (requests, errors, latency p95, TTFT p95, in flight) with server-side sparklines, control-plane strip, backends & health, policy pressure, FinOps, per-model table, recent activity, tenants & keys, live tail with filters/pause/pin — pushed over SSE, 2s poll as fallback, slow cards polled every 30s |
-| Usage | `#/usage` | Date presets, cost center / API key filters, rollups, enriched billing events, forecast, export |
+| Usage and cost | `#/usage` | Range presets (Today, 7 days, 30 days, This month, Custom), tenant (operator) / API key / model / cost center filters, unpriced banner, cost and projection tiles, cost or requests per day, who uses it most, sortable daily rollups, billing ledger, exports. See "Usage & cost" below |
 | Models and GPUs | `#/models-and-gpus` | Three tabs: **Models** (every self-hosted and paid model in one table, with its model drawer), **Paid providers** (one card per provider, with its drawer) and **GPUs** (from 40sotun). See "Models and GPUs" below. `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` lead here, filters kept. Operator only |
 | Tenants and keys | `#/tenants`, `#/tenants/<id>`, `?key=<id>`, `?view=grid` | One page since the redesign's phase 2 (2026-11-16); the old **Tenants**, **API keys** and **Access grid** pages are gone and their addresses lead here (see below). **By tenant** (the default view): the tenant list on the left (search by name, slug, plan or cost center; the operator tenant first; a badge per tenant with its requests and refusals in the live usage window; **New tenant**), and the tenant on the right. The tenant shows a summary (the shared limit and where it comes from, current use with a bar of the busiest minute against the shared rate, month to date requests and cost added up over its keys, refusals by a limit), its **keys** (label and prefix, assignee and cost center, how many models each may call from the access grid, its own limit, this month, last used; show Active, Revoked, Archived or All; search; tick keys to **Revoke selected** or **Move to another tenant**; **New key**), its **model list** (all self-hosted models or chosen ones, and the paid providers opened for it) and its **limits** (the shared limit, **Give this tenant its own limit**, **Add a limit** for the tenant or one key, and every rule naming the tenant or its keys, edited in the Rate limits drawers; a link to Rate limits). Old links with `?tab=keys`, `?tab=limits` or `?tab=access` scroll to that part. A key opens in the **key drawer**: its details (label, assignee, cost center, description), model access and provider switches with caps, a check of one model, its own limit, **View usage**, **Rotate** (operator only), **Revoke**, **Archive** / **Restore**, and **Delete permanently** for a key that never served a request. Edits to the details and the access are staged in the change tray as they are typed, each with a sentence of what saving does ("After saving, bv-analytics can call 4 chosen models."); the drawer says how many of the key's changes wait in the tray. Revoke and delete happen at once, behind a confirmation in the drawer (delete asks for the key's prefix). The open key is in the address as `?key=<id>`. **Access grid** (`?view=grid`): every key against every model, as the gateway would answer each pair now: ✓ allowed, or the first check that refused it (**P** provider closed, **T** not on the tenant's list, **K** not on the key's list, **S** model stopped), with a summary row per tenant. A cell opens the key drawer at that pair: the checks in the order the gateway runs them, the list entry that decided, and the part of the drawer that changes the answer (the key's providers or models, highlighted), or a button to the tenant's model list or Routing. Search a tenant, key, assignee or model (a model narrows the columns), filter by provider and outcome, show revoked and expired keys; the filters live in the hash (`#/tenants?view=grid&q=gpt&only=refused&provider=openrouter&inactive=1`). An Operator key sees every tenant: one `GET /admin/api/keys` and one `GET /admin/api/access/matrix` per tenant, each with `X-33pol-Tenant` |
 | Rate limits | `#/ratelimits` | Every limit on the gateway: enforcement and adaptive switches, all scoped rules with scheduled windows, live activity, and the default and plan tiers. Keys and tenants are shown by label and name; the stored target is the tooltip |
 | Limits | `#/limits` | Only for a tenant's own admin key, in place of Rate limits: the tenant's shared limit and where it comes from, and the limits on the tenant and its keys. Read-only |
 | Logs | `#/logs` | In-memory diagnostic tail (warning and above), severity and search filters, expandable detail with hint and request ID, clear buffer |
 | Errors | `#/errors` | Persisted, grouped failures: time-range presets, model / status / code facets, occurrence drill-down with stack trace, request-ID cross-link, JSON+CSV export, clear all |
-| Settings | `#/settings` | Gateway-wide only: config status and reload, CORS origins, observability links. `#/settings?sub=ratelimits` and `?sub=access` redirect to Rate limits and Tenants |
+| Settings | `#/settings` | Gateway-wide only, four cards on one page: **Configuration** (status, reload from disk at once), **CORS origins** (staged in the change tray), **Connected tools** (a health line each for Loki, Grafana, Prometheus and 40sotun, plus the raw `/metrics` and `/health*` links) and **Your session** (key, change key, sign out). `#/settings?sub=cors` and `?sub=observability` scroll to their card; `?sub=ratelimits` and `?sub=access` redirect to Rate limits and Tenants. See "Settings" below |
 
 ### What a tenant's own admin key sees
 
@@ -240,34 +240,78 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 
 ### Usage & cost
 
-- **Scope.** Rollups, ledger, chart, tiles, forecast and exports all honour the same filter: UTC date
-  range, cost centre (case-insensitive; `(none)` = rows without one; a datalist offers the known
-  values), API key, model (exact id; the picker offers registry models and models seen in reports),
-  and **Include anonymous usage** — requests to public models sent without a key,
-  which are priced but belong to no tenant. The toggle defaults on and is remembered per browser.
-  With a key selected the whole page is aggregated from the ledger for that key.
-- **Presets** are inclusive UTC calendar days ("Last 7 days" = 7 days ending today) and show as
-  selected when the inputs match. `From > To` is flagged inline and disables Apply/exports.
-- **Tiles.** Cost is the selected range; **Projected this month** is month-to-date plus the average
-  of the last 7 complete UTC days for each remaining day (same filters). Requests notes how many were
-  anonymous. Money renders sub-cent amounts with three significant digits and unpriced as `—`.
-- **Unpriced usage** banner lists models in the range that have no rate card.
-- **Chart** has a y-axis and one column per UTC day in the range, zero days included.
-- **Load by API key** lists each key's requests, tokens and cost under the current filters with its
-  percentage of the total, largest first — select a model to see which keys drive its traffic.
-  Requests without a key form one "anonymous" row; the cost share is `—` when nothing was priced.
-  Aggregated from the ledger (`GET /admin/api/usage/keys`).
-- **Tables.** Rollups are sortable, newest first, 100 at a time; the ledger shows UTC timestamps
-  (local time on hover), pages 50 at a time with **Load 50 more**, tags anonymous rows, and dims
-  unpriced costs. Exports offer rollups or events, CSV or JSON, capped at 5,000 events with a toast
-  when truncated.
+Redesigned in phase 8 (2026-11-16): one column of cards under a filter bar; the endpoints are the ones it had.
+
+- **Scope.** Tiles, chart, keys, rollups, ledger and exports all honour the same filter: the UTC date
+  range, **Tenant** (an operator on a gateway with more than one tenant; sent as `X-33pol-Tenant`, and
+  the key list narrows to that tenant's keys), **API key**, **Model** (exact id; the picker offers
+  registry models and models seen in reports), **Cost center** (case-insensitive; `(none)` = rows
+  without one; a datalist offers the values seen on rollups and keys), and, for an operator,
+  **Include anonymous usage**: requests to public models sent without a key, which are priced but
+  belong to no tenant. The switch defaults on and is remembered per browser
+  (`localStorage['33pol-usage-anon']`); a tenant's own key does not see it, since the gateway ignores
+  it for such a key. With a key selected the whole page is aggregated from the ledger for that key.
+  The line under the title says what the loaded report covers.
+  `#/usage?apiKeyId=…&modelId=…&costCenter=…&tenant=…` opens it filtered (the key drawer's
+  **View usage** uses it).
+- **Presets** (Today, 7 days, 30 days, This month) are inclusive UTC calendar days and load at once;
+  **Custom** shows From and To, applied with **Apply** (or Enter in the cost center box). `From > To`
+  (or more than 366 days) is flagged inline and disables Apply and every export.
+- **Unpriced banner.** Models with usage in the range but no rate card are named in a banner; their
+  cost shows as `—` in the rollups. With one such model an operator gets **Open model** (its drawer
+  on Models and GPUs).
+- **Paid providers** (operator): this month's spend per paid provider, each a link to its drawer.
+- **Tiles.** Cost for the range; **Projected this month** (month to date plus the average of the last 7
+  complete UTC days for each remaining day, same filters; `—` when the gateway has no forecast);
+  Requests (with how many were anonymous); Tokens (prompt and completion). Large numbers are
+  shortened, the exact figure on hover. Money renders sub-cent amounts with three significant digits.
+- **Chart.** Cost or Requests per UTC day (a switch over the chart), one column per day of the range,
+  zero days included (a hairline), a y-axis with round ticks and a few day labels; a column's tooltip
+  has the day's cost, requests and tokens.
+- **Who uses it most** lists each key's requests, tokens and cost under the current filters with its
+  share, largest first, and the key's tenant when the report spans tenants. Requests without a key form
+  one "anonymous" row; the cost share is `—` when nothing was priced. Aggregated from the ledger
+  (`GET /admin/api/usage/keys`).
+- **Daily rollups** are sortable by any column (newest day first by default; each header is a button,
+  `aria-sort` says the order), with a Tenant column for an operator, 100 rows at a time with **Show
+  more**. The **Billing ledger** shows UTC timestamps (local time on hover), pages 50 at a time with
+  **Load 50 more**, tags anonymous rows, and dims unpriced costs.
+- **Exports** (top right): rollups or events, CSV or JSON, for the loaded filters; events are capped at
+  5,000 with a toast when the export was truncated.
+
+### Settings
+
+Redesigned in phase 8 (2026-11-16): four cards, no tabs.
+
+- **Configuration**: hot reload and file watch, models in the file, last reload. **Reload config from
+  disk** asks once and then reloads at once (it is not a staged change); **Refresh status**.
+- **Browser origins allowed (CORS)**: the origins as chips, each with a remove button, and a box to add
+  one. An origin is checked as a browser sends it (`https://host[:port]`; no path, query, wildcard or
+  user info; a trailing slash is dropped). Edits are staged in the change tray as one change with a
+  sentence such as "After saving, browser apps at https://app.example.com may call /v1/*. 3 origins are
+  allowed, applied without a restart."; the card shows when an edit waits there, with **Review and
+  save** and **Undo**. The tray's save sends the whole list (`PUT /admin/api/cors`) and reads it back.
+- **Connected tools**: a line each for **Loki** (from `logsHistory` in `GET /admin/api/panels`:
+  online; offline when Loki's `/ready` does not answer; not set up without `Gateway:Panels:LokiUrl`),
+  **Grafana** and **Prometheus** (the panels' probes; not set up without their `Gateway:Panels` URL)
+  and **40sotun** (not deployed when `/admin/40sotun/healthz` fails, otherwise the console's sign-in
+  state: online, signing in, refused, throttled, error). **Check again** reads the panels again. The
+  raw `/metrics`, `/health`, `/health/live` and `/health/ready` links sit under the lines.
+- **Your session**: the key prefix and who it is (operator, or the tenant), **Change key** (checked
+  with the gateway before it replaces the current key, as in the top bar) and **Sign out**.
+
+### Limits pages
+
+Rate limits (`#/ratelimits`) and a tenant's own Limits (`#/limits`) take the redesign's look in phase 8
+(chips for states and tags, the shared line and surface colours, the switches in the Switch
+colours); what they show and do is unchanged.
 
 ## API surface (by section)
 
 | Section | Endpoints |
 |---------|-----------|
 | Overview | `GET /admin/api/live?limit=25` (SSE; falls back to `GET /admin/api/summary` + `GET /admin/api/requests?limit=25`), `GET /health/live`, `GET /health/ready`; slow sections every 30s: `GET /admin/api/overview/finops`, `/policy`, `/control-plane`, `/activity?limit=20`, `/tenants`, `/rate-limits` (all Operator; `?refresh=true` bypasses the 15s server memo; `204` when the gateway has no such data — for `/rate-limits`, only when it has no usage tracker) |
-| Usage | `GET /admin/api/usage?costCenter=&modelId=`, `/usage/events?apiKeyId=&costCenter=&modelId=`, `/usage/keys?modelId=` (per-key share), `/usage/forecast`, `GET /usage/export` |
+| Usage | `GET /admin/api/usage?from=&to=&costCenter=&apiKeyId=&modelId=&includeAnonymous=&allTenants=true` (rollups, summary, `unpricedModelIds`), `/usage/events?…&limit=50&cursor=`, `/usage/keys?…` (per-key share), `/usage/forecast?…` (no from/to: month to date plus the last 7 complete days), `GET /usage/export?…&dataset=rollups\|events&format=csv\|json` (`X-Export-Truncated`). An operator's tenant filter sends `X-33pol-Tenant: <tenant id>` on each, which wins over `allTenants` |
 | Models and GPUs — Models | `GET/POST/PATCH/DELETE /admin/api/models` (write body: `{ model, apiKey?, clearApiKey? }`; GET returns `{ model, hasUpstreamCredential }`), `POST /admin/api/models/{id}/stop` and `/start` (take a route out of service / put it back), `POST /admin/api/models/{id}/test` (type-specific health check) |
 | Models and GPUs — Backends | `GET /admin/api/backends` (one row per backend of each model, with `backend`, `priority`, `provider`, `maxContextLength`, `inFlight`), `POST /admin/api/models/{id}/backends/{name}/stop`, `/start` and `/test`; requests per model from `GET /admin/api/summary` (`windows[24h].perModel`); GPUs from 40sotun (`/admin/40sotun/api/nodes`, `/serving`, `/inventory`, read only). See `docs/multi-backend-models.md` |
 | API keys | `GET/POST /admin/api/keys` (`?includeArchived=true` to see filed-away keys), `PATCH …/keys/{id}`, `GET …/keys/{id}/usage`, `GET …/keys/{id}/lifecycle`, `POST …/revoke`, `POST …/keys/{id}/archive` and `/unarchive`, `DELETE …/keys/{id}` (body `{ confirmKeyPrefix }`), `GET/PUT …/keys/{id}/model-grants` |
@@ -295,7 +339,7 @@ The menu is read from the gateway each time the drawer opens (`GET /admin/api/mo
 | Monitoring panels | `GET /admin/api/panels` (configured panels and whether each answers), `POST` / `DELETE /admin/api/panels/session` (all Operator); the panels themselves at `/admin/grafana/*` and `/admin/prometheus/*` |
 | Access grid (Tenants and keys, `?view=grid`) | `GET /admin/api/access/matrix` (the tenant in scope, or the one in `X-33pol-Tenant`): `models` (id, provider, paid, serving), `keys` (inference keys, archived ones left out, each with one `cells` entry per model: `allowed`, `reason` as for `/access/check`, `rule`), `tenantRestricted`, `tenantOpenProviders`. The By tenant view reads it for the tenant on screen only, for the keys table's Models column |
 | Tenants and keys | `GET` / `POST /admin/api/tenants`, `PUT /admin/api/tenants/{id}`, `POST /admin/api/tenants/{id}/keys/move` (all Operator); `GET` / `PUT /admin/api/tenant/model-grants` and the key endpoints with `X-33pol-Tenant: <tenant id>`; `GET /admin/api/rate-limits` and `/rate-limits/usage` for the limits and traffic shown to an operator, `GET /admin/api/tenant/rate-limits` for a tenant's own admin key. Key drawer: `PATCH …/keys/{id}` (details) and `PUT …/keys/{id}/provider-access/{provider}` then `PUT …/keys/{id}/model-grants` (access), each sent when the change tray is saved; revoke, archive, unarchive, delete and rotate as before, on the spot |
-| Settings | `GET /admin/api/config/status`, `POST /admin/api/config/reload` |
+| Settings | `GET /admin/api/config/status`, `POST /admin/api/config/reload` (at once), `GET` / `PUT /admin/api/cors` (the PUT sent when the change tray is saved), `GET /admin/api/panels` (Grafana and Prometheus probed, `logsHistory` for Loki), `/admin/40sotun/healthz` and the 40sotun client's sign-in state, `GET /admin/api/session` for a new key |
 | Rate limits | `GET/PUT /admin/api/rate-limits`, `GET /admin/api/rate-limits/schedule`, `POST /admin/api/rate-limits/schedule/preview`, `POST /admin/api/rate-limits/windows/preview`, `GET /admin/api/rate-limits/usage` |
 
 **Errors query parameters** (shared by groups, occurrences and export): `from`, `to` (ISO-8601),
