@@ -4,7 +4,7 @@ import { openSection, openSectionTab, signInThroughGate } from './fixtures/gatew
 /** The grouped rail, top to bottom, and the old pages each section opens. */
 const RAIL = [
   { group: 'Watch', section: 'Home', pages: [{ tab: '', panel: '#panel-dashboard' }] },
-  { group: 'Watch', section: 'Logs and errors', pages: [{ tab: 'Errors', panel: '#panel-errors' }, { tab: 'Logs', panel: '#panel-logs' }] },
+  { group: 'Watch', section: 'Logs and errors', pages: [{ tab: '', panel: '#panel-logs-and-errors' }] },
   { group: 'Configure', section: 'Models and GPUs', pages: [{ tab: '', panel: '#panel-models-and-gpus' }] },
   {
     group: 'Configure',
@@ -49,7 +49,7 @@ test('the new section addresses open the section, filters kept', async ({ page }
   await page.goto('./#/home');
   await expect(page).toHaveURL(/#\/dashboard/);
   await page.goto('./#/logs-and-errors?model=e2e-model');
-  await expect(page).toHaveURL(/#\/errors\?model=e2e-model/);
+  await expect(page).toHaveURL(/#\/logs-and-errors\?model=e2e-model/);
   await expect(page.locator('#panel-errors')).toBeVisible();
   await page.goto('./#/models-and-gpus');
   await expect(page.locator('#panel-models-and-gpus')).toBeVisible();
@@ -57,6 +57,15 @@ test('the new section addresses open the section, filters kept', async ({ page }
   await expect(page.locator('#panel-tenants')).toBeVisible();
   await page.goto('./#/all-limits');
   await expect(page.locator('#panel-ratelimits')).toBeVisible();
+});
+
+test('old Logs and Errors addresses open Logs and errors on their source, filters kept', async ({ page }) => {
+  await page.goto('./#/errors?model=e2e-model&range=7d');
+  await expect(page).toHaveURL(/#\/logs-and-errors\?source=errors&model=e2e-model&range=7d/);
+  await expect(page.locator('#panel-errors')).toBeVisible();
+  await page.goto('./#/logs');
+  await expect(page).toHaveURL(/#\/logs-and-errors\?source=everything/);
+  await expect(page.locator('#panel-logs')).toBeVisible();
 });
 
 test('old Settings links for rate limits and model access land on their new pages', async ({ page }) => {

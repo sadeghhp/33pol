@@ -49,10 +49,8 @@ export const SECTIONS: Section[] = [
     label: 'Logs and errors',
     group: 'watch',
     hash: '/logs-and-errors',
-    pages: [
-      { key: 'errors', label: 'Errors', path: '/errors' },
-      { key: 'logs', label: 'Logs', path: '/logs' },
-    ],
+    // One page since phase 5: Everything, Errors grouped and History (`#/logs` and `#/errors` lead here).
+    pages: [{ key: 'logs-and-errors', label: 'Logs and errors', path: '/logs-and-errors' }],
   },
   {
     id: 'models',

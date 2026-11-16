@@ -4,14 +4,14 @@ import { Navigate, useLocation } from '@solidjs/router';
 import { TENANT_HOME, isTenantAdmin } from '../stores/session';
 import { SECTION_REDIRECTS, accessRedirectTarget, keysRedirectTarget, sectionRedirectTarget } from './hashRedirect';
 import { MODELS_PAGE, OLD_MODEL_PATHS, modelsRedirectTarget } from './modelsRedirect';
+import { LOGS_PAGE, logsRedirectTarget } from '../domain/logsHistory';
 
 const OverviewPage = lazy(() => import('../pages/overview/OverviewPage'));
 const UsagePage = lazy(() => import('../pages/usage/UsagePage'));
 const ModelsAndGpusPage = lazy(() => import('../pages/models/ModelsAndGpusPage'));
 const TenantsKeysPage = lazy(() => import('../pages/tenants/TenantsKeysPage'));
 const RateLimitsPage = lazy(() => import('../pages/ratelimits/RateLimitsPage'));
-const LogsPage = lazy(() => import('../pages/logs/LogsPage'));
-const ErrorsPage = lazy(() => import('../pages/errors/ErrorsPage'));
+const LogsAndErrorsPage = lazy(() => import('../pages/logs/LogsAndErrorsPage'));
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const LimitsPage = lazy(() => import('../pages/limits/LimitsPage'));
 
@@ -44,6 +44,12 @@ function SectionRedirect() {
   return <Navigate href={sectionRedirectTarget(location.pathname, location.search, isTenantAdmin()) ?? '/dashboard'} />;
 }
 
+/** `#/logs` and `#/errors?model=…` open Logs and errors on the matching source, filters kept. */
+function LogsRedirect() {
+  const location = useLocation();
+  return <Navigate href={logsRedirectTarget(location.pathname, location.search)} />;
+}
+
 /** Routing, Providers and their sub-pages are tabs and drawers of Models and GPUs now. */
 function ModelsRedirect() {
   const location = useLocation();
@@ -64,8 +70,9 @@ export const routes: RouteDefinition[] = [
   { path: '/access', component: AccessRedirect },
   { path: '/ratelimits', component: operatorOnly(RateLimitsPage) },
   { path: '/limits', component: LimitsPage },
-  { path: '/logs', component: operatorOnly(LogsPage) },
-  { path: '/errors', component: operatorOnly(ErrorsPage) },
+  { path: LOGS_PAGE, component: operatorOnly(LogsAndErrorsPage) },
+  { path: '/logs', component: operatorOnly(LogsRedirect) },
+  { path: '/errors', component: operatorOnly(LogsRedirect) },
   { path: '/settings', component: operatorOnly(SettingsPage) },
   ...SECTION_REDIRECTS.map((s) => ({ path: s.hash, component: SectionRedirect })),
   { path: '/*', component: () => <Navigate href="/dashboard" /> },
@@ -76,5 +83,6 @@ export function tabFromPath(path: string): string {
   const p = path.replace(/^\//, '').split('/')[0] || 'dashboard';
   if (p === 'routing' || p === 'models' || p === 'backends' || p === 'providers') return 'models-and-gpus';
   if (p === 'keys' || p === 'access') return 'tenants';
+  if (p === 'logs' || p === 'errors') return 'logs-and-errors';
   return p;
 }

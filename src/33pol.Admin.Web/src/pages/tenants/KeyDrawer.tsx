@@ -14,6 +14,9 @@ import {
 } from '../../components/icons';
 import { KeyAccessEditor } from '../../components/KeyAccessEditor';
 import { KeyRotatePanel } from '../../components/KeyRotatePanel';
+import { RecentRequests } from '../../components/RecentRequests';
+import { LOGS_PAGE, keyLogLabel } from '../../domain/logsHistory';
+import { useTenantsStore } from '../../stores/tenants';
 import { explainCell } from '../../domain/accessMatrix';
 import { formatCost, formatNum, formatTime } from '../../domain/format';
 import { canGrantKey } from '../../domain/keyGrants';
@@ -59,7 +62,10 @@ export function KeyDrawer(props: KeyDrawerProps) {
   const [busy, setBusy] = createSignal(false);
   const [deleteText, setDeleteText] = createSignal('');
 
+  const tenants = useTenantsStore();
   const row = () => drawer.row();
+  // The request line names the tenant by its slug; a gateway with one tenant may list none.
+  const tenantSlug = () => tenants.byId(String(row()?.tenantId ?? ''))?.slug || undefined;
   const id = () => String(row()?.id ?? '');
   const name = () => (row() ? keyDisplayName(row()!) : '');
   const status = () => (row() ? keyStatusOf(row()!) : 'active');
@@ -312,6 +318,16 @@ export function KeyDrawer(props: KeyDrawerProps) {
                   </Show>
                 </Show>
               </section>
+
+              <Show when={props.operator}>
+                <RecentRequests
+                  tenant={tenantSlug()}
+                  keyLabel={keyLogLabel(r().label)}
+                  onOpen={(requestId) => {
+                    if (closeKeyDrawer()) navigate(`${LOGS_PAGE}?trace=${encodeURIComponent(requestId)}`);
+                  }}
+                />
+              </Show>
 
               <section class="kd-block kd-actions" aria-label="Key actions">
                 <Button

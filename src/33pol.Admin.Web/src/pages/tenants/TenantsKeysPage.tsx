@@ -5,6 +5,7 @@ import { IconPlus, IconRefresh, IconSearch, IconUsers } from '../../components/i
 import { formatNum } from '../../domain/format';
 import { effectiveTenantTier, ruleAddress, ruleSubject, tenantRules, tenantUsageRow } from '../../domain/tenantLimits';
 import { tenantListRows } from '../../domain/tenantKeys';
+import { keyLogLabel } from '../../domain/logsHistory';
 import { closeKeyDrawer, openKeyDrawer, useKeyDrawer } from '../../stores/keyDrawer';
 import { activateKeysPage, disposeKeysPage, useKeysStore } from '../../stores/keys';
 import { useModelOptions } from '../../stores/modelOptions';
@@ -216,6 +217,22 @@ export default function TenantsKeysPage() {
   createEffect(
     on(keyDrawer.openId, (id, prev) => {
       if (prev && !id && one(search.key)) setSearch({ key: undefined }, { replace: true });
+    }),
+  );
+  // The request trace (Logs and errors) knows a key by the label and tenant slug its request line
+  // carries, not by id: `?keyLabel=&tenantSlug=` find the key (or the tenant) and open it.
+  createEffect(
+    on([() => one(search.keyLabel), () => one(search.tenantSlug), () => keys.allRows().length, () => tenants.tenants().length], ([label, slug]) => {
+      if (!label && !slug) return;
+      const tenantOf = (row: Record<string, unknown>) => tenants.byId(String(row.tenantId ?? ''))?.slug ?? '';
+      const row = label
+        ? keys.allRows().find((r) => keyLogLabel(r.label) === label && (!slug || !tenantOf(r) || tenantOf(r) === slug))
+        : undefined;
+      const tenantId = row ? String(row.tenantId ?? '') : (tenants.tenants().find((t) => t.slug === slug)?.id ?? '');
+      // A label not found yet may be a key list still loading: wait for it before falling back to the tenant.
+      if (!row && (!tenantId || (label && keys.allRows().length === 0))) return;
+      const query = row ? `?key=${encodeURIComponent(String(row.id ?? ''))}` : '';
+      navigate(`${tenantId ? `/tenants/${encodeURIComponent(tenantId)}` : '/tenants'}${query}`, { replace: true });
     }),
   );
   const openKey = (row: Record<string, unknown>) => {
