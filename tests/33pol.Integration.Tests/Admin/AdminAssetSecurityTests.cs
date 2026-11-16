@@ -144,14 +144,14 @@ public sealed class AdminAssetSecurityTests
     }
 
     [Fact]
-    public async Task ErrorsPageChunk_IsPublishedAndLoadable()
+    public async Task LogsAndErrorsPageChunk_IsPublishedAndLoadable()
     {
         using var factory = GatewayWebApplicationFactory.Create();
         using var client = factory.CreateClient();
 
-        var errorsPage = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "ErrorsPage");
+        var errorsPage = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "LogsAndErrorsPage");
 
-        errorsPage.Length.Should().BeGreaterThan(500, "Errors page chunk must ship in the build output");
+        errorsPage.Length.Should().BeGreaterThan(500, "Logs and errors page chunk must ship in the build output");
     }
 
     /// <summary>

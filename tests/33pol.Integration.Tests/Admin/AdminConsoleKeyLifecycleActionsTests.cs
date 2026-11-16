@@ -8,14 +8,14 @@ namespace Pol33.Integration.Tests.Admin;
 public sealed class AdminConsoleKeyLifecycleActionsTests
 {
     [Fact]
-    public async Task KeysPageChunk_IsPublishedAndLoadable()
+    public async Task TenantsKeysPageChunk_IsPublishedAndLoadable()
     {
         using var factory = GatewayWebApplicationFactory.Create();
         using var client = factory.CreateClient();
 
-        var chunk = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "KeysPage");
+        var chunk = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "TenantsKeysPage");
 
-        chunk.Length.Should().BeGreaterThan(500, "Keys page chunk must ship in the build output");
+        chunk.Length.Should().BeGreaterThan(500, "Tenants and keys page chunk must ship in the build output");
     }
 
     [Fact]
