@@ -414,7 +414,7 @@ query in Grafana Explore under `/admin/grafana/` when Grafana is configured
 Every inference request writes one line when it ends, whoever answered it: the rate limiter, the router, the model server or authentication.
 
 ```text
-[14:03:22 INF] inference_request request_id=req_5b1c… tenant="easy" key="easy-prod-1" model="qwen3" stream=True status=200 outcome=success limit_decision=admitted limit_scope=none upstream_status=200 duration_ms=1840
+[14:03:22 INF] inference_request request_id=req_5b1c… tenant="easy" key="easy-prod-1" model="qwen3" stream=True status=200 outcome=success limit_decision=admitted limit_scope=none upstream_status=200 duration_ms=1840 client=10.233.73.174 forwarded_for="none" user_agent="AsyncOpenAI/Python 1.99.0"
 ```
 
 | Field | Value |
@@ -427,6 +427,8 @@ Every inference request writes one line when it ends, whoever answered it: the r
 | `limit_decision`, `limit_scope` | `admitted` or `refused`, and the scope that refused (`tenant`, `api_key`, `model`, …). `none` when rate limiting is off or the request did not reach it. |
 | `upstream_status` | What the model server answered; `none` when it never did. |
 | `duration_ms` | Whole request, as the client saw it. |
+| `client` | The address the request came from: the connection's peer, or the forwarded address when `Gateway:ForwardedHeaders` trusts the proxy in front. Behind a NAT or an egress proxy this is that hop, not the pod. `unknown` when there is none. |
+| `forwarded_for`, `user_agent` | The `X-Forwarded-For` and `User-Agent` headers as sent, quoted, with quotes and control characters replaced and cut to 120 and 160 characters. `none` when absent. With `client`, they tell apart two programs that share one key. |
 
 In Grafana, `{service="gateway"} |= "inference_request" |= "tenant=\"easy\""` finds one tenant's requests, and a request id finds one request with every other line it produced. To send these lines to Splunk, copy [splunk.alloy.example](../deploy/alloy/splunk.alloy.example): see [deploy/docker/README.md](../deploy/docker/README.md#request-lines-to-splunk).
 

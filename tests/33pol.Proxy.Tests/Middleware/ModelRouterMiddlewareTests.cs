@@ -1572,6 +1572,52 @@ public sealed class ModelRouterMiddlewareTests
         forwarder.ReceivedCalls().Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A stopped model is refused by the gateway itself. The error store must say so: an "Upstream
+    /// returned 404" message with a hint about the upstream's routes sent operators looking at a
+    /// model server the request never reached.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_StoppedModel_IsRecordedAsAGatewayRefusalNotAnUpstream404()
+    {
+        var model = new ModelConfig
+        {
+            Id = "m1",
+            State = ModelRouteStates.Stopped,
+            Backends = [new ModelBackendConfig { Name = "a", Url = "http://a:8000" }],
+        };
+        var forwarder = Substitute.For<IInferenceHttpForwarder>();
+        var errorRecorder = Substitute.For<IGatewayErrorRecorder>();
+        var middleware = CreateMiddleware(
+            registry: CreateRegistryFor(model), forwarder: forwarder, errorRecorder: errorRecorder);
+
+        var context = CreateContext(HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}""");
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+        forwarder.ReceivedCalls().Should().BeEmpty();
+        errorRecorder.Received(1).Record(Arg.Is<GatewayErrorRecord>(r =>
+            r.Outcome == "model_stopped"
+            && r.Message == "Rejected: model 'm1' has been stopped by an administrator."
+            && r.UpstreamTarget == null
+            && r.Hint != null
+            && r.Hint.Contains("nothing was sent to a backend")));
+    }
+
+    /// <summary>A refusal with no hint of its own gets none, rather than one about an upstream it never reached.</summary>
+    [Fact]
+    public async Task InvokeAsync_AdmissionRefusal_GetsNoUpstreamStatusHint()
+    {
+        var model = new ModelConfig { Id = "m1", Backends = [] };
+        var errorRecorder = Substitute.For<IGatewayErrorRecorder>();
+        var middleware = CreateMiddleware(registry: CreateRegistryFor(model), errorRecorder: errorRecorder);
+
+        await middleware.InvokeAsync(CreateContext(HttpMethods.Post, "/v1/chat/completions", """{"model":"m1"}"""));
+
+        errorRecorder.Received(1).Record(Arg.Is<GatewayErrorRecord>(r =>
+            r.Outcome == "backend_unhealthy" && r.StatusCode == 502 && r.Hint == null));
+    }
+
     private static Task ReceivedForwardTo(IInferenceHttpForwarder forwarder, string url) =>
         forwarder.Received(1).SendAsync(
             Arg.Any<HttpContext>(),

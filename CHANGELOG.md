@@ -61,10 +61,8 @@ fewer, larger pages. See `docs/admin-ui.md` and `docs/console-redesign-plan-2026
   active and revoked keys apart.
 - **Logs and errors**: the refusals card says which numbers are running totals and which cover the
   last hour, names `authfail:` and `anon:` buckets as failed sign-ins and keyless callers, and its
-  text no longer says model refusals are missing from the error groups. A refusal of a stopped
-  model is recorded as "Rejected: model '…' is stopped" instead of "Upstream returned 404" (new
-  error groups start under the new message). ASP.NET request-log lines read
-  `POST /v1/chat/completions → 500 in 33 ms`.
+  text no longer says model refusals are missing from the error groups. ASP.NET request-log lines
+  read `POST /v1/chat/completions → 500 in 33 ms`.
 - **Settings** marks wildcard, localhost and plain-http CORS origins as risky in Production.
 - **Quieter controls**: Clear and Clear all are grey until hovered (they still ask first), Reload
   config from disk is no longer the primary button, Revoke selected is red only once a key is ticked,
@@ -74,6 +72,16 @@ fewer, larger pages. See `docs/admin-ui.md` and `docs/console-redesign-plan-2026
 - The top bar's error count says it is a running total; the sign-in field fills its card again
   (it shared a class name with a grid row); the GPU strip says how many GPUs are busy, not only
   loaded.
+
+### Logs — who sent a request, and stopped models named as such
+
+- **The `inference_request` line ends with `client`, `forwarded_for` and `user_agent`**: the
+  address the request came from (the forwarded one when `Gateway:ForwardedHeaders` trusts the
+  proxy), and the `X-Forwarded-For` and `User-Agent` headers, quoted and cut. Two programs sharing
+  one key can now be told apart. The span carries `client.address` and `user_agent.original`.
+- **A request for a stopped model is logged as the gateway's refusal**, not as "Upstream returned
+  404", with a hint pointing at Routing → Models. Other requests refused before reaching a backend
+  no longer get a hint about the upstream.
 
 ### Providers — OpenRouter speech can be called
 

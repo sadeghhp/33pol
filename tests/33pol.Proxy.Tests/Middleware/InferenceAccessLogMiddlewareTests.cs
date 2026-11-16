@@ -109,6 +109,54 @@ public sealed class InferenceAccessLogMiddlewareTests
         logger.Lines[0].Message.Should().Contain(" key=\"the 'main' key\" ");
     }
 
+    /// <summary>Two callers sharing one key are told apart by where they connect from and what they run.</summary>
+    [Fact]
+    public async Task InvokeAsync_WritesTheClientAddressForwardedForAndUserAgent()
+    {
+        var logger = new CapturingLogger();
+        var middleware = new InferenceAccessLogMiddleware(_ => Task.CompletedTask, logger);
+        var context = CreateContext("/v1/chat/completions");
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("::ffff:10.233.73.174");
+        context.Request.Headers["X-Forwarded-For"] = "10.1.2.3, 10.4.5.6";
+        context.Request.Headers.UserAgent = "AsyncOpenAI/Python 1.99.0";
+
+        await middleware.InvokeAsync(context);
+
+        var line = logger.Lines.Should().ContainSingle().Subject;
+        line.Message.Should().EndWith(
+            " client=10.233.73.174 forwarded_for=\"10.1.2.3, 10.4.5.6\" user_agent=\"AsyncOpenAI/Python 1.99.0\"");
+        line.Properties["Client"].Should().Be("10.233.73.174");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_NoPeerOrHeaders_WritesUnknownAndNone()
+    {
+        var logger = new CapturingLogger();
+        var middleware = new InferenceAccessLogMiddleware(_ => Task.CompletedTask, logger);
+
+        await middleware.InvokeAsync(CreateContext("/v1/chat/completions"));
+
+        logger.Lines[0].Message.Should().EndWith(" client=unknown forwarded_for=\"none\" user_agent=\"none\"");
+    }
+
+    /// <summary>The user agent is the caller's text: it may not break the line or the quoting, nor run on.</summary>
+    [Fact]
+    public async Task InvokeAsync_HostileUserAgent_IsKeptOnOneLineQuotedAndCut()
+    {
+        var logger = new CapturingLogger();
+        var middleware = new InferenceAccessLogMiddleware(_ => Task.CompletedTask, logger);
+        var context = CreateContext("/v1/chat/completions");
+        context.Request.Headers.UserAgent = "evil\" status=200\tx" + new string('a', 400);
+
+        await middleware.InvokeAsync(context);
+
+        var message = logger.Lines[0].Message;
+        message.Should().NotContain("\t").And.NotContain("evil\"");
+        message.Should().Contain("user_agent=\"evil' status=200 x");
+        var agent = (string)logger.Lines[0].Properties["UserAgent"]!;
+        agent.Length.Should().Be(160);
+    }
+
     [Fact]
     public async Task InvokeAsync_WhenThePipelineThrows_StillWritesTheLine()
     {

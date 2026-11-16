@@ -17,9 +17,14 @@ namespace Pol33.Proxy.Middleware;
 /// </summary>
 /// <remarks>
 /// <para>The line is <c>inference_request</c> followed by <c>name=value</c> pairs, so it reads the
-/// same in a terminal, in Loki and in a log platform that extracts fields from pairs. The three
-/// values an operator or a client chose (tenant, key label, model) are quoted, because a key label
-/// may hold spaces. Every value is also a structured property for a sink that keeps them.</para>
+/// same in a terminal, in Loki and in a log platform that extracts fields from pairs. The values an
+/// operator or a client chose (tenant, key label, model, X-Forwarded-For, User-Agent) are quoted,
+/// because they may hold spaces. Every value is also a structured property for a sink that keeps
+/// them.</para>
+///
+/// <para><c>client</c>, <c>forwarded_for</c> and <c>user_agent</c> come last and say which machine
+/// and program sent the request, so two callers sharing one key can be told apart. They are new
+/// fields at the end of the line; a parser that reads pairs by name is unaffected.</para>
 ///
 /// <para>Registered outside the exception handler, so the status logged is the one the handler
 /// settled on. <c>tenant</c> and <c>key</c> are the slug and the key's label, the same values the
@@ -72,6 +77,11 @@ public sealed partial class InferenceAccessLogMiddleware(
         var requestId = context.Items.TryGetValue(RequestIdKeys.HttpContextItemKey, out var id)
             ? id?.ToString() ?? InferenceAccessLog.Unknown
             : InferenceAccessLog.Unknown;
+        var client = ResolveClientAddress(context);
+        var forwardedFor = HeaderValue(context, "X-Forwarded-For", MaxForwardedForLength)
+            ?? HeaderValue(context, "X-Original-For", MaxForwardedForLength)
+            ?? InferenceAccessLog.None;
+        var userAgent = HeaderValue(context, "User-Agent", MaxUserAgentLength) ?? InferenceAccessLog.None;
 
         // The same facts on the request's span, when one is being recorded.
         if (Activity.Current is { IsAllDataRequested: true } activity)
@@ -83,6 +93,8 @@ public sealed partial class InferenceAccessLogMiddleware(
             activity.SetTag("gateway.outcome", outcome);
             activity.SetTag("gateway.limit_decision", limitDecision);
             activity.SetTag("gateway.limit_scope", limitScope);
+            activity.SetTag("client.address", client);
+            activity.SetTag("user_agent.original", userAgent);
         }
 
         LogRequest(
@@ -97,7 +109,61 @@ public sealed partial class InferenceAccessLogMiddleware(
             limitDecision,
             limitScope,
             upstreamStatus,
-            (long)elapsed.TotalMilliseconds);
+            (long)elapsed.TotalMilliseconds,
+            client,
+            forwardedFor,
+            userAgent);
+    }
+
+    /// <summary>Longest user agent kept; real clients send well under this, and a line must stay one line.</summary>
+    private const int MaxUserAgentLength = 160;
+
+    /// <summary>Longest X-Forwarded-For kept: enough for a chain of several hops.</summary>
+    private const int MaxForwardedForLength = 120;
+
+    /// <summary>
+    /// The peer the gateway trusts as the caller: the connection's address, already replaced by the
+    /// forwarded one when <c>Gateway:ForwardedHeaders</c> trusts the proxy in front. An IPv4 peer on
+    /// a dual-stack socket is written as IPv4.
+    /// </summary>
+    private static string ResolveClientAddress(HttpContext context)
+    {
+        var address = context.Connection.RemoteIpAddress;
+        if (address is null)
+        {
+            return InferenceAccessLog.Unknown;
+        }
+
+        return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
+    }
+
+    /// <summary>
+    /// A header as one safe quoted value: control characters and double quotes replaced, cut to
+    /// <paramref name="maxLength"/>. Null when the header is absent or blank. These values come from
+    /// the caller, so nothing in them may start a new line or end the quoted value early.
+    /// </summary>
+    private static string? HeaderValue(HttpContext context, string name, int maxLength)
+    {
+        if (!context.Request.Headers.TryGetValue(name, out var values))
+        {
+            return null;
+        }
+
+        var raw = values.ToString().Trim();
+        if (raw.Length == 0)
+        {
+            return null;
+        }
+
+        var length = Math.Min(raw.Length, maxLength);
+        return string.Create(length, raw, static (span, source) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                var c = source[i];
+                span[i] = c == '"' ? '\'' : char.IsControl(c) ? ' ' : c;
+            }
+        });
     }
 
     /// <summary>
@@ -128,7 +194,8 @@ public sealed partial class InferenceAccessLogMiddleware(
         Level = LogLevel.Information,
         Message = "inference_request request_id={RequestId} tenant=\"{Tenant}\" key=\"{Key}\" model=\"{Model}\" "
             + "stream={Stream} status={StatusCode} outcome={Outcome} limit_decision={LimitDecision} "
-            + "limit_scope={LimitScope} upstream_status={UpstreamStatus} duration_ms={DurationMs}")]
+            + "limit_scope={LimitScope} upstream_status={UpstreamStatus} duration_ms={DurationMs} "
+            + "client={Client} forwarded_for=\"{ForwardedFor}\" user_agent=\"{UserAgent}\"")]
     private static partial void LogRequest(
         ILogger logger,
         string requestId,
@@ -141,5 +208,8 @@ public sealed partial class InferenceAccessLogMiddleware(
         string limitDecision,
         string limitScope,
         string upstreamStatus,
-        long durationMs);
+        long durationMs,
+        string client,
+        string forwardedFor,
+        string userAgent);
 }
