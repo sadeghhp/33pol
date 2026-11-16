@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, untrack } from '
 import { A, useSearchParams } from '@solidjs/router';
 import { Button, Chip, Dialog, Drawer, Field, Select, StatTile } from '../../components/primitives';
 import { IconEdit, IconKey, IconPlus, IconSearch, IconShieldOff } from '../../components/icons';
-import { formatCost, formatNum, formatTime } from '../../domain/format';
+import { formatCost, formatNum, formatTime, plural } from '../../domain/format';
 import type { EffectiveTenantTier } from '../../domain/tenantLimits';
 import { ruleModel, ruleSubject } from '../../domain/tenantLimits';
 import {
@@ -18,6 +18,7 @@ import { loadTenantMatrix, matrixOf } from '../../stores/accessMatrix';
 import { DEFAULT_NEW_KEY, bulkRevoke, createKey, type NewKeyDraft } from '../../stores/keys';
 import type { RateLimitRule } from '../../stores/rateLimits';
 import { moveKeysToTenant, updateTenant, useTenantsStore, type Tenant } from '../../stores/tenants';
+import { isSignedInKey } from '../../stores/session';
 import { RateLimitRulesTable } from '../ratelimits/RateLimitRulesTable';
 import { TenantLimitFigures, tierSourceLabel } from './TenantLimitFigures';
 import { TenantModelAccess } from './TenantModelAccess';
@@ -87,6 +88,11 @@ export function TenantPanel(props: TenantPanelProps) {
   const [createdAck, setCreatedAck] = createSignal(false);
   const [limitSubject, setLimitSubject] = createSignal('');
   const [limitModel, setLimitModel] = createSignal('');
+  // The "Add a limit" form stays folded until asked for, so the tenant page stays short.
+  const [addLimitOpen, setAddLimitOpen] = createSignal(false);
+  // "Revoke selected" leaves out the key this console is signed in with: the gateway refuses that.
+  const toRevoke = () => [...selected()].filter((id) => !isSignedInKey(id));
+  const revokeSkipsMine = () => toRevoke().length < selected().size;
   const [busy, setBusy] = createSignal(false);
 
   // Another tenant: what was ticked or typed belonged to the one before. Its access grid is read
@@ -99,6 +105,7 @@ export function TenantPanel(props: TenantPanelProps) {
         setKeyFilter('');
         setLimitSubject('');
         setLimitModel('');
+        setAddLimitOpen(false);
         untrack(() => void loadTenantMatrix({ id, name: t().name || t().slug, slug: t().slug }));
       },
     ),
@@ -438,7 +445,18 @@ export function TenantPanel(props: TenantPanelProps) {
             </div>
           }
         >
-          <Show when={props.limitsEditable && props.addLimit}>
+          <RateLimitRulesTable
+            rules={props.rules}
+            empty="No rule names this tenant or its keys, so the shared limit above is all that applies."
+          />
+          <Show when={props.limitsEditable && props.addLimit && !addLimitOpen()}>
+            <div class="tn-add-limit">
+              <Button variant="secondary" size="sm" onClick={() => setAddLimitOpen(true)}>
+                <span class="icon"><IconPlus /></span> Add a limit…
+              </Button>
+            </div>
+          </Show>
+          <Show when={props.limitsEditable && props.addLimit && addLimitOpen()}>
             <div class="card rl-new-rule">
               <h4 class="rl-h4">Add a limit</h4>
               <div class="filter-row">
@@ -455,18 +473,19 @@ export function TenantPanel(props: TenantPanelProps) {
                       props.addLimit?.(limitSubject(), limitModel());
                       setLimitSubject('');
                       setLimitModel('');
+                      setAddLimitOpen(false);
                     }}
                   >
                     <span class="icon"><IconPlus /></span> Add limit
                   </Button>
                 </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <Button variant="ghost" onClick={() => setAddLimitOpen(false)}>Cancel</Button>
+                </div>
               </div>
             </div>
           </Show>
-          <RateLimitRulesTable
-            rules={props.rules}
-            empty="No rule names this tenant or its keys, so the shared limit above is all that applies."
-          />
           <p class="hint">
             A key's rule stacks on the shared limit and can only tighten it. Limits on a model for everyone, and the
             gateway-wide ones, also apply; they are on the <A class="rl-link" href="/ratelimits">Rate limits page</A>.
@@ -527,20 +546,30 @@ export function TenantPanel(props: TenantPanelProps) {
       </Dialog>
 
       <Dialog open={revokeOpen()} title="Revoke selected keys?" onClose={() => setRevokeOpen(false)}>
-        <p>Revoke {selected().size} selected key(s)? This cannot be undone.</p>
+        <p>
+          {toRevoke().length > 0
+            ? `Revoke ${plural(toRevoke().length, 'selected key')}? This cannot be undone.`
+            : 'Nothing else is selected, so there is nothing to revoke here.'}
+        </p>
+        <Show when={revokeSkipsMine()}>
+          <p class="kd-self-warning" role="note">
+            <strong>The key you are signed in with is left out.</strong> A key cannot revoke itself; sign in with
+            another admin key to revoke it.
+          </p>
+        </Show>
         <div class="modal-actions">
           <Button variant="secondary" onClick={() => setRevokeOpen(false)}>Cancel</Button>
           <Button
             variant="danger"
             onClick={() =>
               void busyRun(async () => {
-                await bulkRevoke([...selected()]);
+                await bulkRevoke(toRevoke());
                 setSelected(new Set<string>());
                 setRevokeOpen(false);
                 void loadTenantMatrix({ id: t().id, name: t().name || t().slug, slug: t().slug });
               })
             }
-            disabled={busy()}
+            disabled={busy() || toRevoke().length === 0}
           >
             Revoke all
           </Button>

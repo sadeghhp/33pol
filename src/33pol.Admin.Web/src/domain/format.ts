@@ -66,3 +66,9 @@ export function formatDurationMs(ms: unknown): string {
   const sec = Math.round((value % 60000) / 1000);
   return m + 'm ' + String(sec).padStart(2, '0') + 's';
 }
+
+/** "1 tenant", "3 tenants", "1,204 error groups": the count with the word that agrees with it. */
+export function plural(n: unknown, one: string, many = `${one}s`): string {
+  const count = Number(n) || 0;
+  return `${formatNum(count)} ${count === 1 ? one : many}`;
+}

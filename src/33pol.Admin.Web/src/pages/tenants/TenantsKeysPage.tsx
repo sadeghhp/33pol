@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from '@solidjs/router';
 import { KeyHygiene } from '../../components/overview/OverviewCards';
 import { Button, Chip, Drawer, Field, Segmented, Select } from '../../components/primitives';
 import { IconPlus, IconRefresh, IconSearch, IconUsers } from '../../components/icons';
-import { formatNum } from '../../domain/format';
+import { formatNum, plural } from '../../domain/format';
 import { effectiveTenantTier, ruleAddress, ruleSubject, tenantRules, tenantUsageRow } from '../../domain/tenantLimits';
 import { tenantListRows } from '../../domain/tenantKeys';
 import { keyLogLabel } from '../../domain/logsHistory';
@@ -331,8 +331,8 @@ export default function TenantsKeysPage() {
               </label>
               <p class="hint flush tk-list-count">
                 {listRows().length === tenants.tenants().length
-                  ? `${formatNum(listRows().length)} tenants`
-                  : `${formatNum(listRows().length)} of ${formatNum(tenants.tenants().length)} tenants`}
+                  ? plural(listRows().length, 'tenant')
+                  : `${formatNum(listRows().length)} of ${plural(tenants.tenants().length, 'tenant')}`}
               </p>
               <Show when={tenants.loading() && !tenants.loaded()}>
                 <p class="loading-hint">Loading tenants…</p>

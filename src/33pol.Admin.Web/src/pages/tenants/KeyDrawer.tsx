@@ -34,6 +34,7 @@ import {
 } from '../../stores/keyDrawer';
 import { grantsSnapshot, useKeyGrantsStore } from '../../stores/keyGrants';
 import { archiveKey, deleteKey, revokeKey, unarchiveKey } from '../../stores/keys';
+import { isSignedInKey } from '../../stores/session';
 
 export interface KeyDrawerProps {
   /** An operator key: rotation and the tenant-wide fixes are offered. */
@@ -109,6 +110,10 @@ export function KeyDrawer(props: KeyDrawerProps) {
     }
   };
 
+  // The key this console is signed in with. The gateway refuses to revoke or delete it
+  // (`self_action`), so the console does not offer either: it says why instead of failing.
+  const mine = () => isSignedInKey(id());
+
   const revoke = () =>
     run(
       async () => {
@@ -152,6 +157,9 @@ export function KeyDrawer(props: KeyDrawerProps) {
               <Chip mono>{String(r().keyPrefix ?? '')}</Chip>
               <Chip tone={STATUS_TONE[status()]} dot>{status()}</Chip>
               <Chip tone={r().role === 'Admin' ? 'accent' : 'neutral'}>{String(r().role ?? '—')}</Chip>
+              <Show when={mine()}>
+                <Chip tone="warn" title="The console is signed in with this key">Signed in with this key</Chip>
+              </Show>
               <Show when={props.operator && r().tenantName}>
                 <Chip tone="info">{String(r().tenantName)}</Chip>
               </Show>
@@ -172,7 +180,7 @@ export function KeyDrawer(props: KeyDrawerProps) {
                 <p>This will revoke the key immediately. This cannot be undone.</p>
                 <div class="modal-actions">
                   <Button variant="secondary" onClick={() => drawer.setMode('key')}>Cancel</Button>
-                  <Button variant="danger" onClick={() => void revoke()} disabled={busy()}>Revoke</Button>
+                  <Button variant="danger" onClick={() => void revoke()} disabled={busy() || mine()}>Revoke</Button>
                 </div>
               </div>
             </Show>
@@ -346,7 +354,13 @@ export function KeyDrawer(props: KeyDrawerProps) {
                   </Button>
                 </Show>
                 <Show when={active()}>
-                  <Button variant="danger" size="sm" onClick={() => drawer.setMode('revoke')}>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={mine()}
+                    title={mine() ? 'A key cannot revoke itself' : undefined}
+                    onClick={() => drawer.setMode('revoke')}
+                  >
                     <span class="icon"><IconShieldOff /></span> Revoke key
                   </Button>
                 </Show>
@@ -360,10 +374,16 @@ export function KeyDrawer(props: KeyDrawerProps) {
                     <span class="icon"><IconArchiveOut /></span> Restore key to the list
                   </Button>
                 </Show>
-                <Show when={r().canDelete === true}>
+                <Show when={r().canDelete === true && !mine()}>
                   <Button variant="danger" size="sm" onClick={() => { setDeleteText(''); drawer.setMode('delete'); }}>
                     <span class="icon"><IconTrash /></span> Delete key permanently
                   </Button>
+                </Show>
+                <Show when={mine() && active()}>
+                  <p class="hint flush kd-self-note">
+                    This console is signed in with this key, so it cannot revoke or delete it: the gateway refuses, since
+                    that would lock you out. Sign in with another admin key to do that.
+                  </p>
                 </Show>
               </section>
 

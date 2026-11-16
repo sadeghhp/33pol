@@ -5,7 +5,7 @@
  * Everything here is a pure function of what the gateway sent (`/admin/api/summary` and the
  * `/admin/api/overview/*` sections), so the cards hold markup only.
  */
-import { formatCost, formatMsShort, formatNum, formatSharePct, formatTime } from './format';
+import { formatCost, formatMsShort, formatNum, formatSharePct, formatTime, plural } from './format';
 
 type Rec = Record<string, unknown>;
 
@@ -171,10 +171,13 @@ export function backendRows(summary: Rec | null, now = Date.now()): BackendRowVi
 
 export function backendsHealth(summary: Rec | null): { text: string; cls: string } {
   const all = list(summary?.backends);
-  const healthy = all.filter((b) => b.isHealthy !== false).length;
+  // A backend the gateway has not probed yet is neither healthy nor down (its row says "Not probed yet").
+  const unprobed = all.filter((b) => b.isHealthy !== false && !b.lastCheckedUtc).length;
+  const healthy = all.filter((b) => b.isHealthy !== false && !!b.lastCheckedUtc).length;
+  const down = all.length - healthy - unprobed;
   return {
-    text: `${healthy} / ${all.length} healthy`,
-    cls: all.length > 0 && healthy === all.length ? 'status-chip ok' : healthy === 0 && all.length > 0 ? 'status-chip fail' : 'status-chip warn',
+    text: `${healthy} / ${all.length} healthy${unprobed ? ` · ${unprobed} not probed yet` : ''}`,
+    cls: all.length > 0 && healthy === all.length ? 'status-chip ok' : healthy === 0 && down > 0 ? 'status-chip fail' : 'status-chip warn',
   };
 }
 
@@ -371,8 +374,8 @@ export function finopsView(body: Rec | null): FinOpsView | null {
   const drift = num(recon.discrepancyCount);
   return {
     tiles: [
-      { key: 'today', label: 'Today', value: cost(body.todayCost), foot: `${formatNum(body.todayRequests)} requests · yesterday ${cost(body.yesterdayCost)}` },
-      { key: 'mtd', label: 'Month to date', value: cost(body.monthToDateCost), foot: `${formatNum(body.monthToDateRequests)} requests` },
+      { key: 'today', label: 'Today', value: cost(body.todayCost), foot: `${plural(body.todayRequests, 'request')} · yesterday ${cost(body.yesterdayCost)}` },
+      { key: 'mtd', label: 'Month to date', value: cost(body.monthToDateCost), foot: plural(body.monthToDateRequests, 'request') },
       { key: 'projected', label: 'Projected month', value: cost(body.projectedMonthlyCost), foot: `${cost(body.averageDailyCost)} a day on average` },
       { key: 'tokens', label: 'Tokens today', value: compactNum(num(body.todayPromptTokens) + num(body.todayCompletionTokens)), foot: `${compactNum(body.todayPromptTokens)} in · ${compactNum(body.todayCompletionTokens)} out` },
     ],
@@ -516,7 +519,7 @@ export function tenantsView(body: Rec | null, now = Date.now()): TenantsView | n
   const share = num(body.anonymousRequestShare);
   const revoked = num(body.revokedKeyCount);
   return {
-    title: `${formatNum(body.tenantCount)} tenants · ${formatNum(body.keyCount)} keys${revoked > 0 ? ` · ${formatNum(revoked)} revoked` : ''}`,
+    title: `${plural(body.tenantCount, 'tenant')} · ${plural(body.keyCount, 'key')}${revoked > 0 ? ` · ${formatNum(revoked)} revoked` : ''}`,
     consumers,
     idleKeys,
     expiringKeys,

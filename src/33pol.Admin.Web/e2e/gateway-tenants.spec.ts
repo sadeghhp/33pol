@@ -50,7 +50,12 @@ test("the tenant's model list is on its page", async ({ page }) => {
   await operatorItem(page).click();
   const access = page.locator('#tk-section-access');
   await expect(access.getByRole('radio', { name: /All self-hosted models/ })).toBeChecked();
-  await expect(access.getByRole('button', { name: 'Save model access' })).toBeVisible();
+  // Edits go to the change tray; the card has no Save of its own.
+  await expect(access.getByRole('button', { name: 'Save model access' })).toHaveCount(0);
+  // Choosing "only chosen" with nothing ticked is not an edit that could be saved, so nothing is staged.
+  await access.getByRole('radio', { name: /Only chosen models/ }).check();
+  await expect(access.locator('.notice.warn')).toContainText('Tick at least one model');
+  await expect(access.getByText('This edit waits in the change tray')).toHaveCount(0);
 });
 
 test('an old tenant link with a tab still opens the tenant at that part', async ({ page }) => {

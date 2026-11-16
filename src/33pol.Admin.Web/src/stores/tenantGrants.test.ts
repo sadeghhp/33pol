@@ -7,9 +7,11 @@ vi.mock('./auth', () => ({
 }));
 
 import { apiClient } from './auth';
+import { resetChanges, useChangesStore } from './changes';
 import {
   loadTenantGrants,
   saveTenantGrants,
+  tenantGrantsChangeId,
   toggleModel,
   toggleRestricted,
   useTenantGrantsStore,
@@ -69,6 +71,37 @@ describe('tenantGrants store', () => {
       expect.objectContaining({
         body: JSON.stringify({ modelIds: ['m2'] }),
       }),
+    );
+  });
+
+  it('stagesAnEditInTheTrayAndDropsItWhenEditedBack', async () => {
+    resetChanges();
+    await loadTenantGrants('t1', 'bourseview');
+    const id = tenantGrantsChangeId('t1');
+    const staged = () => useChangesStore().changes().find((c) => c.id === id);
+
+    // "Only chosen" with nothing ticked could not be saved, so it is not staged.
+    toggleRestricted(true);
+    expect(staged()).toBeUndefined();
+
+    toggleModel('m1');
+    expect(staged()?.effect).toBe('After saving, bourseview can call 1 chosen model; a model added later stays closed to it.');
+
+    toggleRestricted(false);
+    expect(staged()).toBeUndefined();
+  });
+
+  it('appliesTheStagedEditToItsOwnTenant', async () => {
+    resetChanges();
+    await loadTenantGrants('t2', 'acme');
+    toggleRestricted(true);
+    toggleModel('m1');
+    const change = useChangesStore().changes().find((c) => c.id === tenantGrantsChangeId('t2'))!;
+    vi.mocked(apiClient.apiJson).mockClear();
+    await change.apply();
+    expect(apiClient.apiJson).toHaveBeenCalledWith(
+      '/admin/api/tenant/model-grants',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ modelIds: ['m1'] }) }),
     );
   });
 });

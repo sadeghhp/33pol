@@ -14,6 +14,8 @@ import {
   type SecretTarget,
   type SecretTargetDraft,
 } from '../stores/keyRotation';
+import { verifyConnection } from '../stores/auth';
+import { isSignedInKey } from '../stores/session';
 
 /**
  * Rotates one key: shows where its value lives in Infisical, lets an operator set that, and
@@ -31,6 +33,8 @@ export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onC
   const [busy, setBusy] = createSignal(false);
   const [result, setResult] = createSignal<RotationResult | null>(null);
   const [secretAck, setSecretAck] = createSignal(false);
+  // Set after rotating the key the console is signed in with: whether it now signs in with the new one.
+  const [switched, setSwitched] = createSignal<boolean | null>(null);
 
   const keyId = () => String(props.row?.id ?? '');
   const prefix = () => String(props.row?.keyPrefix ?? '');
@@ -38,6 +42,7 @@ export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onC
   createEffect(
     on(keyId, async (id) => {
       setResult(null);
+      setSwitched(null);
       setSecretAck(false);
       setSkipStore(false);
       setTarget(null);
@@ -53,6 +58,8 @@ export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onC
 
   const graceHours = () => Number(grace());
   const graceValid = () => grace().trim() !== '' && Number.isFinite(graceHours()) && graceHours() >= 0;
+  // The gateway refuses this one (`self_action`): the key would revoke itself mid-request.
+  const selfNoGrace = () => graceValid() && graceHours() === 0 && isSignedInKey(keyId());
   const willPush = () => !!target() && !skipStore() && status()?.configured === true;
   const mustAck = () => !!result()?.newKeySecret && !secretAck();
   createEffect(() => props.onLock?.(mustAck()));
@@ -88,7 +95,15 @@ export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onC
     if (!graceValid()) return;
     setBusy(true);
     try {
-      setResult(await rotateKey(keyId(), { graceHours: graceHours(), skipSecretStore: skipStore() }));
+      const mine = isSignedInKey(keyId());
+      const r = await rotateKey(keyId(), { graceHours: graceHours(), skipSecretStore: skipStore() });
+      setResult(r);
+      // The console was signed in with the old key, which stops working now or after the grace
+      // window: sign it in with the successor, so rotating your own key never locks you out.
+      // Without the value on screen (written to Infisical only) the console cannot switch, and says so.
+      if (mine && r) {
+        setSwitched(r.newKeySecret ? await verifyConnection(r.newKeySecret).catch(() => false) : false);
+      }
     } finally {
       setBusy(false);
     }
@@ -110,6 +125,13 @@ export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onC
               Old key <code>{result()!.oldKeyPrefix}</code>{' '}
               {result()!.oldKeyRevoked ? 'was revoked now.' : <>keeps working until {formatTime(result()!.oldKeyValidUntil)}.</>}
             </p>
+            <Show when={switched() !== null}>
+              <p class="notice" classList={{ warn: switched() === false }} role="status">
+                {switched()
+                  ? 'This console was signed in with the old key; it now signs in with the new one.'
+                  : 'This console is still signed in with the old key. Sign in with the new key (Change key in the top bar) before the old one stops working.'}
+              </p>
+            </Show>
             <p class="field-hint">
               Copied to the new key: {result()!.copied.modelGrants} model grant(s), {result()!.copied.providerSettings} provider
               setting(s), {result()!.copied.rateLimitRules} rate-limit rule(s).
@@ -184,10 +206,23 @@ export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onC
           </Show>{' '}
           Model grants, provider access and per-key rate limits are copied to the new key.
         </p>
-        <Show when={graceValid() && graceHours() === 0}>
+        <Show when={graceValid() && graceHours() === 0 && !selfNoGrace()}>
           <p class="notice warn" role="status">The old key stops working immediately. Callers fail until they have the new value.</p>
         </Show>
-        <Button variant={graceHours() === 0 ? 'danger' : 'primary'} onClick={rotate} disabled={busy() || !graceValid()}>
+        <Show when={selfNoGrace()}>
+          <p class="notice warn" role="status">
+            This console is signed in with this key, and the gateway does not rotate a key with no grace window from
+            itself. Give it a grace window (the console then signs in with the new key), or use another admin key.
+          </p>
+        </Show>
+        <Show when={isSignedInKey(keyId()) && !selfNoGrace()}>
+          <p class="hint">This console is signed in with this key; after the rotation it signs in with the new one.</p>
+        </Show>
+        <Button
+          variant={graceHours() === 0 ? 'danger' : 'primary'}
+          onClick={rotate}
+          disabled={busy() || !graceValid() || selfNoGrace()}
+        >
           Rotate key
         </Button>
       </Show>

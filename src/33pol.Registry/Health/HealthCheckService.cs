@@ -409,7 +409,7 @@ public sealed class HealthCheckService : BackgroundService
                 }
 
                 lastStatusCode = status;
-                lastError = $"{path} returned HTTP {status}";
+                lastError = $"GET {path} returned HTTP {status}";
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -417,7 +417,7 @@ public sealed class HealthCheckService : BackgroundService
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
             {
-                lastError = $"{path}: {ex.Message}";
+                lastError = $"{ex.Message} (GET {path})";
             }
         }
 

@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, 
 import { Sparkline } from '../../components/Sparkline';
 import { Button, Chip, Drawer, Field, Tabs } from '../../components/primitives';
 import { IconRefresh, IconSearch } from '../../components/icons';
-import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
+import { formatCost, formatNum, formatSharePct, formatTime, plural } from '../../domain/format';
 import {
   capRatio,
   connectionOf,
@@ -141,7 +141,7 @@ function ProviderHeadline(props: { provider: ProviderOverview }) {
         <div class="pv-stat">
           <dt>Spent this month</dt>
           <dd>{formatCost(props.provider.spentThisMonthUsd)}</dd>
-          <span class="pv-sub">{formatNum(props.provider.requestsThisMonth)} requests through the gateway</span>
+          <span class="pv-sub">{plural(props.provider.requestsThisMonth, 'request')} through the gateway</span>
         </div>
         <div class="pv-stat">
           <dt>Who can spend</dt>
