@@ -26,14 +26,13 @@ describe('migrateLegacyHash', () => {
 describe('sectionRedirectTarget', () => {
   it('sendsEachNewSectionHashToItsCurrentPage', () => {
     expect(sectionRedirectTarget('/home', '', false)).toBe('/dashboard');
-    expect(sectionRedirectTarget('/logs-and-errors', '', false)).toBe('/errors');
     expect(sectionRedirectTarget('/models-and-gpus', '', false)).toBe('/routing');
     expect(sectionRedirectTarget('/tenants-and-keys', '', false)).toBe('/tenants');
     expect(sectionRedirectTarget('/all-limits', '', false)).toBe('/ratelimits');
   });
 
   it('keepsTheQuerySoFiltersSurvive', () => {
-    expect(sectionRedirectTarget('/logs-and-errors', '?model=qwen&window=1h', false)).toBe('/errors?model=qwen&window=1h');
+    expect(sectionRedirectTarget('/tenants-and-keys', '?view=grid&q=a', false)).toBe('/tenants?view=grid&q=a');
     expect(sectionRedirectTarget('/home', 'wall=1', false)).toBe('/dashboard?wall=1');
     expect(sectionRedirectTarget('/home', '?', false)).toBe('/dashboard');
   });
@@ -44,14 +43,14 @@ describe('sectionRedirectTarget', () => {
   });
 
   it('leavesEveryOldHashToItsOwnRoute', () => {
-    for (const old of ['/dashboard', '/routing', '/keys', '/access', '/errors', '/providers', '/tenants', '/ratelimits', '/limits', '/logs', '/settings', '/usage', '/models', '/backends', '/models-and-gpus']) {
+    for (const old of ['/dashboard', '/routing', '/keys', '/access', '/errors', '/providers', '/tenants', '/ratelimits', '/limits', '/logs', '/settings', '/usage', '/models', '/backends', '/models-and-gpus', '/logs-and-errors']) {
       expect(sectionRedirectTarget(old, '', false)).toBeUndefined();
     }
   });
 
   it('coversEverySectionWithoutAPageOfItsOwn', () => {
     expect(SECTION_REDIRECTS.map((s) => s.hash).sort()).toEqual(
-      ['/all-limits', '/home', '/logs-and-errors', '/tenants-and-keys'],
+      ['/all-limits', '/home', '/tenants-and-keys'],
     );
   });
 });
