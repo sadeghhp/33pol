@@ -1,188 +1,329 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
-import { Button, Dialog, Tabs } from '../../components/primitives';
-import { IconActivity, IconCheckCircle, IconRefresh } from '../../components/icons';
+import { Button, Chip, Dialog } from '../../components/primitives';
+import { IconLogOut, IconRefresh } from '../../components/icons';
+import { connectedToolLines } from '../../domain/settingsView';
 import { formatTime } from '../../domain/format';
-import { activateCorsPanel, disposeCorsPanel, loadCors, saveCors, useCorsStore } from '../../stores/cors';
-import {
-  activateSettingsPage,
-  disposeSettingsPage,
-  reloadConfigFromDisk,
-  useSettingsStore,
-  type SettingsSubTab,
-} from '../../stores/settings';
+import { clearSession, keyPrefix, verifyConnection } from '../../stores/auth';
+import { useChangesStore } from '../../stores/changes';
+import { useConnectedTools } from '../../stores/connectedTools';
+import { CORS_CHANGE_ID, activateCorsPanel, loadCors, useCorsStore } from '../../stores/cors';
+import { closePanelSession, usePanels } from '../../stores/panels';
+import { isTenantAdmin, useSession } from '../../stores/session';
+import { activateSettingsPage, disposeSettingsPage, reloadConfigFromDisk, useSettingsStore } from '../../stores/settings';
+import { useSotun40 } from '../../stores/sotun40Feed';
+import '../../styles/settings.css';
 
+/**
+ * Settings: gateway-wide only. Configuration (status, reload now), CORS origins (staged in the
+ * change tray), the tools the console reaches through the gateway, and this browser's session.
+ */
 export default function SettingsPage() {
   const store = useSettingsStore();
   const cors = useCorsStore();
+  const tray = useChangesStore();
+  const tools = useConnectedTools();
+  const { sotun40: sotun40Deployed } = usePanels();
+  const sotun40 = useSotun40();
+  const session = useSession();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [reloadConfirm, setReloadConfirm] = createSignal(false);
   const [reloadBusy, setReloadBusy] = createSignal(false);
+  const [newOrigin, setNewOrigin] = createSignal('');
+  const [originError, setOriginError] = createSignal('');
+  const [changingKey, setChangingKey] = createSignal(false);
+  const [candidateKey, setCandidateKey] = createSignal('');
+  const [keyError, setKeyError] = createSignal('');
+  const [keyBusy, setKeyBusy] = createSignal(false);
 
-  // Before the tabs are created, not in onMount: Tabs reads its starting tab once, so a
-  // `?sub=cors` link applied after the first render would still open on Runtime.
-  const sub = params.sub as string | undefined;
-  if (sub === 'cors' || sub === 'observability' || sub === 'runtime') {
-    store.setSubTab(sub);
-  }
   // Rate limits and model access were tabs here once; links to them still land on the right page.
+  const sub = params.sub as string | undefined;
   if (sub === 'ratelimits') navigate('/ratelimits', { replace: true });
   if (sub === 'access') navigate('/tenants', { replace: true });
 
-  onMount(() => activateSettingsPage());
-  onCleanup(() => {
-    disposeSettingsPage();
-    disposeCorsPanel();
+  onMount(() => {
+    activateSettingsPage();
+    activateCorsPanel();
+    void tools.refresh();
+    // Old `?sub=cors` / `?sub=observability` links: the parts are cards on one page now.
+    const target = sub === 'cors' ? 'st-cors' : sub === 'observability' ? 'st-tools' : '';
+    if (target) queueMicrotask(() => document.getElementById(target)?.scrollIntoView({ block: 'start' }));
   });
-
-  createEffect(() => {
-    void store.load();
-  });
-
-  createEffect(() => {
-    if (store.subTab() === 'cors') activateCorsPanel();
-    else disposeCorsPanel();
-  });
+  onCleanup(() => disposeSettingsPage());
 
   const status = () => store.configStatus();
+  const corsStaged = () => tray.changes().some((c) => c.id === CORS_CHANGE_ID);
+
+  const toolLines = createMemo(() =>
+    connectedToolLines({
+      panelsKnown: tools.known(),
+      panels: tools.panels(),
+      logsHistory: tools.logsHistory(),
+      sotun40: { deployed: sotun40Deployed(), access: sotun40.access(), lastError: sotun40.lastError()?.message ?? undefined },
+    }),
+  );
 
   const runReload = async () => {
     setReloadBusy(true);
     try {
       await reloadConfigFromDisk();
       setReloadConfirm(false);
+    } catch {
+      /* the toast says why */
     } finally {
       setReloadBusy(false);
     }
   };
 
+  const addOrigin = () => {
+    const err = cors.addOrigin(newOrigin());
+    setOriginError(err);
+    if (!err) setNewOrigin('');
+  };
+
+  const saveKey = async () => {
+    const key = candidateKey().trim();
+    if (!key) {
+      setKeyError('Paste an admin key.');
+      return;
+    }
+    setKeyBusy(true);
+    setKeyError('');
+    try {
+      const ok = await verifyConnection(key);
+      if (ok === false) {
+        setKeyError('The gateway did not accept that key. The current key is still in use.');
+        return;
+      }
+      setChangingKey(false);
+      setCandidateKey('');
+    } catch (e) {
+      setKeyError((e as { message?: string })?.message || 'The gateway did not accept that key. The current key is still in use.');
+    } finally {
+      setKeyBusy(false);
+    }
+  };
+
+  const signOut = () => {
+    closePanelSession();
+    clearSession();
+    navigate('/dashboard');
+  };
+
+  const who = () => {
+    const s = session();
+    if (!s) return 'checking…';
+    if (s.operator) return 'operator: the whole gateway';
+    return `tenant ${s.tenantName || s.tenantSlug}`;
+  };
+
   return (
-    <section class="page" id="panel-settings">
+    <section class="page st-page" id="panel-settings">
       <header class="page-header">
         <div class="titles">
-          <span class="eyebrow">Configuration</span>
+          <p class="eyebrow">Gateway</p>
           <h2>Settings</h2>
-          <p class="page-sub">
-            Gateway-wide settings. Limits are under Rate limits; a team's keys, limits and model access are under Tenants.
-          </p>
+          <p class="page-sub">Gateway-wide only. Everything about a tenant, key or model lives on its own page.</p>
         </div>
-        <Button variant="secondary" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
-          <span class="icon"><IconRefresh /></span> Reload all
-        </Button>
       </header>
 
-      <Tabs
-        defaultId={store.subTab()}
-        onChange={(id) => store.setSubTab(id as SettingsSubTab)}
-        tabs={[
-          {
-            id: 'runtime',
-            label: 'Runtime',
-            content: () => (
-              <div class="card">
-                <span class="eyebrow">Config file</span>
-                <h3>Runtime configuration</h3>
-                <Show when={status()}>
-                  {(s) => (
-                    <p class="hint">
-                      Hot reload <strong>{s().hotReloadEnabled ? 'on' : 'off'}</strong> ·
-                      File watch <strong>{s().watchEnabled ? 'on' : 'off'}</strong> ·{' '}
-                      <strong>{String(s().modelCount ?? (s().models as unknown[])?.length ?? '—')}</strong> models in file
-                      <Show when={s().lastReload}> · last reload {formatTime(s().lastReload)}</Show>
-                    </p>
-                  )}
-                </Show>
-                <p class="hint">Reloading applies <code>models.json</code> edits from disk. Live registry changes made via the API are preserved.</p>
-                <div class="toolbar mb-0">
-                  <Button onClick={() => setReloadConfirm(true)} disabled={store.phase() === 'loading'}>
-                    <span class="icon"><IconRefresh /></span> Reload config from disk
-                  </Button>
-                  <Button variant="secondary" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
-                    Refresh status
-                  </Button>
+      <div class="st-grid">
+        <div class="card st-card" id="st-config">
+          <h3>Configuration</h3>
+          <Show when={status()} fallback={<p class="hint">{store.phase() === 'loading' ? 'Loading status…' : 'No status yet.'}</p>}>
+            {(s) => (
+              <dl class="st-facts">
+                <div>
+                  <dt>Hot reload</dt>
+                  <dd>{s().hotReloadEnabled ? 'on' : 'off'}</dd>
                 </div>
-              </div>
-            ),
-          },
-          {
-            id: 'cors',
-            label: 'CORS',
-            content: () => (
-              <div class="card">
-                <span class="eyebrow">Browser origins</span>
-                <h3>CORS allowed origins</h3>
-                <p class="hint">
-                  Browser SPA origins that may call <code>/v1/*</code> in Production. Applied without a restart.
-                </p>
-                <Show when={cors.loadError()}>
-                  <p class="notice error">{cors.loadError()}</p>
-                </Show>
-                <Show when={cors.loading() && cors.origins() == null}>
-                  <p class="loading-hint">Loading CORS settings…</p>
-                </Show>
-                <Show when={cors.origins() != null}>
-                  <For each={cors.origins() ?? []}>
-                    {(origin, index) => (
-                      <div class="repeat-row">
-                        <label>
-                          Origin
-                          <input
-                            type="text"
-                            value={origin}
-                            placeholder="https://example.com"
-                            onInput={(e) => cors.updateRow(index(), e.currentTarget.value)}
-                          />
-                        </label>
-                        <Button variant="secondary" size="sm" onClick={() => cors.removeRow(index())}>Remove</Button>
-                      </div>
-                    )}
-                  </For>
-                  <div class="toolbar">
-                    <Button variant="secondary" size="sm" onClick={() => cors.addRow()}>Add origin</Button>
-                    <span class="spacer" />
-                    <Button variant="secondary" onClick={() => void loadCors()} disabled={cors.loading()}>
-                      <span class="icon"><IconRefresh /></span> Reload
-                    </Button>
-                    <Button size="sm" onClick={() => void saveCors()} disabled={cors.loading()}>Save CORS</Button>
-                  </div>
-                  <Show when={cors.fieldError()}>
-                    <p class="field-error">{cors.fieldError()}</p>
-                  </Show>
-                </Show>
-              </div>
-            ),
-          },
-          {
-            id: 'observability',
-            label: 'Observability',
-            content: () => (
-              <div class="card">
-                <span class="eyebrow">Endpoints</span>
-                <h3>Observability</h3>
-                <p class="hint">Raw operational endpoints (open in a new tab).</p>
-                <div class="link-grid">
-                  <a class="action secondary" href="/metrics" target="_blank" rel="noopener">
-                    <span class="icon"><IconActivity /></span> Prometheus /metrics
-                  </a>
-                  <a class="action secondary" href="/health" target="_blank" rel="noopener">
-                    <span class="icon"><IconActivity /></span> Health
-                  </a>
-                  <a class="action secondary" href="/health/live" target="_blank" rel="noopener">
-                    <span class="icon"><IconActivity /></span> Liveness
-                  </a>
-                  <a class="action secondary" href="/health/ready" target="_blank" rel="noopener">
-                    <span class="icon"><IconCheckCircle /></span> Readiness
-                  </a>
+                <div>
+                  <dt>File watch</dt>
+                  <dd>{s().watchEnabled ? 'on' : 'off'}</dd>
                 </div>
-              </div>
-            ),
-          },
-        ]}
-      />
+                <div>
+                  <dt>Models in file</dt>
+                  <dd class="mono">{String(s().modelCount ?? (s().models as unknown[] | undefined)?.length ?? '—')}</dd>
+                </div>
+                <div>
+                  <dt>Last reload</dt>
+                  <dd class="mono">{s().lastReload ? formatTime(s().lastReload) : '—'}</dd>
+                </div>
+              </dl>
+            )}
+          </Show>
+          <p class="hint">
+            Reloading applies <code>models.json</code> edits from disk at once; it does not wait in the change tray. Live
+            registry changes made through the API are kept.
+          </p>
+          <div class="st-actions">
+            <Button size="sm" onClick={() => setReloadConfirm(true)} disabled={store.phase() === 'loading'}>
+              <span class="icon"><IconRefresh /></span> Reload config from disk
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
+              Refresh status
+            </Button>
+          </div>
+        </div>
+
+        <div class="card st-card" id="st-cors">
+          <h3>Browser origins allowed (CORS)</h3>
+          <p class="hint">
+            Browser apps at these origins may call <code>/v1/*</code> in Production. Edits wait in the change tray and apply
+            without a restart once saved.
+          </p>
+          <Show when={cors.loadError()}>
+            <p class="notice error">{cors.loadError()}</p>
+          </Show>
+          <Show when={cors.loading() && cors.origins() == null}>
+            <p class="loading-hint">Loading CORS settings…</p>
+          </Show>
+          <Show when={cors.origins() != null}>
+            <Show when={(cors.origins() ?? []).length > 0} fallback={<p class="hint">No origins: browsers cannot call the API from another site.</p>}>
+              <ul class="st-origins" aria-label="Allowed origins">
+                <For each={cors.origins() ?? []}>
+                  {(origin) => {
+                    const added = () => !(cors.saved() ?? []).includes(origin);
+                    return (
+                      <li>
+                        <Chip mono tone={added() ? 'accent' : 'neutral'} title={added() ? 'Added; waits in the change tray' : undefined}>
+                          {origin}
+                          <button
+                            type="button"
+                            class="st-chip-remove"
+                            aria-label={`Remove ${origin}`}
+                            onClick={() => cors.removeOrigin(origin)}
+                          >
+                            ×
+                          </button>
+                        </Chip>
+                      </li>
+                    );
+                  }}
+                </For>
+              </ul>
+            </Show>
+            <Show when={(cors.saved() ?? []).some((o) => !(cors.origins() ?? []).includes(o))}>
+              <p class="hint st-removed">
+                To be removed: {(cors.saved() ?? []).filter((o) => !(cors.origins() ?? []).includes(o)).join(', ')}
+              </p>
+            </Show>
+            <div class="st-add-row">
+              <input
+                type="url"
+                class="st-origin-input"
+                aria-label="New origin"
+                placeholder="https://app.example.com"
+                value={newOrigin()}
+                onInput={(e) => {
+                  setNewOrigin(e.currentTarget.value);
+                  setOriginError('');
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addOrigin())}
+              />
+              <Button variant="secondary" size="sm" onClick={addOrigin}>Add</Button>
+            </div>
+            <Show when={originError()}>
+              <p class="field-error" role="alert">{originError()}</p>
+            </Show>
+            <div class="st-actions">
+              <Show when={corsStaged()}>
+                <Chip tone="warn" dot>Waiting in the change tray</Chip>
+                <Button size="sm" onClick={() => tray.openTray()}>Review and save</Button>
+                <Button variant="ghost" size="sm" onClick={() => cors.revert()}>Undo</Button>
+              </Show>
+              <span class="spacer" />
+              <Button variant="secondary" size="sm" onClick={() => void loadCors()} disabled={cors.loading()}>
+                <span class="icon"><IconRefresh /></span> Reload
+              </Button>
+            </div>
+          </Show>
+        </div>
+
+        <div class="card st-card" id="st-tools">
+          <div class="st-card-head">
+            <h3>Connected tools</h3>
+            <Button variant="ghost" size="sm" onClick={() => void tools.refresh()} disabled={tools.checking()}>
+              <span class="icon"><IconRefresh /></span> {tools.checking() ? 'Checking…' : 'Check again'}
+            </Button>
+          </div>
+          <ul class="st-tools" aria-label="Connected tools">
+            <For each={toolLines()}>
+              {(line) => (
+                <li data-tool={line.id}>
+                  <span class="st-tool-name">
+                    <b>{line.name}</b> <span class="muted">· {line.what}</span>
+                    <Show when={line.detail}>
+                      <span class="st-tool-detail">{line.detail}</span>
+                    </Show>
+                  </span>
+                  <Chip tone={line.tone} dot>{line.state}</Chip>
+                </li>
+              )}
+            </For>
+          </ul>
+          <p class="hint st-endpoints">
+            Raw endpoints:{' '}
+            <a href="/metrics" target="_blank" rel="noopener">/metrics</a> ·{' '}
+            <a href="/health" target="_blank" rel="noopener">/health</a> ·{' '}
+            <a href="/health/live" target="_blank" rel="noopener">/health/live</a> ·{' '}
+            <a href="/health/ready" target="_blank" rel="noopener">/health/ready</a>
+          </p>
+        </div>
+
+        <div class="card st-card" id="st-session">
+          <h3>Your session</h3>
+          <dl class="st-facts">
+            <div>
+              <dt>Key</dt>
+              <dd class="mono">{keyPrefix()}</dd>
+            </div>
+            <div>
+              <dt>Signed in as</dt>
+              <dd>{who()}</dd>
+            </div>
+          </dl>
+          <p class="hint">The key is kept in this browser only and sent with every console request.</p>
+          <Show when={changingKey()}>
+            <div class="st-add-row">
+              <input
+                type="password"
+                aria-label="New admin key"
+                placeholder="Paste the new admin key"
+                autocomplete="off"
+                value={candidateKey()}
+                onInput={(e) => {
+                  setCandidateKey(e.currentTarget.value);
+                  setKeyError('');
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void saveKey())}
+              />
+              <Button size="sm" onClick={() => void saveKey()} disabled={keyBusy()}>{keyBusy() ? 'Checking…' : 'Use this key'}</Button>
+              <Button variant="ghost" size="sm" onClick={() => { setChangingKey(false); setCandidateKey(''); setKeyError(''); }}>
+                Cancel
+              </Button>
+            </div>
+            <Show when={keyError()}>
+              <p class="field-error" role="alert">{keyError()}</p>
+            </Show>
+          </Show>
+          <div class="st-actions">
+            <Show when={!changingKey()}>
+              <Button variant="secondary" size="sm" onClick={() => setChangingKey(true)}>Change key</Button>
+            </Show>
+            <Button variant="danger" size="sm" onClick={signOut}>
+              <span class="icon"><IconLogOut /></span> Sign out
+            </Button>
+          </div>
+          <Show when={isTenantAdmin()}>
+            <p class="hint">This key manages one tenant; gateway-wide settings need an operator key.</p>
+          </Show>
+        </div>
+      </div>
 
       <Dialog open={reloadConfirm()} title="Reload config from disk?" onClose={() => setReloadConfirm(false)}>
-        <p>Reload models and configuration from disk? Running traffic may briefly see registry changes.</p>
+        <p>Reload models and configuration from disk? Running traffic may briefly see registry changes. This happens at once.</p>
         <div class="modal-actions">
           <Button variant="secondary" onClick={() => setReloadConfirm(false)}>Cancel</Button>
           <Button onClick={runReload} disabled={reloadBusy()}>{reloadBusy() ? 'Reloading…' : 'Reload'}</Button>

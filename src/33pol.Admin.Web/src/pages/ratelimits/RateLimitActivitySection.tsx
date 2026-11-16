@@ -1,5 +1,5 @@
 import { For, Show, createMemo } from 'solid-js';
-import { Button } from '../../components/primitives';
+import { Button, Chip } from '../../components/primitives';
 import { IconRefresh } from '../../components/icons';
 import { formatNum } from '../../domain/format';
 import { scopeInfo, sparkFill, sparkLine } from '../../domain/rateLimitEdit';
@@ -70,7 +70,7 @@ export function RateLimitActivitySection() {
     <div class="rl-section rl-activity" id="rate-limit-usage">
       <div class="rl-section-head">
         <div>
-          <h3>Activity <span class="tag muted">live · in memory</span></h3>
+          <h3>Activity <Chip tone="info" dot>live · in memory</Chip></h3>
           <p class="sub">
             Whether limits are being reached. Counters live in the gateway&apos;s memory and start again when it restarts.
           </p>
@@ -206,7 +206,7 @@ export function RateLimitActivitySection() {
 
               <div class="rl-cumulative">
                 <h4 class="rl-subhead">
-                  Refusals by limit — since restart <span class="tag muted">cumulative</span>
+                  Refusals by limit — since restart <Chip>cumulative</Chip>
                 </h4>
                 <p class="hint">Which limit refused requests since the gateway last started.</p>
                 <Show when={r().violations.length === 0}>
@@ -240,7 +240,7 @@ export function RateLimitActivitySection() {
 
               <Show when={r().trackerSaturated}>
                 <p class="notice warn rl-tracker-note" role="status">
-                  <span class="tag warn">incomplete</span> Some activity was not counted because tracker buckets were full.
+                  <Chip tone="warn">incomplete</Chip> Some activity was not counted because tracker buckets were full.
                 </p>
               </Show>
             </>
