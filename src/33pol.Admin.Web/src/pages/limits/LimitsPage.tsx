@@ -1,5 +1,5 @@
 import { For, Show, createMemo, onMount } from 'solid-js';
-import { Button } from '../../components/primitives';
+import { Button, Chip } from '../../components/primitives';
 import { IconRefresh } from '../../components/icons';
 import { formatNum } from '../../domain/format';
 import { effectiveTenantTier, ruleModel, ruleSubject, tenantRules } from '../../domain/tenantLimits';
@@ -8,6 +8,7 @@ import type { RateLimitRule } from '../../stores/rateLimits';
 import { useOwnTenantLimits } from '../../stores/tenantLimits';
 import { TenantLimitFigures, tierSourceLabel } from '../tenants/TenantLimitFigures';
 import '../../styles/tenants.css';
+import '../../styles/limits.css';
 
 /** A rule's numbers. A rule sets only what it limits, so a zero is shown as "no value", not as 0. */
 function RuleFigures(props: { rule: RateLimitRule }) {
@@ -62,7 +63,7 @@ export default function LimitsPage() {
     <section class="page" id="panel-limits">
       <header class="page-header">
         <div class="titles">
-          <span class="eyebrow">{store.limits()?.tenant.name || 'Tenant'}</span>
+          <p class="eyebrow">Configure · {store.limits()?.tenant.name || 'Tenant'}</p>
           <h2>Limits</h2>
           <p class="page-sub">What the gateway allows this tenant and its keys. The gateway's operator sets these.</p>
         </div>
@@ -141,9 +142,9 @@ export default function LimitsPage() {
                             </Show>
                           </td>
                           <td>
-                            <span class="status-chip" classList={{ ok: rule.enabled, muted: !rule.enabled }}>
+                            <Chip tone={rule.enabled ? 'ok' : 'neutral'} dot>
                               {rule.enabled ? 'On' : 'Off'}
-                            </span>
+                            </Chip>
                           </td>
                         </tr>
                       )}

@@ -1,0 +1,37 @@
+/* Rate limits and Limits pages: the redesign's look on the existing rl- pieces (phase 8).
+   Scoped to the two pages so the tenant page, which reuses rl- pieces, keeps its own look until
+   the clean-up. Look only: no element, selector or behaviour the pages or e2e rely on changes. */
+
+#panel-ratelimits .rl-section,
+#panel-limits .rl-section { margin-top: var(--space-6); }
+
+#panel-ratelimits .rl-section-head h3,
+#panel-limits .rl-section-head h3 {
+  font-family: var(--font-sans); font-size: var(--text-md); letter-spacing: 0;
+}
+#panel-ratelimits .rl-section-head .sub,
+#panel-limits .rl-section-head .sub { color: var(--muted); }
+#panel-ratelimits .rl-section-head h3 .chip { vertical-align: middle; margin-left: var(--space-1); font-weight: var(--fw-normal); }
+
+/* Status card: the enforce switch and its sub-switch in the Switch primitive's colours. */
+#panel-ratelimits .rl-status { padding: var(--space-4); border-radius: var(--r-lg); background: var(--surface); }
+#panel-ratelimits .rl-status-title { font-family: var(--font-sans); }
+#panel-ratelimits .rl-status-title.off { color: var(--bad); }
+#panel-ratelimits .rl-status-sub { color: var(--muted); }
+#panel-ratelimits .rl-switch .rl-switch-track { background: var(--line); }
+#panel-ratelimits .rl-switch input:checked + .rl-switch-track { background: var(--ok); }
+#panel-ratelimits .rl-switch input:focus-visible + .rl-switch-track { box-shadow: none; outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Tables sit on cards with the shared line colour. */
+#panel-ratelimits .table-wrap,
+#panel-limits .table-wrap { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: none; }
+#panel-ratelimits .data-table th,
+#panel-limits .data-table th { color: var(--muted); }
+
+/* The add-rule form and the live activity cards. */
+#panel-ratelimits .rl-new-rule { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface2); box-shadow: none; }
+#panel-ratelimits .notice .chip { margin-right: var(--space-1); }
+
+/* Tenant limits page */
+#panel-limits .tn-shared { border-radius: var(--r-lg); }
+#panel-limits .tn-shared .eyebrow { color: var(--muted); }

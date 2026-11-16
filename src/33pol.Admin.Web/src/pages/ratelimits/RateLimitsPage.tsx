@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import { Button, Dialog, Field, Select } from '../../components/primitives';
+import { Button, Chip, Dialog, Field, Select } from '../../components/primitives';
 import { IconChevronRight, IconFileText, IconPlus, IconRefresh, IconSearch } from '../../components/icons';
 import {
   fetchRateLimitHelp,
@@ -25,6 +25,7 @@ import { RateLimitRuleDrawer } from './RateLimitRuleDrawer';
 import { RateLimitRulesTable, useRuleSubjectLabel } from './RateLimitRulesTable';
 import { RateLimitSaveBar } from './RateLimitSaveBar';
 import { RateLimitTierDrawer } from './RateLimitTierDrawer';
+import '../../styles/limits.css';
 
 export default function RateLimitsPage() {
   const store = useRateLimitsStore();
@@ -196,7 +197,7 @@ export default function RateLimitsPage() {
     <section class="page" id="panel-ratelimits">
       <header class="page-header">
         <div class="titles">
-          <span class="eyebrow">Policy</span>
+          <p class="eyebrow">Configure</p>
           <h2>Rate limits</h2>
           <p class="page-sub">
             Every limit on the gateway in one list. To work on one team's limits, open it under Tenants.
@@ -223,7 +224,7 @@ export default function RateLimitsPage() {
           <>
             <Show when={store.readOnlyReason()}>
               <p class="notice warn" role="status">
-                <span class="tag muted">read-only</span> {store.readOnlyReason()} Rules can still be inspected.
+                <Chip>read-only</Chip> {store.readOnlyReason()} Rules can still be inspected.
               </p>
             </Show>
 
