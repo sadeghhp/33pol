@@ -1,33 +1,31 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js';
 import { useLocation, useNavigate } from '@solidjs/router';
-import { Alert, Button, ToastContainer } from '../components/primitives';
+import { Alert, Button, Chip, Segmented, ToastContainer } from '../components/primitives';
 import {
   IconActivity,
   IconBarChart,
-  IconBug,
+  IconCpu,
   IconExternalLink,
   IconFileText,
   IconGauge,
-  IconGitBranch,
   IconKey,
   IconLogOut,
   IconMonitor,
-  IconLayers,
   IconMoon,
+  IconSearch,
   IconSettings,
-  IconShield,
   IconSun,
   IconTimer,
   IconUsers,
   IconZap,
 } from '../components/icons';
 import { tabFromPath } from './router';
+import { GROUP_LABELS, sectionOfTab, visibleSections, type Section, type SectionGroup } from './sections';
 import { applyTheme, getStoredTheme, type ThemeMode } from './theme';
 import {
   clearSession,
   dismissGlobalError,
   keyPrefix,
-  persistApiKey,
   signedIn,
   useAuthSignals,
   verifyConnection,
@@ -45,20 +43,22 @@ import { isTenantAdmin, useSession } from '../stores/session';
 import { liveBadgeView } from './liveBadge';
 import { formatNum } from '../domain/format';
 
-/** `tenant`: also for a tenant's own admin key. `tenantOnly`: for such a key and nobody else. */
-const NAV: Array<{ key: string; label: string; path: string; Icon: Component; tenant?: boolean; tenantOnly?: boolean }> = [
-  { key: 'dashboard', label: 'Overview', path: '/dashboard', Icon: IconGauge },
-  { key: 'usage', label: 'Usage & cost', path: '/usage', Icon: IconBarChart, tenant: true },
-  { key: 'routing', label: 'Routing', path: '/routing', Icon: IconGitBranch },
-  { key: 'providers', label: 'Providers', path: '/providers', Icon: IconLayers },
-  { key: 'tenants', label: 'Tenants', path: '/tenants', Icon: IconUsers },
-  { key: 'keys', label: 'API keys', path: '/keys', Icon: IconKey, tenant: true },
-  { key: 'access', label: 'Access grid', path: '/access', Icon: IconShield, tenant: true },
-  { key: 'ratelimits', label: 'Rate limits', path: '/ratelimits', Icon: IconTimer },
-  { key: 'limits', label: 'Limits', path: '/limits', Icon: IconTimer, tenant: true, tenantOnly: true },
-  { key: 'logs', label: 'Logs', path: '/logs', Icon: IconFileText },
-  { key: 'errors', label: 'Errors', path: '/errors', Icon: IconBug },
-  { key: 'settings', label: 'Settings', path: '/settings', Icon: IconSettings },
+const SECTION_ICONS: Record<Section['id'], Component> = {
+  home: IconGauge,
+  logs: IconFileText,
+  models: IconCpu,
+  tenants: IconUsers,
+  limits: IconTimer,
+  usage: IconBarChart,
+  settings: IconSettings,
+};
+
+const GROUP_ORDER: SectionGroup[] = ['watch', 'configure', 'money', 'gateway'];
+
+const THEME_OPTIONS = [
+  { value: 'light' as const, label: 'Light', icon: <span class="icon"><IconSun /></span> },
+  { value: 'dark' as const, label: 'Dark', icon: <span class="icon"><IconMoon /></span> },
+  { value: 'system' as const, label: 'Match system', icon: <span class="icon"><IconMonitor /></span> },
 ];
 
 export function Shell(props: { children: unknown }) {
@@ -75,18 +75,28 @@ export function Shell(props: { children: unknown }) {
   const health = useHealthSignals();
   const { panels, sotun40 } = usePanels();
   const session = useSession();
-  const nav = () => NAV.filter((item) => (isTenantAdmin() ? item.tenant : !item.tenantOnly));
+  const sections = () => visibleSections(isTenantAdmin());
+  const groups = () =>
+    GROUP_ORDER.map((g) => ({ id: g, label: GROUP_LABELS[g], items: sections().filter((s) => s.group === g) })).filter(
+      (g) => g.items.length > 0,
+    );
+  const tab = () => tabFromPath(location.pathname);
+  const currentSection = () => {
+    const id = sectionOfTab(tab())?.id;
+    return sections().find((s) => s.id === id);
+  };
   // 40sotun manages the GPUs every tenant shares: offered to an operator, and only once the gateway said so.
   const showSotun40 = () => sotun40() && session()?.operator === true;
+  const showOpenIn = () => panels().length > 0 || showSotun40();
 
   setVerifyConnection(verifyConnection);
   useConnectionLifecycle();
 
   createEffect(() => {
-    const tab = tabFromPath(location.pathname);
-    setActiveTab(tab);
-    setLogsAutoRefresh(tab === 'logs');
-    if (tab !== 'errors') setErrorsAutoRefresh(false);
+    const t = tab();
+    setActiveTab(t);
+    setLogsAutoRefresh(t === 'logs');
+    if (t !== 'errors') setErrorsAutoRefresh(false);
   });
 
   onMount(() => {
@@ -137,6 +147,7 @@ export function Shell(props: { children: unknown }) {
   const live = () => liveBadgeView(conn());
   const healthLive = () => health.healthLive();
   const healthReady = () => health.healthReady();
+  const whoLabel = () => (isTenantAdmin() ? session()?.tenantName ?? 'tenant' : 'Operator');
 
   return (
     <>
@@ -157,29 +168,33 @@ export function Shell(props: { children: unknown }) {
                   </span>
                 </div>
               </div>
-              <nav class="rail-nav" role="tablist" aria-label="Sections">
-                <For each={nav()}>
-                  {(item) => {
-                    const active = () => tabFromPath(location.pathname) === item.key;
-                    return (
-                      <button
-                        type="button"
-                        role="tab"
-                        id={`tab-${item.key}`}
-                        aria-selected={active()}
-                        class={active() ? 'rail-link active' : 'rail-link'}
-                        onClick={() => navigate(item.path)}
-                      >
-                        <span class="icon"><item.Icon /></span>
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  }}
-                </For>
-              </nav>
-              <Show when={panels().length > 0}>
-                <div class="rail-nav rail-panels" role="group" aria-label="Monitoring">
-                  <span class="rail-group-label">Monitoring</span>
+              <For each={groups()}>
+                {(group) => (
+                  <div class="rail-nav rail-group" role="group" aria-label={group.label}>
+                    <span class="rail-group-label">{group.label}</span>
+                    <For each={group.items}>
+                      {(section) => {
+                        const Icon = SECTION_ICONS[section.id];
+                        const active = () => currentSection()?.id === section.id;
+                        return (
+                          <a
+                            href={`#${section.visible[0].path}`}
+                            id={`section-${section.id}`}
+                            class={active() ? 'rail-link active' : 'rail-link'}
+                            aria-current={active() ? 'page' : undefined}
+                          >
+                            <span class="icon"><Icon /></span>
+                            <span>{section.label}</span>
+                          </a>
+                        );
+                      }}
+                    </For>
+                  </div>
+                )}
+              </For>
+              <Show when={showOpenIn()}>
+                <div class="rail-nav rail-group rail-panels" role="group" aria-label="Open in">
+                  <span class="rail-group-label">Open in</span>
                   <For each={panels()}>
                     {(panel) => (
                       <button
@@ -198,40 +213,35 @@ export function Shell(props: { children: unknown }) {
                       </button>
                     )}
                   </For>
+                  <Show when={showSotun40()}>
+                    <button
+                      type="button"
+                      class="rail-link"
+                      title="Open 40sotun, the GPU and model console, in a new tab"
+                      onClick={() => window.open(SOTUN40_PATH, '_blank', 'noopener')}
+                    >
+                      <span class="icon"><IconExternalLink /></span>
+                      <span>40sotun</span>
+                    </button>
+                  </Show>
                 </div>
               </Show>
-              <Show when={showSotun40()}>
-                <div class="rail-nav rail-panels" role="group" aria-label="GPUs and models">
-                  <span class="rail-group-label">GPUs and models</span>
-                  <button
-                    type="button"
-                    class="rail-link"
-                    title="Open 40sotun, the GPU and model console, in a new tab"
-                    onClick={() => window.open(SOTUN40_PATH, '_blank', 'noopener')}
-                  >
-                    <span class="icon"><IconExternalLink /></span>
-                    <span>40sotun</span>
-                  </button>
-                </div>
-              </Show>
-            </div>
-            <div class="rail-foot">
-              <div class="theme-switch" role="group" aria-label="Theme">
-                <button type="button" class={theme() === 'light' ? 'active' : ''} aria-pressed={theme() === 'light'} onClick={() => setThemeMode('light')} title="Light">
-                  <span class="icon"><IconSun /></span>
-                </button>
-                <button type="button" class={theme() === 'dark' ? 'active' : ''} aria-pressed={theme() === 'dark'} onClick={() => setThemeMode('dark')} title="Dark">
-                  <span class="icon"><IconMoon /></span>
-                </button>
-                <button type="button" class={theme() === 'system' ? 'active' : ''} aria-pressed={theme() === 'system'} onClick={() => setThemeMode('system')} title="Match system">
-                  <span class="icon"><IconMonitor /></span>
-                </button>
-              </div>
             </div>
           </aside>
 
           <div class="app-main">
             <header class="topbar">
+              <button
+                type="button"
+                class="topbar-search"
+                disabled
+                title="Search arrives in a later release"
+                aria-label="Search everything (coming soon)"
+              >
+                <span class="icon"><IconSearch /></span>
+                <span class="topbar-search-text">Find a key, tenant, model, setting or request ID</span>
+                <kbd class="kbd">Ctrl K</kbd>
+              </button>
               <div class="vitals">
                 <span class={live().className} title={live().title} role="status">
                   <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
@@ -277,14 +287,24 @@ export function Shell(props: { children: unknown }) {
                 </Show>
               </div>
               <div class="topbar-right">
-                <Show when={isTenantAdmin()}>
-                  <span class="key-tag" title="This key manages one tenant.">
-                    <span class="vc-label">tenant</span> <code>{session()?.tenantName}</code>
-                  </span>
-                </Show>
-                <span class="key-tag">
-                  <span class="vc-label">key</span> <code>{keyPrefix()}</code>
-                </span>
+                {/* The change tray's button goes here (console redesign, phase 1). */}
+                <div class="topbar-tray-slot" data-slot="change-tray" />
+                <Segmented
+                  class="theme-switch"
+                  label="Theme"
+                  iconOnly
+                  options={THEME_OPTIONS}
+                  value={theme()}
+                  onChange={setThemeMode}
+                />
+                <Chip
+                  tone="accent"
+                  mono
+                  class="key-tag"
+                  title={isTenantAdmin() ? 'This key manages one tenant.' : 'An operator key: the whole gateway.'}
+                >
+                  {keyPrefix()} · {whoLabel()}
+                </Chip>
                 <button type="button" class="icon-btn" title="Change key" aria-label="Change key" onClick={() => setShowChangeKey((v) => !v)}>
                   <span class="icon"><IconKey /></span>
                 </button>
@@ -325,6 +345,24 @@ export function Shell(props: { children: unknown }) {
             </Show>
 
             <main class="page-content" role="main" data-solid-root>
+              <Show when={(currentSection()?.visible.length ?? 0) > 1}>
+                <div class="section-tabs" role="tablist" aria-label={`${currentSection()!.label} pages`}>
+                  <For each={currentSection()!.visible}>
+                    {(page) => (
+                      <button
+                        type="button"
+                        role="tab"
+                        id={`tab-${page.key}`}
+                        aria-selected={tab() === page.key}
+                        class={tab() === page.key ? 'tab active' : 'tab'}
+                        onClick={() => navigate(page.path)}
+                      >
+                        {page.label}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
               {props.children as never}
             </main>
           </div>

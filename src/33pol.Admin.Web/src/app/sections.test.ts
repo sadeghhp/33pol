@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { SECTIONS, sectionOfTab, visibleSections } from './sections';
+import { tabFromPath } from './router';
+
+const labels = (tenantAdmin: boolean) => visibleSections(tenantAdmin).map((s) => s.label);
+const pages = (tenantAdmin: boolean) => visibleSections(tenantAdmin).flatMap((s) => s.visible.map((p) => p.label));
+
+describe('sections', () => {
+  it('operatorSeesAllSevenSectionsInRailOrder', () => {
+    expect(labels(false)).toEqual(['Home', 'Logs and errors', 'Models and GPUs', 'Tenants and keys', 'Limits', 'Usage and cost', 'Settings']);
+  });
+
+  it('operatorKeepsEveryPageOfTheOldMenu', () => {
+    expect(pages(false).sort()).toEqual(
+      ['Access grid', 'API keys', 'Errors', 'Logs', 'Overview', 'Providers', 'Rate limits', 'Routing', 'Settings', 'Tenants', 'Usage & cost'].sort(),
+    );
+  });
+
+  it('tenantAdminKeySeesOnlyItsOldPages', () => {
+    // Same four pages as before the redesign: Usage, API keys, Access grid, Limits.
+    expect(labels(true)).toEqual(['Tenants and keys', 'Limits', 'Usage and cost']);
+    expect(pages(true)).toEqual(['API keys', 'Access grid', 'Limits', 'Usage & cost']);
+  });
+
+  it('everyRoutedPageBelongsToOneSection', () => {
+    for (const path of ['/dashboard', '/errors', '/logs', '/routing', '/models', '/backends', '/providers/abc', '/tenants/t1', '/keys', '/access', '/ratelimits', '/limits', '/usage', '/settings']) {
+      expect(sectionOfTab(tabFromPath(path)), path).toBeDefined();
+    }
+    const keys = SECTIONS.flatMap((s) => s.pages.map((p) => p.key));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

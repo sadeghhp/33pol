@@ -39,6 +39,8 @@ assets are self-hosted fonts only (Alpine is not published).
 4. The key is persisted in **`localStorage`** under `33pol-admin-key` — only after the gateway has accepted it. A candidate key from **Connect** / **Change key** is verified first (`GET /admin/api/config/status` with the candidate in the header); a rejected candidate is reported and the previous working key stays in place.
 5. **Invalid key** is set only by a `401`. A transient failure of the periodic session check (network blip, 5xx) marks the session *degraded* and keeps polling so the page recovers on its own.
 
+**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs is Routing and Providers; Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
+
 **Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/models` and `#/backends` redirect to **Routing** (Models / Backends sub-tabs). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
 
 ## Information architecture
@@ -71,7 +73,7 @@ access there. It cannot read or change any limit but its own, and it cannot read
 
 ### Monitoring panels (Grafana, Prometheus)
 
-The rail has a **Monitoring** group with a link per panel the gateway is configured to serve. Each
+The rail has an **Open in** group with a link per panel the gateway is configured to serve. Each
 opens in a new tab on the gateway's own address:
 
 | Panel | Path | Upstream setting (compose variable) |
@@ -109,7 +111,7 @@ the console's CSP: see the threat model below.
 
 ### 40sotun (GPUs and models)
 
-The rail shows a **40sotun** link, under **GPUs and models**, to an operator key when the GPU and
+The rail shows a **40sotun** link, under **Open in**, to an operator key when the GPU and
 model console is deployed beside the gateway. It opens `/admin/40sotun/` in a new tab.
 
 40sotun is not a panel. The gateway does not forward to it and holds no setting for it: the edge
