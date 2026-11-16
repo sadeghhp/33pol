@@ -21,10 +21,12 @@ import { reloadRouting } from './routing';
  */
 
 const [requests, setRequests] = createSignal<Map<string, number> | null>(null);
+/** The gateway's uptime when the counts were read: the 24 h window is in memory and restarts with it. */
+const [requestsUptimeSeconds, setRequestsUptimeSeconds] = createSignal<number | null>(null);
 const [providerAccess, setProviderAccess] = createSignal<Record<string, ProviderTenantRow[]>>({});
 
 export function useModelsAndGpusStore() {
-  return { requests, providerAccess };
+  return { requests, requestsUptimeSeconds, providerAccess };
 }
 
 /** Requests per model over the last 24 h, from the gateway's summary. Absent figures leave the column empty. */
@@ -32,8 +34,11 @@ export async function loadModelRequests(): Promise<void> {
   try {
     const summary = await apiClient.apiJson<Record<string, unknown>>('/admin/api/summary');
     setRequests(requestsByModel(summary));
+    const up = Number(summary?.uptimeSeconds);
+    setRequestsUptimeSeconds(Number.isFinite(up) && up > 0 ? up : null);
   } catch {
     setRequests(null);
+    setRequestsUptimeSeconds(null);
   }
 }
 

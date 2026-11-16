@@ -188,3 +188,29 @@ export function rangeDaysLabel(from: string, to: string): string {
   const days = Math.round((end - start) / DAY_MS) + 1;
   return `${days} ${days === 1 ? 'day' : 'days'}`;
 }
+
+export interface CostSplit {
+  /** Billed by a paid provider: money that leaves the company. */
+  paid: number;
+  /** Self-hosted models at their internal rate card: a chargeback figure, not a bill. */
+  internal: number;
+}
+
+/**
+ * The range's cost split by who is paid. The $78,671 "Cost, 30 days" on gpu1 was nearly all
+ * self-hosted tokens at an internal rate while paid providers cost $38, and the tile read as a
+ * bill. Null when the rollup rows do not add up to the report's total (a capped or partial
+ * rollup), so a wrong split is never shown.
+ */
+export function costSplit(rows: readonly UsageRow[], paidModelIds: ReadonlySet<string>, total: number): CostSplit | null {
+  let paid = 0;
+  let internal = 0;
+  for (const row of rows) {
+    const cost = num(row.totalCost ?? row.cost);
+    if (paidModelIds.has(String(row.modelId ?? row.model ?? ''))) paid += cost;
+    else internal += cost;
+  }
+  const sum = paid + internal;
+  if (!(total > 0) || Math.abs(sum - total) > Math.max(0.01, total * 0.005)) return null;
+  return { paid, internal };
+}

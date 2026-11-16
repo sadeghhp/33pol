@@ -3,7 +3,16 @@ import { Button, Chip, Segmented } from '../../components/primitives';
 import { IconCpu, IconExternalLink, IconPlus, IconSearch } from '../../components/icons';
 import { formatNum } from '../../domain/format';
 import { filterCatalog, type CatalogFilter, type CatalogRow, type SourceFilter, type StateFilter } from '../../domain/modelsCatalog';
-import { isStaged, modelEditChangeId, modelStateChangeId } from '../../stores/modelsAndGpus';
+import { isStaged, modelEditChangeId, modelStateChangeId, useModelsAndGpusStore } from '../../stores/modelsAndGpus';
+
+const store = useModelsAndGpusStore();
+
+/** "12m", "3h 20m": how long ago the gateway restarted. */
+function uptimeText(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${Math.max(1, m)}m`;
+}
 import type { ModelActions } from './ModelsAndGpusPage';
 
 const SOURCES: Array<{ value: SourceFilter; label: string }> = [
@@ -36,6 +45,19 @@ export function ModelsTab(props: {
 }) {
   const shown = () => filterCatalog(props.rows, props.filter);
   const anyRequests = () => props.rows.some((r) => r.requests24h !== null);
+  // The 24 h counts live in memory and restart with the gateway: after a restart ten minutes ago,
+  // "Requests, 24 h" showed 756 for a model taking over a request a second.
+  const sinceRestart = () => {
+    const up = store.requestsUptimeSeconds();
+    return up !== null && up < 86_400 ? up : null;
+  };
+  const requestsHeading = () => (sinceRestart() !== null ? 'Requests since restart' : 'Requests, 24 h');
+  const requestsTitle = () => {
+    const up = sinceRestart();
+    return up === null
+      ? "Requests in the last 24 hours, from the gateway's summary"
+      : `Requests since the gateway restarted ${uptimeText(up)} ago: the 24-hour counts are kept in memory. Usage and cost has the full history.`;
+  };
 
   return (
     <>
@@ -73,6 +95,14 @@ export function ModelsTab(props: {
       <Show when={shown().length > 0}>
         <div class="table-wrap">
           <table class="data-table t-catalog">
+            {/* Without a colgroup each of the nine columns got an equal 11%, and the model id, the
+                one thing a row is about, was cut to "bge-reranker-v2…". */}
+            <colgroup>
+              <col class="mg-c-model" /><col class="mg-c-source" /><col class="mg-c-kind" /><col class="mg-c-where" />
+              <col class="mg-c-health" /><col class="mg-c-price" /><col class="mg-c-tenants" />
+              <Show when={anyRequests()}><col class="mg-c-requests" /></Show>
+              <col class="mg-c-actions" />
+            </colgroup>
             <thead>
               <tr>
                 <th>Model</th>
@@ -80,10 +110,15 @@ export function ModelsTab(props: {
                 <th>Kind</th>
                 <th>Where it runs</th>
                 <th>Health</th>
-                <th class="num">Price in/out (1M)</th>
+                <th
+                  class="num"
+                  title="Price per million: input/output tokens, or audio seconds (transcription) and characters (speech)"
+                >
+                  Price per 1M
+                </th>
                 <th>Tenants allowed</th>
                 <Show when={anyRequests()}>
-                  <th class="num" title="Requests in the last 24 hours, from the gateway's summary">Requests, 24 h</th>
+                  <th class="num" title={requestsTitle()}>{requestsHeading()}</th>
                 </Show>
                 <th class="cell-actions"><span class="sr-only">Actions</span></th>
               </tr>
@@ -132,13 +167,26 @@ export function ModelsTab(props: {
                         <Show
                           when={row.stopped}
                           fallback={
-                            <Button variant="ghost" size="sm" title="Stop model" aria-label="Stop model" onClick={() => props.actions.stageState(row.id, 'stop')}>
-                              Stop
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title={row.paid ? 'Stop offering this paid model: staged in the change tray' : 'Stop serving this model: staged in the change tray'}
+                              aria-label="Stop model"
+                              onClick={() => props.actions.stageState(row.id, 'stop')}
+                            >
+                              {/* Nothing runs on our GPUs for a paid model, so "Stop" read as if it would. */}
+                              {row.paid ? 'Disable' : 'Stop'}
                             </Button>
                           }
                         >
-                          <Button variant="ghost" size="sm" title="Start model" aria-label="Start model" onClick={() => props.actions.stageState(row.id, 'start')}>
-                            Start
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title={row.paid ? 'Offer this paid model again: staged in the change tray' : 'Start serving this model: staged in the change tray'}
+                            aria-label="Start model"
+                            onClick={() => props.actions.stageState(row.id, 'start')}
+                          >
+                            {row.paid ? 'Enable' : 'Start'}
                           </Button>
                         </Show>
                       </span>

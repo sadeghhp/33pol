@@ -585,14 +585,23 @@ select { appearance: none;
   background-repeat: no-repeat; background-position: right 0.6rem center; padding-right: 2rem;
 }
 
-.key-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.key-row input { flex: 1; min-width: 12rem; }
+/* The key field and its show/hide button. Not `.key-row`: that name is also the Tenants card's
+   three-column grid row below, whose padding and columns squeezed the sign-in field. */
+.key-input-row { display: flex; flex-wrap: nowrap; gap: var(--space-2); align-items: center; }
+.key-input-row input { flex: 1; min-width: 0; }
 
 .toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
   margin-bottom: var(--space-4);
 }
 .toolbar .spacer { flex: 1; }
+/* A hairline between the everyday buttons and one that removes data. */
+.toolbar-sep { width: 1px; align-self: stretch; margin: 0 var(--space-1); background: var(--line); }
+/* A button that opens a "really remove this?" dialog: quiet at rest, red only on hover and focus,
+   so it is not the loudest thing in the toolbar. The dialog's own button carries the full red. */
+.action.ghost.is-destructive { color: var(--muted); }
+.action.ghost.is-destructive:not(:disabled):hover,
+.action.ghost.is-destructive:focus-visible { color: var(--bad); background: var(--badSoft); }
 
 /* A row of labelled filters above a table, or of paired fields inside a drawer. Fields share the
    row and wrap; none grows past a comfortable input width. */
@@ -809,38 +818,42 @@ table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); table
 .share-cell .load-track { flex: 1; min-width: 4rem; }
 .share-pct { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; min-width: 3rem; text-align: right; }
 .t-logs          { min-width: 46rem; }
-.t-errors        { min-width: 62rem; }
+.t-errors        { min-width: 68rem; }
 
 /* Column widths live here, not in a style attribute on <col>: the console is served with
    `style-src 'self'`, and Solid writes a static style into the template HTML, where the
    browser refuses it. Every column then fell back to an equal share. */
-.t-errors col:nth-child(1) { width: 13%; }
-.t-errors col:nth-child(2) { width: 9%; }
-.t-errors col:nth-child(3) { width: 8%; }
-.t-errors col:nth-child(4) { width: 28%; }
-.t-errors col:nth-child(5) { width: 14%; }
-.t-errors col:nth-child(6) { width: 7%; }
-.t-errors col:nth-child(7) { width: 11%; }
-.t-errors col:nth-child(8) { width: 10%; }
+/* Last seen holds a one-line `2026-11-16 16:33:43`; Code and Endpoint were cut to "model_not_fo…"
+   and "POST /v1/ch…", so they take from Message, which wraps. */
+.t-errors col:nth-child(1) { width: 14%; }
+.t-errors col:nth-child(2) { width: 8%; }
+.t-errors col:nth-child(3) { width: 6%; }
+.t-errors col:nth-child(4) { width: 26%; }
+.t-errors col:nth-child(5) { width: 13%; }
+.t-errors col:nth-child(6) { width: 6%; }
+.t-errors col:nth-child(7) { width: 13%; }
+.t-errors col:nth-child(8) { width: 14%; }
 /* An operator sees a Tenant column after the prefix, which shifts every later column by one,
    so that layout is spelled out on its own. */
-.t-logs col:nth-child(1) { width: 13%; }
-.t-logs col:nth-child(2) { width: 12%; }
-.t-logs col:nth-child(3) { width: 20%; }
-.t-logs col:nth-child(4) { width: 43%; }
+.t-logs col:nth-child(1) { width: 14%; }
+.t-logs col:nth-child(2) { width: 10%; }
+.t-logs col:nth-child(3) { width: 17%; }
+.t-logs col:nth-child(4) { width: 47%; }
 .t-logs col:nth-child(5) { width: 12%; }
+/* The free-text columns (route, model, cost center) get the room: at 1440px they were cut to
+   "/v1/chat/…", "DeepSeek-V4…" and "easy-pr…" while Status and the numbers had space to spare. */
 .t-requests col:nth-child(1) { width: 3%; }
 .t-requests col:nth-child(2) { width: 6%; }
-.t-requests col:nth-child(3) { width: 9%; }
-.t-requests col:nth-child(4) { width: 14%; }
-.t-requests col:nth-child(5) { width: 11%; }
-.t-requests col:nth-child(6) { width: 9%; }
-.t-requests col:nth-child(7) { width: 11%; }
-.t-requests col:nth-child(8) { width: 9%; }
-.t-requests col:nth-child(9) { width: 9%; }
+.t-requests col:nth-child(3) { width: 8%; }
+.t-requests col:nth-child(4) { width: 16%; }
+.t-requests col:nth-child(5) { width: 15%; }
+.t-requests col:nth-child(6) { width: 10%; }
+.t-requests col:nth-child(7) { width: 8%; }
+.t-requests col:nth-child(8) { width: 8%; }
+.t-requests col:nth-child(9) { width: 8%; }
 .t-requests col:nth-child(10) { width: 6%; }
 .t-requests col:nth-child(11) { width: 5%; }
-.t-requests col:nth-child(12) { width: 8%; }
+.t-requests col:nth-child(12) { width: 7%; }
 .t-usage-rollups col:nth-child(1) { width: 12%; }
 .t-usage-rollups col:nth-child(2) { width: 24%; }
 .t-usage-rollups col:nth-child(3) { width: 20%; }
@@ -865,10 +878,12 @@ thead th {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
-  /* Headers wrap instead of clipping: with fixed column widths a long label like
-     "Price in/out (1M)" would otherwise lose its tail. */
+  /* Headers wrap at spaces instead of clipping, but never inside a word: `break-word` turned a
+     squeezed "Models" into "MODE / LS". A column too narrow for its longest word needs a wider
+     colgroup share, not a broken label. */
   line-height: 1.35;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
+  word-break: keep-all;
 }
 
 th, td {
@@ -1137,7 +1152,7 @@ tr.request-detail-row td { background: var(--bg); padding-top: 0.75rem; }
 }
 .auth-gate .lede { margin: 0 0 var(--space-5); font-size: var(--text-sm); color: var(--muted); }
 .auth-gate label { margin-top: var(--space-2); }
-.auth-gate .key-row { margin-bottom: var(--space-4); }
+.auth-gate .key-input-row { margin-bottom: var(--space-4); }
 .auth-gate > button.action { width: 100%; }
 
 /* ================================================================

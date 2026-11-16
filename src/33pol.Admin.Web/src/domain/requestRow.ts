@@ -117,11 +117,17 @@ export function requestRowClass(r: RequestRowFields): string {
   return r.errorCode ? 'row-error' : '';
 }
 
+/**
+ * Below this many completion tokens a rate says nothing about the model's speed: a 1-token answer
+ * over 1.4 s read as "0.7 tok/s", which is the prompt's processing time, not output throughput.
+ */
+export const MIN_TOKENS_FOR_RATE = 5;
+
 export function tokensPerSecText(r: RequestRowFields): string {
   if (r.isInFlight) return '…';
   const completion = Number(r.completionTokens ?? 0);
   const elapsed = Number(r.durationMs ?? 0);
-  if (!(completion > 0) || !(elapsed > 0)) return '—';
+  if (!(completion >= MIN_TOKENS_FOR_RATE) || !(elapsed > 0)) return '—';
   const rate = completion / (elapsed / 1000);
   return rate.toFixed(rate < 10 ? 1 : 0);
 }

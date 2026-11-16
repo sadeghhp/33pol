@@ -196,9 +196,22 @@ export function tenantSlugs(policyBody: Rec | null, tenantsBody: Rec | null): Ma
 }
 
 /** A rejection key is a tenant id, sometimes followed by `|model`; show the slug where known. */
-function nameSubject(key: string, slugs: ReadonlyMap<string, string>): string {
+/**
+ * The rate limiter's buckets for callers with no tenant (RateLimitPartition): requests that failed
+ * authentication, and keyless calls to public models, each keyed by the client's address. Shown
+ * under "By tenant" as `authfail:172.18.0.7`, which read as a tenant's name.
+ */
+const UNTENANTED_PREFIXES: Array<[string, string]> = [
+  ['authfail:', 'failed sign-ins from'],
+  ['anon:', 'no key, from'],
+];
+
+export function nameSubject(key: string, slugs: ReadonlyMap<string, string>): string {
   const [id, ...rest] = key.split('|');
-  const who = slugs.get(id) ?? (id.length > 20 && /^[0-9a-f-]+$/i.test(id) ? `${id.slice(0, 8)}…` : id);
+  const prefixed = UNTENANTED_PREFIXES.find(([p]) => id.startsWith(p));
+  const who = prefixed
+    ? `${prefixed[1]} ${id.slice(prefixed[0].length)}`
+    : slugs.get(id) ?? (id.length > 20 && /^[0-9a-f-]+$/i.test(id) ? `${id.slice(0, 8)}…` : id);
   return rest.length ? `${who} → ${rest.join('|')}` : who;
 }
 

@@ -30,6 +30,12 @@ describe('requestRow', () => {
     expect(tokensPerSecText({ completionTokens: 0, durationMs: 1000 })).toBe('—');
   });
 
+  it('tokensPerSecText_hidesTheRateOfAFewTokens', () => {
+    // One token over 1.45 s is the prompt's processing time, not output speed.
+    expect(tokensPerSecText({ completionTokens: 1, durationMs: 1450 })).toBe('—');
+    expect(tokensPerSecText({ completionTokens: 4, durationMs: 1000 })).toBe('—');
+  });
+
   it('shortRequestId_truncatesToEight', () => {
     expect(shortRequestId('req_849ee9eb')).toBe('req_849e');
     expect(shortRequestId(undefined)).toBe('—');

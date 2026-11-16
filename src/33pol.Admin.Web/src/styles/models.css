@@ -3,6 +3,16 @@
 #panel-models-and-gpus .sub-nav { margin-bottom: var(--space-4); }
 #panel-models-and-gpus .toolbar { flex-wrap: wrap; }
 
+.t-catalog { min-width: 60rem; }
+.t-catalog .mg-c-model { width: 21%; }
+.t-catalog .mg-c-source { width: 11%; }
+.t-catalog .mg-c-kind { width: 10%; }
+.t-catalog .mg-c-where { width: 13%; }
+.t-catalog .mg-c-health { width: 8%; }
+.t-catalog .mg-c-price { width: 11%; }
+.t-catalog .mg-c-tenants { width: 12%; }
+.t-catalog .mg-c-requests { width: 8%; }
+.t-catalog .mg-c-actions { width: 6%; }
 .t-catalog .click-row { cursor: pointer; }
 .t-catalog .click-row:hover td { background: var(--surface2); }
 .mg-model-link { padding: 0; background: none; border: 0; cursor: pointer; color: inherit; text-align: left; }

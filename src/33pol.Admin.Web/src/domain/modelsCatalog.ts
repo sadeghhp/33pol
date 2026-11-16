@@ -8,7 +8,33 @@
 import type { TenantMatrix } from './accessMatrix';
 import type { DriftReport } from './drift';
 import type { HostGpus } from './gpuCards';
-import { formatModelPrice, isPaidProvider, normalizeModelItem, providerName, SELF_HOSTED, type ModelRow } from './routingModels';
+import {
+  formatModelPrice,
+  isPaidProvider,
+  normalizeModelItem,
+  providerName,
+  SELF_HOSTED,
+  type ModelPricing,
+  type ModelRow,
+} from './routingModels';
+
+/**
+ * What a speech model's "input token" is billed as (SpeechUsageParser): audio seconds for a
+ * transcription, characters for synthesis. They have no output side, so "$71.67/$0" under a
+ * "per 1M tokens" heading read as a token price 70× the others.
+ */
+const SPEECH_UNITS: Record<string, string> = {
+  'audio-transcription': 'audio sec',
+  'speech-synthesis': 'chars',
+};
+
+/** The Models table's price cell: `$0.15/$0.6` for tokens, `$71.67 / 1M audio sec` for speech. */
+export function catalogPriceText(pricing: ModelPricing | null, modelType: string | null | undefined, paid: boolean): string {
+  if (!pricing) return paid ? 'no price' : '—';
+  const unit = SPEECH_UNITS[String(modelType ?? '')];
+  if (unit) return `$${Number(pricing.inputPricePerMillionTokens)} / 1M ${unit}`;
+  return formatModelPrice(pricing);
+}
 
 /** One row of `GET /admin/api/backends` (BackendAdminDto), the fields the page shows. */
 export interface BackendRow {
@@ -237,7 +263,7 @@ export function buildCatalog(input: CatalogInput): CatalogRow[] {
         backends,
         health: modelHealth(stopped, backends),
         where: whereItRuns(model, backends, input.drift ?? null, input.gpuHosts ?? []),
-        price: model.pricing ? formatModelPrice(model.pricing) : paid ? 'no price' : '—',
+        price: catalogPriceText(model.pricing, kindValue, paid),
         tenants: input.matrix ? tenantsAllowed(model.id, input.matrix) : null,
         requests24h: input.requests && input.requests.size > 0 ? (input.requests.get(model.id) ?? 0) : null,
       };

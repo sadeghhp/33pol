@@ -14,6 +14,8 @@ export interface StatTileProps {
   /** Makes the whole tile a button, e.g. to open the page behind the number. */
   onClick?: () => void;
   class?: string;
+  /** What the number counts, on hover. */
+  title?: string;
 }
 
 /** One number with its name: a vital on Home, a figure on a tenant's summary. */
@@ -31,9 +33,9 @@ export function StatTile(props: StatTileProps) {
   return (
     <Show
       when={props.onClick}
-      fallback={<div class={`stat-tile ${props.class ?? ''}`.trim()}>{body()}</div>}
+      fallback={<div class={`stat-tile ${props.class ?? ''}`.trim()} title={props.title}>{body()}</div>}
     >
-      <button type="button" class={`stat-tile is-actionable ${props.class ?? ''}`.trim()} onClick={() => props.onClick?.()}>
+      <button type="button" class={`stat-tile is-actionable ${props.class ?? ''}`.trim()} title={props.title} onClick={() => props.onClick?.()}>
         {body()}
       </button>
     </Show>

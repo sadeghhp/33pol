@@ -29,6 +29,21 @@
 .attention-item.is-critical .home-attention-dot { background: var(--bad); }
 .home-attention-list .attention-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 
+/* A phone: the text takes the row and the chip and buttons wrap under it, instead of squeezing the
+   title to one word a line. */
+@media (max-width: 720px) {
+  .home-attention-list .attention-item { flex-wrap: wrap; align-items: flex-start; }
+  .home-attention-list .attention-body { flex: 1 1 calc(100% - 2rem); }
+  .home-attention-list .attention-actions { flex-wrap: wrap; margin-left: calc(0.6rem + var(--space-3)); }
+}
+
+/* The page's own toolbar (window, live, refresh, pause, wallboard) is `flex: 0 0 auto` beside the
+   title on a wide screen; on a narrow one it takes its own line and wraps, rather than pushing the
+   page 270px wider than a phone. */
+@media (max-width: 860px) {
+  .overview-page .page-header .page-actions { flex: 1 1 100%; justify-content: flex-start; }
+}
+
 /* Shared card head on Home */
 .home-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .home-card-head h3 { margin: 0; }

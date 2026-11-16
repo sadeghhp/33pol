@@ -3,7 +3,7 @@ import { Button, Field, Select } from '../../components/primitives';
 import { IconCheck, IconX } from '../../components/icons';
 import type { AccessCheckResult } from '../../domain/keyGrants';
 import { explainAccessCheck, type RefusalExplanation } from '../../domain/refusalCheck';
-import { keyDisplayName, keyStatusOf } from '../../domain/tenantKeys';
+import { keyDisplayName, keyPickerOptions, keyStatusOf } from '../../domain/tenantKeys';
 import { apiClient } from '../../stores/auth';
 import { activateKeysPage, tenantHeaders, useKeysStore } from '../../stores/keys';
 import { useModelOptions } from '../../stores/modelOptions';
@@ -29,21 +29,7 @@ export function RefusalCheck(props: { navigate: (path: string) => void }) {
     void models.load();
   });
 
-  const keyOptions = createMemo(() => [
-    { value: '', label: 'Pick a key' },
-    ...keys
-      .allRows()
-      .filter((r) => keyStatusOf(r) !== 'archived')
-      .map((r) => {
-        const tenant = String(r.tenantSlug || r.tenantName || '');
-        const status = keyStatusOf(r);
-        return {
-          value: String(r.id ?? ''),
-          label: `${keyDisplayName(r)}${tenant ? ` · ${tenant}` : ''}${status !== 'active' ? ` (${status})` : ''}`,
-        };
-      })
-      .sort((a, b) => a.label.localeCompare(b.label)),
-  ]);
+  const keyOptions = createMemo(() => [{ value: '', label: 'Pick a key' }, ...keyPickerOptions(keys.allRows())]);
   const providerNames = createMemo(() =>
     Object.fromEntries(providers.providers().map((p) => [p.provider, p.displayName])),
   );

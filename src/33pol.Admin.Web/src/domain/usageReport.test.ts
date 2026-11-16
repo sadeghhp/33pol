@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  costSplit,
   DEFAULT_ROLLUP_SORT,
   axisLabelIndexes,
   compactNumber,
@@ -122,5 +123,24 @@ describe('labels', () => {
     expect(compactNumber('x')).toBe('—');
     expect(rangeDaysLabel('2026-11-01', '2026-11-30')).toBe('30 days');
     expect(rangeDaysLabel('2026-11-16', '2026-11-16')).toBe('1 day');
+  });
+});
+
+describe('costSplit', () => {
+  const rows = [
+    { modelId: 'DeepSeek-V4.1-Flash', totalCost: 900 },
+    { modelId: 'openai/gpt-6.1-terra-pro', totalCost: 30 },
+    { modelId: 'nova-3', totalCost: 8 },
+  ];
+  const paid = new Set(['openai/gpt-6.1-terra-pro', 'nova-3']);
+
+  it('splitsPaidProvidersFromSelfHostedInternalRates', () => {
+    expect(costSplit(rows, paid, 938)).toEqual({ paid: 38, internal: 900 });
+  });
+
+  it('showsNoSplitWhenTheRowsDoNotAddUpToTheTotal', () => {
+    // A capped rollup: a split of part of the range would be wrong.
+    expect(costSplit(rows, paid, 5000)).toBeNull();
+    expect(costSplit([], paid, 0)).toBeNull();
   });
 });

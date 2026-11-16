@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js';
+import { For, Show, Suspense, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js';
 import { useLocation, useNavigate } from '@solidjs/router';
 import { Alert, Button, Chip, Segmented, ToastContainer } from '../components/primitives';
 import {
@@ -64,6 +64,20 @@ const SECTION_ICONS: Record<Section['id'], Component> = {
 };
 
 const GROUP_ORDER: SectionGroup[] = ['watch', 'configure', 'money', 'gateway'];
+
+/** The shape of a page (title, a row of tiles, a table) while its code loads. */
+function PageSkeleton() {
+  return (
+    <div class="page-skeleton" role="status" aria-label="Loading the page">
+      <span class="sk sk-eyebrow" />
+      <span class="sk sk-title" />
+      <div class="sk-tiles">
+        <span class="sk sk-tile" /><span class="sk sk-tile" /><span class="sk sk-tile" /><span class="sk sk-tile" />
+      </div>
+      <span class="sk sk-block" />
+    </div>
+  );
+}
 
 const THEME_OPTIONS = [
   { value: 'light' as const, label: 'Light', icon: <span class="icon"><IconSun /></span> },
@@ -211,6 +225,7 @@ export function Shell(props: { children: unknown }) {
                             id={`section-${section.id}`}
                             class={active() ? 'rail-link active' : 'rail-link'}
                             aria-current={active() ? 'page' : undefined}
+                            title={section.label}
                           >
                             <span class="icon"><Icon /></span>
                             <span>{section.label}</span>
@@ -293,8 +308,15 @@ export function Shell(props: { children: unknown }) {
                   </span>
                 </Show>
                 <Show when={Number(s()?.totalErrors ?? 0) > 0}>
-                  <button type="button" class="vital-chip is-fail is-actionable" onClick={() => navigate('/errors')}>
-                    <span class="vc-value">{totalErrors()}</span> <span class="vc-label">errors</span>
+                  {/* A running total kept across restarts, not a current rate: neutral, and said so, so it is
+                      not read against Home's "errors, last 5 min". */}
+                  <button
+                    type="button"
+                    class="vital-chip is-actionable"
+                    title="Every error the gateway has counted since its counters were last cleared; they survive a restart. Home shows the last few minutes. Open Logs and errors."
+                    onClick={() => navigate('/errors')}
+                  >
+                    <span class="vc-value">{totalErrors()}</span> <span class="vc-label">errors in total</span>
                   </button>
                 </Show>
               </div>
@@ -319,8 +341,8 @@ export function Shell(props: { children: unknown }) {
                 <button type="button" class="icon-btn" title="Change key" aria-label="Change key" onClick={() => setShowChangeKey((v) => !v)}>
                   <span class="icon"><IconKey /></span>
                 </button>
-                <Button variant="ghost" size="sm" onClick={() => { closePanelSession(); clearSession(); navigate('/dashboard'); }}>
-                  <span class="icon"><IconLogOut /></span> Sign out
+                <Button variant="ghost" size="sm" title="Sign out" onClick={() => { closePanelSession(); clearSession(); navigate('/dashboard'); }}>
+                  <span class="icon"><IconLogOut /></span> <span class="hide-narrow">Sign out</span>
                 </Button>
               </div>
             </header>
@@ -328,7 +350,7 @@ export function Shell(props: { children: unknown }) {
             <Show when={showChangeKey()}>
               <div class="card change-key-panel">
                 <label for="header-apiKey">Admin API key</label>
-                <div class="key-row">
+                <div class="key-input-row">
                   <input
                     id="header-apiKey"
                     type={showKey() ? 'text' : 'password'}
@@ -374,7 +396,9 @@ export function Shell(props: { children: unknown }) {
                   </For>
                 </div>
               </Show>
-              {props.children as never}
+              {/* Pages are lazy chunks: without a fallback the page area stayed blank for a second on every
+                  first visit, which read as broken. */}
+              <Suspense fallback={<PageSkeleton />}>{props.children as never}</Suspense>
             </main>
           </div>
         </div>

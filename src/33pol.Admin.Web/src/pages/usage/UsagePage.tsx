@@ -9,6 +9,7 @@ import {
   axisLabelIndexes,
   compactNumber,
   costCenterSuggestions,
+  costSplit,
   dailyUsageSeries,
   formatLocalTime,
   formatUtcTime,
@@ -21,6 +22,7 @@ import {
   type RollupSort,
   type RollupSortKey,
 } from '../../domain/usageReport';
+import { keyPickerOptions } from '../../domain/tenantKeys';
 import { fetchAllKeys, type TenantOption } from '../../stores/keys';
 import { useModelOptions } from '../../stores/modelOptions';
 import { loadProviders, useProvidersStore } from '../../stores/providers';
@@ -103,12 +105,11 @@ export default function UsagePage() {
   ]);
   const keyOptions = createMemo(() => {
     const tenant = store.tenantId();
-    const rows = keys()
-      .filter((k) => !tenant || String(k.tenantId ?? '') === tenant)
-      .map((k) => {
-        const name = String(k.label || k.keyPrefix || k.id || 'key');
-        return { value: String(k.id ?? ''), label: k.tenantSlug && !tenant ? `${name} · ${String(k.tenantSlug)}` : name };
-      });
+    // Archived and revoked keys stay pickable here: their past usage is still in the report.
+    const rows = keyPickerOptions(
+      keys().filter((k) => !tenant || String(k.tenantId ?? '') === tenant),
+      { withTenant: !tenant, includeArchived: true },
+    );
     return [{ value: '', label: 'All keys' }, ...rows];
   });
   const modelOptions = createMemo(() => {
@@ -160,6 +161,11 @@ export default function UsagePage() {
   const paid = useProvidersStore();
   const paidProviders = createMemo(() => paid.providers().filter((p) => p.requestsThisMonth > 0 || p.openTenantCount > 0));
   const paidTotal = createMemo(() => paidProviders().reduce((sum, p) => sum + p.spentThisMonthUsd, 0));
+  // The range's cost split into what providers bill and what self-hosted models cost at their
+  // internal rate card; null when the split cannot be trusted (see costSplit).
+  const split = createMemo(() =>
+    costSplit(store.rollup(), registryModels.paidModelIds(), Number(totals()?.totalCost ?? 0)),
+  );
 
   const days = createMemo(() => {
     const snap = loaded();
@@ -336,6 +342,12 @@ export default function UsagePage() {
             <StatTile
               label={`Cost, ${loaded() ? rangeDaysLabel(loaded()!.from, loaded()!.to) : 'selected range'}`}
               value={formatCost(t().totalCost ?? 0, currency())}
+              trend={
+                split()
+                  ? `${formatCost(split()!.paid, currency())} paid to providers · ${formatCost(split()!.internal, currency())} self-hosted at internal rates`
+                  : 'Paid providers and self-hosted models at their internal rates'
+              }
+              title="Self-hosted models are priced from their rate card, an internal chargeback figure; only the paid-provider part is billed by someone outside."
             />
             <StatTile
               label="Projected this month"
@@ -377,9 +389,11 @@ export default function UsagePage() {
             onChange={setMetric}
           />
         </div>
+        {/* While a report loads the series is all zeros, and an empty $0–$1 chart read as "nothing was
+            spent"; say it is loading until there is something to draw. */}
         <Show
-          when={days().length > 0}
-          fallback={<p class="hint">{loading() ? 'Loading…' : 'No range loaded yet.'}</p>}
+          when={days().length > 0 && !(loading() && days().every((d) => dayValue(d) === 0))}
+          fallback={<p class="hint us-chart-pending">{loading() ? 'Loading the report…' : 'No range loaded yet.'}</p>}
         >
           <div class="us-chart" role="img" aria-label={`${metric() === 'cost' ? 'Cost' : 'Requests'} per UTC day, ${days().length} days`}>
             <div class="us-yaxis" aria-hidden="true">

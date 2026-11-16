@@ -192,7 +192,9 @@ export function ErrorsPane(props: { onTrace: (requestId: string) => void; onClea
         <Button variant="secondary" onClick={() => store.load({ force: true })} disabled={loading()}>
           <span class="icon"><IconRefresh /></span> Refresh
         </Button>
-        <Button variant="danger" onClick={() => setConfirmClear(true)} disabled={loading() || store.groupsTotal() === 0}>
+        {/* Quiet and set apart from Refresh: it asks first, and the red is kept for that dialog's button. */}
+        <span class="toolbar-sep" aria-hidden="true" />
+        <Button variant="ghost" class="is-destructive" onClick={() => setConfirmClear(true)} disabled={loading() || store.groupsTotal() === 0}>
           <span class="icon"><IconTrash /></span> Clear all
         </Button>
       </div>
@@ -235,7 +237,7 @@ export function ErrorsPane(props: { onTrace: (requestId: string) => void; onClea
                         }
                       }}
                     >
-                      <td>{formatTime(row().lastSeenUtc)}</td>
+                      <td class="cell-time">{formatTime(row().lastSeenUtc)}</td>
                       <td><Chip tone={levelTone(String(row().level ?? ''))}>{String(row().level ?? '—')}</Chip></td>
                       <td><span class="err-count" title="Occurrences of this same failure in the selected window">×{formatNum(row().count)}</span></td>
                       <td class="col-truncate" title={String(row().message ?? '')}>{String(row().message ?? '')}</td>

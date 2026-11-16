@@ -3,6 +3,7 @@ import type { TenantMatrix } from './accessMatrix';
 import type { DriftReport, DriftRow } from './drift';
 import type { HostGpus } from './gpuCards';
 import {
+  catalogPriceText,
   buildCatalog,
   catalogFilterFromParams,
   catalogFilterToParams,
@@ -301,5 +302,21 @@ describe('driftBanner', () => {
     expect(banner.rows).toEqual([{ model: 'a', summary: r.rows[0].summary, issues: ['A not running'] }]);
     expect(banner.more).toBe(1);
     expect(driftBanner(null).rows).toEqual([]);
+  });
+});
+
+describe('catalogPriceText', () => {
+  const price = (input: number, output: number) =>
+    ({ inputPricePerMillionTokens: input, outputPricePerMillionTokens: output }) as never;
+
+  it('labelsSpeechInTheUnitItIsBilledIn', () => {
+    expect(catalogPriceText(price(71.67, 0), 'audio-transcription', true)).toBe('$71.67 / 1M audio sec');
+    expect(catalogPriceText(price(16, 0), 'speech-synthesis', true)).toBe('$16 / 1M chars');
+  });
+
+  it('keepsTheTokenPairForEverythingElse', () => {
+    expect(catalogPriceText(price(0.15, 0.6), 'text-generation', true)).toBe('$0.15/$0.6');
+    expect(catalogPriceText(null, 'rerank', true)).toBe('no price');
+    expect(catalogPriceText(null, 'rerank', false)).toBe('—');
   });
 });

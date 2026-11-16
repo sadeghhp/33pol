@@ -6,6 +6,7 @@ import {
   focusForCell,
   grantsCapError,
   grantsChangeLines,
+  keyPickerOptions,
   keyStatusOf,
   metaChanges,
   metaEffect,
@@ -187,5 +188,25 @@ describe('tenantKeys: staged access', () => {
     expect(grantsCapError(over, providers)).toContain('OpenRouter');
     expect(grantsCapError({ ...over, providerOpen: { openrouter: false } }, providers)).toBe('');
     expect(grantsCapError(base, null)).toBe('');
+  });
+});
+
+describe('keyPickerOptions', () => {
+  const rows = [
+    { id: 'c', label: 'Funds', tenantSlug: 'funds', keyPrefix: 'sk-33pol-cccc1111zz' },
+    { id: 'a', label: 'Funds', tenantSlug: 'funds', keyPrefix: 'sk-33pol-aaaa2222zz' },
+    { id: 'r', label: 'SRE', tenantSlug: 'sre', keyPrefix: 'sk-33pol-rrrr3333zz', isRevoked: true },
+    { id: 'x', label: 'old', tenantSlug: 'sre', keyPrefix: 'sk-33pol-xxxx4444zz', isArchived: true },
+  ];
+
+  it('tellsKeysOfTheSameNameApartByPrefix', () => {
+    const labels = keyPickerOptions(rows).map((o) => o.label);
+    expect(labels).toEqual(['Funds · funds · aaaa2222', 'Funds · funds · cccc1111', 'SRE · sre · rrrr3333 (revoked)']);
+  });
+
+  it('putsRevokedLastAndArchivedOnlyWhenAsked', () => {
+    const values = keyPickerOptions(rows, { includeArchived: true }).map((o) => o.value);
+    expect(values).toEqual(['a', 'c', 'x', 'r']);
+    expect(keyPickerOptions(rows, { withTenant: false })[0].label).toBe('Funds · aaaa2222');
   });
 });

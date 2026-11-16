@@ -235,11 +235,13 @@ export function PolicyCard(props: {
     <div class="card policy-card">
       <CardTitle eyebrow="Policy" title="Refusals before routing">
         <span class="mini-stats policy-totals">
+          {/* Running totals, beside bars for the last hour: each says which, so 8,169,091 is not read
+              against the 313 under it, nor against the page's own time range. */}
           <span class={policy().rateLimitedClass} title="Rate-limit rejections since the counters were last reset">
-            <span class="ms-label">Rate-limited</span><span class="ms-value">{policy().rateLimitedText}</span>
+            <span class="ms-label">Rate-limited, in total</span><span class="ms-value">{policy().rateLimitedText}</span>
           </span>
           <span class={policy().quotaBlockedClass} title="Quota and budget rejections since the counters were last reset">
-            <span class="ms-label">Quota-blocked</span><span class="ms-value">{policy().quotaBlockedText}</span>
+            <span class="ms-label">Quota-blocked, in total</span><span class="ms-value">{policy().quotaBlockedText}</span>
           </span>
         </span>
       </CardTitle>
@@ -253,16 +255,16 @@ export function PolicyCard(props: {
       <Show when={!props.compact && hasDetail()}>
         <div class="policy-columns wb-hide">
           <Show when={policy().tenantBars.length > 0}>
-            <div class="policy-section"><span class="eyebrow">By tenant</span><Bars rows={policy().tenantBars} /></div>
+            <div class="policy-section"><span class="eyebrow">By caller · last hour</span><Bars rows={policy().tenantBars} /></div>
           </Show>
           <Show when={policy().modelBars.length > 0}>
-            <div class="policy-section"><span class="eyebrow">By model</span><Bars rows={policy().modelBars} mono /></div>
+            <div class="policy-section"><span class="eyebrow">By model · last hour</span><Bars rows={policy().modelBars} mono /></div>
           </Show>
           <Show when={policy().grantDenialBars.length > 0}>
-            <div class="policy-section"><span class="eyebrow">Keys denied a model</span><Bars rows={policy().grantDenialBars} /></div>
+            <div class="policy-section"><span class="eyebrow">Keys denied a model · last hour</span><Bars rows={policy().grantDenialBars} /></div>
           </Show>
           <Show when={policy().unknownModelBars.length > 0}>
-            <div class="policy-section"><span class="eyebrow">Unknown models requested</span><Bars rows={policy().unknownModelBars} mono /></div>
+            <div class="policy-section"><span class="eyebrow">Unknown models requested · last hour</span><Bars rows={policy().unknownModelBars} mono /></div>
           </Show>
         </div>
       </Show>
@@ -271,8 +273,10 @@ export function PolicyCard(props: {
       </Show>
       <Show when={!props.compact}>
         <p class="hint wb-hide">
-          Rate limits, quotas, missing grants and unknown model names are refused before a request is routed, so they
-          are not in the error groups below. The totals count since the counters were last reset.
+          Refused before a request is routed: rate limits, quotas, missing grants and unknown model names. The
+          bars cover the last hour whatever range the page is set to; the totals count since the counters were last
+          reset. Rate-limit and quota refusals are counted here only; a refusal over a model's access or state is
+          also listed in the error groups below.
         </p>
       </Show>
     </div>

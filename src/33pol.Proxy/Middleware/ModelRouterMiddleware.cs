@@ -1730,6 +1730,9 @@ public sealed class ModelRouterMiddleware
             $"Client stopped reading the response body for model '{modelId}' after {responseBytesForwarded ?? 0} bytes; the gateway gave up writing to it.",
         "upstream_body_error" => $"Upstream connection failed while sending the response body for model '{modelId}'.",
         "backend_unhealthy" => $"Rejected: no healthy backend for model '{modelId}'.",
+        // The gateway's own refusal (answered as 404 model_not_found, see the admission check). It fell
+        // through to "Upstream returned 404", which sent operators looking at a backend that was never called.
+        "model_stopped" => $"Rejected: model '{modelId}' is stopped, so the gateway answered 404 without calling a backend.",
         "circuit_open" => $"Rejected: circuit breaker open for model '{modelId}'.",
         "bulkhead_full" => $"Rejected: concurrency limit reached for model '{modelId}'.",
         "provider_closed_for_tenant" => $"Rejected: the tenant is not opened for the provider of model '{modelId}'.",
