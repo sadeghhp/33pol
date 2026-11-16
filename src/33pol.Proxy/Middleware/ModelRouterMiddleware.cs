@@ -1687,9 +1687,13 @@ public sealed class ModelRouterMiddleware
                 ? snippet as string
                 : null,
             // The transport hint ("nothing is listening on the model's URL") beats the status hint
-            // whenever there is an exception to read it from.
+            // whenever there is an exception to read it from. A request refused at admission has no
+            // upstream URL and never reached a backend, so an upstream-status hint would send the
+            // operator to the wrong server: it gets the refusal's own hint, or none.
             Hint = GatewayLogHints.ForException(upstreamException)
-                ?? GatewayLogHints.ForUpstreamStatus(statusCode, upstreamUrl, path.Value, modelId),
+                ?? (upstreamUrl is null
+                    ? BuildAdmissionHint(outcome)
+                    : GatewayLogHints.ForUpstreamStatus(statusCode, upstreamUrl, path.Value, modelId)),
         });
 
         // Tells the terminal exception handler this failure is already accounted for.
@@ -1740,7 +1744,17 @@ public sealed class ModelRouterMiddleware
         "budget_exceeded" => $"Rejected: budget exhausted for model '{modelId}'.",
         "spend_cap_reached" => $"Rejected: the monthly spend cap for the provider of model '{modelId}' is used up.",
         "upstream_auth_missing" => $"Upstream auth token not configured for model '{modelId}'.",
+        "model_stopped" => $"Rejected: model '{modelId}' has been stopped by an administrator.",
         _ => $"Upstream returned {statusCode} for model '{modelId}'.",
+    };
+
+    /// <summary>The hint for a request refused before a backend was chosen; null when there is no one step to name.</summary>
+    private static string? BuildAdmissionHint(string? outcome) => outcome switch
+    {
+        "model_stopped" =>
+            "The gateway refused this itself; nothing was sent to a backend. The model is stopped in " +
+            "Routing → Models: start it if it should serve, or have the caller stop requesting it.",
+        _ => null,
     };
 
     private static string? ResolveApiKeyId(HttpContext context) =>
