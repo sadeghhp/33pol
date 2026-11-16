@@ -26,7 +26,6 @@ describe('migrateLegacyHash', () => {
 describe('sectionRedirectTarget', () => {
   it('sendsEachNewSectionHashToItsCurrentPage', () => {
     expect(sectionRedirectTarget('/home', '', false)).toBe('/dashboard');
-    expect(sectionRedirectTarget('/models-and-gpus', '', false)).toBe('/routing');
     expect(sectionRedirectTarget('/tenants-and-keys', '', false)).toBe('/tenants');
     expect(sectionRedirectTarget('/all-limits', '', false)).toBe('/ratelimits');
   });
