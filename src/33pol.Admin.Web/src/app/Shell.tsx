@@ -19,6 +19,8 @@ import {
   IconUsers,
   IconZap,
 } from '../components/icons';
+import { ChangeTray } from '../components/ChangeTray';
+import { ChangeTrayButton } from '../components/ChangeTrayButton';
 import { tabFromPath } from './router';
 import { GROUP_LABELS, sectionOfTab, visibleSections, type Section, type SectionGroup } from './sections';
 import { applyTheme, getStoredTheme, type ThemeMode } from './theme';
@@ -152,6 +154,7 @@ export function Shell(props: { children: unknown }) {
   return (
     <>
       <ToastContainer toasts={toasts()} />
+      <ChangeTray />
       <Show when={signedIn()}>
         <div class="app-shell">
           <aside class="rail" role="navigation" aria-label="Main">
@@ -287,8 +290,7 @@ export function Shell(props: { children: unknown }) {
                 </Show>
               </div>
               <div class="topbar-right">
-                {/* The change tray's button goes here (console redesign, phase 1). */}
-                <div class="topbar-tray-slot" data-slot="change-tray" />
+                <ChangeTrayButton />
                 <Segmented
                   class="theme-switch"
                   label="Theme"
