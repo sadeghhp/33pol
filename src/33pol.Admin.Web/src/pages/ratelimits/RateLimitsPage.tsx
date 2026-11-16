@@ -24,6 +24,7 @@ import { RateLimitActivitySection } from './RateLimitActivitySection';
 import { RateLimitRuleDrawer } from './RateLimitRuleDrawer';
 import { RateLimitRulesTable, useRuleSubjectLabel } from './RateLimitRulesTable';
 import { RateLimitSaveBar } from './RateLimitSaveBar';
+import { ChangeTray } from '../../components/ChangeTray';
 import { RateLimitTierDrawer } from './RateLimitTierDrawer';
 
 export default function RateLimitsPage() {
@@ -443,6 +444,8 @@ export default function RateLimitsPage() {
 
       <RateLimitTierDrawer />
       <RateLimitRuleDrawer />
+      {/* Until the shell mounts the tray next to ChangeTrayButton (phase 0), this page does. */}
+      <ChangeTray />
 
       <Dialog
         open={helpOpen()}
