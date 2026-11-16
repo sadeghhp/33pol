@@ -4,7 +4,7 @@ import { openTenantsAndKeys } from './fixtures/tenants-keys';
 
 /** The bootstrap tenant: the only one a fresh gateway has, and the one whose admin keys are operators. */
 const operatorItem = (page: Page) =>
-  page.locator('.tk-tenants .tk-tenant-item').filter({ has: page.locator('.tag', { hasText: 'operator' }) });
+  page.locator('.tk-tenants .tk-tenant-item').filter({ has: page.locator('.chip', { hasText: 'operator' }) });
 
 test.beforeEach(async ({ page }) => {
   await signInThroughGate(page);

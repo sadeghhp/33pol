@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, on, onCleanup } from 'solid-js';
-import { Button, Chip, Select } from '../../components/primitives';
+import { Button, Chip, levelTone, Select } from '../../components/primitives';
 import { IconCopy, IconExternalLink, IconHistory, IconRefresh, IconX } from '../../components/icons';
 import { statusTone } from '../../components/RecentRequests';
 import { formatNum, formatTime } from '../../domain/format';
@@ -164,7 +164,7 @@ export function HistoryPane(props: {
                   return (
                     <tr class={isBadLine(line) ? 'row-warn' : ''}>
                       <td>{formatTime(line.time)}</td>
-                      <td><span class={`tag level-${(line.level ?? '').toLowerCase()}`}>{line.level ?? '—'}</span></td>
+                      <td><Chip tone={levelTone((line.level ?? ''))}>{line.level ?? '—'}</Chip></td>
                       <td>
                         <Show when={line.request} fallback="—">
                           <Chip tone={statusTone(line.request?.status)} mono>{line.request?.status ?? '—'}</Chip>
@@ -172,7 +172,7 @@ export function HistoryPane(props: {
                       </td>
                       <td class="col-truncate" title={line.text}>
                         <Show when={line.request} fallback={<code>{line.text}</code>}>{summary(line)}</Show>
-                        <Show when={line.textTruncated}> <span class="tag">cut</span></Show>
+                        <Show when={line.textTruncated}> <Chip>cut</Chip></Show>
                       </td>
                       <td>{line.request?.durationMs != null ? `${formatNum(line.request.durationMs)} ms` : ''}</td>
                       <td>

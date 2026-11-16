@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
-import { Button, Dialog, Select } from '../../components/primitives';
+import { Button, Chip, Dialog, levelTone, Select } from '../../components/primitives';
 import { IconBug, IconCopy, IconDownload, IconFilter, IconHistory, IconLightbulb, IconRefresh, IconTrash } from '../../components/icons';
 import { pushToast } from '../../stores/auth';
 import { formatNum, formatTime } from '../../domain/format';
@@ -236,7 +236,7 @@ export function ErrorsPane(props: { onTrace: (requestId: string) => void; onClea
                       }}
                     >
                       <td>{formatTime(row().lastSeenUtc)}</td>
-                      <td><span class={`tag level-${String(row().level ?? '').toLowerCase()}`}>{String(row().level ?? '—')}</span></td>
+                      <td><Chip tone={levelTone(String(row().level ?? ''))}>{String(row().level ?? '—')}</Chip></td>
                       <td><span class="err-count" title="Occurrences of this same failure in the selected window">×{formatNum(row().count)}</span></td>
                       <td class="col-truncate" title={String(row().message ?? '')}>{String(row().message ?? '')}</td>
                       <td class="col-truncate" title={String(row().modelId ?? '')}>{String(row().modelId ?? '—')}</td>

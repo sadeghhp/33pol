@@ -108,8 +108,8 @@ test('a request ID offers a logs search', async ({ page }) => {
 test('a settings section opens the Settings page', async ({ page }) => {
   await page.keyboard.press('Control+k');
   await input(page).fill('cors');
-  await expect(options(page).first()).toContainText('CORS allowed origins');
+  await expect(options(page).first()).toContainText('Browser origins allowed (CORS)');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/settings/);
+  await expect(page).toHaveURL(/#\/settings\?sub=cors/);
   await expect(page.locator('#panel-settings')).toBeVisible();
 });

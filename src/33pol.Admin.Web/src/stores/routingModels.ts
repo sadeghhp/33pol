@@ -202,6 +202,3 @@ export function closeTestDialog(): void {
   setTestDialog(null);
 }
 
-export function asModelRow(m: Record<string, unknown>): ModelRow {
-  return normalizeModelItem(m);
-}

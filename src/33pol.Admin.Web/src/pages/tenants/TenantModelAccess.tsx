@@ -1,6 +1,6 @@
 import { For, Show, createEffect, untrack } from 'solid-js';
 import { A } from '@solidjs/router';
-import { Button } from '../../components/primitives';
+import { Button, Chip } from '../../components/primitives';
 import { formatCost, formatNum } from '../../domain/format';
 import {
   loadTenantGrants,
@@ -119,7 +119,7 @@ export function TenantModelAccess(props: { tenantId?: string; tenantName?: strin
             {(p) => (
               <div class="tn-access-head">
                 <span>{p.displayName}</span>
-                <span class="tag level-warning">Paid</span>
+                <Chip tone="warn">Paid</Chip>
                 <span class="hint flush">
                   {p.open ? `Open · ${formatNum(p.openKeyCount ?? 0)} ${p.openKeyCount === 1 ? 'key' : 'keys'} opened` : 'Closed'}
                   <Show when={p.open}>

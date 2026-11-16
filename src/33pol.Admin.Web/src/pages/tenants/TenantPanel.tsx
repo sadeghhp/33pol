@@ -187,10 +187,10 @@ export function TenantPanel(props: TenantPanelProps) {
           <h2 class="tn-title">
             {t().name || t().slug}
             <Show when={t().isOperatorTenant}>
-              <span class="tag accent" title="Admin keys of this tenant manage every tenant.">operator</span>
+              <Chip tone="accent" title="Admin keys of this tenant manage every tenant.">operator</Chip>
             </Show>
             <Show when={!t().isActive}>
-              <span class="tag muted">inactive</span>
+              <Chip>inactive</Chip>
             </Show>
           </h2>
           <p class="page-sub tn-meta">

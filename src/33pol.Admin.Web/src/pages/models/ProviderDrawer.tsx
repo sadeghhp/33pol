@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js';
 import { Sparkline } from '../../components/Sparkline';
-import { Button, Drawer, Field, Tabs } from '../../components/primitives';
+import { Button, Chip, Drawer, Field, Tabs } from '../../components/primitives';
 import { IconRefresh, IconSearch } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
 import {
@@ -81,7 +81,7 @@ export function ProviderDrawer(props: { providerId: string; onClose: () => void;
           {(p) => (
             <>
               <div class="toolbar">
-                <span class="tag level-warning">Paid</span>
+                <Chip tone="warn">Paid</Chip>
                 <code class="pv-sub">{p().upstreamBaseUrl}</code>
                 <span class="spacer" />
                 <Button
@@ -357,7 +357,7 @@ function ModelsTab(props: { provider: ProviderOverview; onOpenModel: (id: string
                         {(m) => (
                           <tr classList={{ 'pv-added': m.added }}>
                             <td class="pv-tick">
-                              <Show when={!m.added} fallback={<span class="tag">added</span>}>
+                              <Show when={!m.added} fallback={<Chip>added</Chip>}>
                                 <input
                                   type="checkbox"
                                   aria-label={`Add ${m.id}`}

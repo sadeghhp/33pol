@@ -27,3 +27,11 @@ export function Chip(props: ChipProps) {
     </span>
   );
 }
+
+/** The chip tone for a log level: error and critical are bad, warning is warn, the rest neutral. */
+export function levelTone(level: string | null | undefined): Tone {
+  const l = String(level ?? '').toLowerCase();
+  if (l === 'critical' || l === 'error' || l === 'fatal') return 'bad';
+  if (l === 'warning' || l === 'warn') return 'warn';
+  return 'neutral';
+}

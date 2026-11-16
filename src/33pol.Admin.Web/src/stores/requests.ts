@@ -147,8 +147,3 @@ export function resumeFromPause(): void {
   if (frame) mergeRequests(frame);
 }
 
-export function clearRequests(): void {
-  setById({});
-  setOrder([]);
-  seenIds.clear();
-}

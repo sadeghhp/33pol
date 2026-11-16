@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import { A, useSearchParams } from '@solidjs/router';
+import { A, useNavigate, useSearchParams } from '@solidjs/router';
+import { GatewaySpend } from '../../components/overview/OverviewCards';
 import { Button, Chip, Field, Segmented, Select, StatTile, Switch } from '../../components/primitives';
 import { IconBarChart, IconClock, IconDownload, IconKey } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct } from '../../domain/format';
@@ -71,6 +72,7 @@ export default function UsagePage() {
   const [rollupShown, setRollupShown] = createSignal(ROLLUP_PAGE);
   const registryModels = useModelOptions();
   const operator = () => !isTenantAdmin();
+  const navigate = useNavigate();
 
   onMount(async () => {
     applyHashUsageParams(params);
@@ -613,6 +615,18 @@ export default function UsagePage() {
           </Show>
         </Show>
       </div>
+
+      {/* Gateway-wide figures (every tenant, anonymous included), from the old Overview. */}
+      <Show when={operator()}>
+        <GatewaySpend
+          navigate={navigate}
+          onTenant={(id) => {
+            chooseTenant(id);
+            apply();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      </Show>
     </section>
   );
 }

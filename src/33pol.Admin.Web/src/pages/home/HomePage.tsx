@@ -1,8 +1,14 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
 import { GpuStrip } from '../../components/GpuStrip';
-import { OverviewDetail } from '../../components/overview/OverviewDetail';
-import { Button } from '../../components/primitives';
+import {
+  BackendsCard,
+  ErrorsByModelCard,
+  ModelTrafficCard,
+  PolicyCard,
+  RateLimitsCard,
+} from '../../components/overview/OverviewCards';
+import { Button, Segmented } from '../../components/primitives';
 import { Sparkline } from '../../components/Sparkline';
 import {
   IconAlertTriangle,
@@ -24,13 +30,8 @@ import { HomeAttention } from './HomeAttention';
 import { LiveTail } from './LiveTail';
 import { RefusalCheck } from './RefusalCheck';
 import '../../styles/home.css';
-import {
-  activateOverviewSections,
-  disposeOverviewSections,
-  loadOverviewSections,
-  setOverviewWallboardMode,
-  useOverviewSections,
-} from '../../stores/overviewSections';
+import { loadOverviewSections, useOverviewSections, watchOverviewSections } from '../../stores/overviewSections';
+import { tenantSlugs } from '../../domain/overviewDetail';
 import { pushToast } from '../../stores/auth';
 import { resumeFromPause, useRequestsStore } from '../../stores/requests';
 import { useSummary } from '../../stores/summary';
@@ -83,8 +84,10 @@ function onboardingCurl(model: string): string {
 /**
  * Home (console redesign, phase 6), at `#/dashboard` (`#/home` leads here). Top to bottom: what needs
  * the operator, the vitals with their sparklines, the GPUs from 40sotun, the live tail, the access
- * check, and the slower cards of the old Overview under "More". Hash state: `window` (1m, 5m, 1h,
- * 24h), `wall=1` (wallboard), `more=1` (More open). Operator only (router.tsx).
+ * check, and under "More" the cards that read the live summary (backends, traffic and errors by
+ * model). The slower Overview cards live on the page that owns each subject; the wallboard still
+ * shows policy pressure and the rate-limits headline. Hash state: `window` (1m, 5m, 1h, 24h),
+ * `wall=1` (wallboard), `more=1` (More open). Operator only (router.tsx).
  */
 export default function HomePage() {
   const { summary, updatedAt } = useSummary();
@@ -148,20 +151,21 @@ export default function HomePage() {
 
   onMount(() => {
     syncConnection();
-    activateOverviewSections(wallboard());
     void loadProviders();
     // Provider credit is read by the gateway every few minutes; Home asks again on the same beat.
     const timer = setInterval(() => void loadProviders(), 5 * 60_000);
     onCleanup(() => clearInterval(timer));
   });
 
-  onCleanup(() => {
-    disposeOverviewSections();
+  // The wallboard shows policy pressure and the rate-limits headline, polled every 30 s while it is
+  // up; the rest of Home reads the live summary only.
+  createEffect(() => {
+    if (!wallboard()) return;
+    onCleanup(watchOverviewSections(['policy', 'rateLimits']));
   });
 
   createEffect(() => {
     const on = wallboard();
-    setOverviewWallboardMode(on);
     if (on) {
       req.setExpandedId(null);
       if (req.paused()) {
@@ -286,21 +290,14 @@ export default function HomePage() {
           <p class="page-sub wb-hide">Gateway-wide across all tenants — for per-tenant spend see <strong>Usage &amp; cost</strong>.</p>
         </div>
         <div class="page-actions wb-hide">
-          <div class="window-picker" role="group" aria-label="Time window">
-            <For each={WINDOWS}>
-              {(w) => (
-                <button
-                  type="button"
-                  class={window() === w.value ? 'preset active' : 'preset'}
-                  aria-pressed={window() === w.value}
-                  disabled={!hasTrailingWindows(s())}
-                  onClick={() => setOverviewWindow(w.value)}
-                >
-                  {w.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <Segmented
+            class="window-picker"
+            label="Time window"
+            options={WINDOWS}
+            value={window()}
+            disabled={!hasTrailingWindows(s())}
+            onChange={setOverviewWindow}
+          />
           <span class={live().className} title={live().title} role="status">
             <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
             <span>{live().text}</span>
@@ -362,12 +359,12 @@ export default function HomePage() {
             classList={{ 'accent-error': stats().errors > 0 }}
             role="button"
             tabIndex={0}
-            aria-label="Open the Errors tab"
-            onClick={() => navigate('/errors')}
+            aria-label="Open the errors"
+            onClick={() => navigate('/logs-and-errors?source=errors')}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                navigate('/errors');
+                navigate('/logs-and-errors?source=errors');
               }
             }}
           >
@@ -439,9 +436,16 @@ export default function HomePage() {
         <RefusalCheck navigate={navigate} />
       </div>
 
+      <Show when={showOverviewBody() && wallboard()}>
+        <div class="chart-row ov-row">
+          <PolicyCard summary={s()} policy={sections.policy()} slugs={tenantSlugs(sections.policy(), null)} error={sections.sectionErrors.policy} compact />
+          <RateLimitsCard rateLimits={sections.rateLimits()} error={sections.sectionErrors.rateLimits} compact />
+        </div>
+      </Show>
+
       <Show when={showOverviewBody()}>
-        {/* The slower cards of the old Overview. Each should move to the page that owns its
-            subject (docs/admin-ui.md, "Home"); until then they live here, closed by default. */}
+        {/* The cards that read the live summary, which is pushed only while Home is open. The
+            slower Overview cards moved to the page that owns each subject (docs/admin-ui.md, Home). */}
         <section class="home-more" classList={{ 'is-open': moreOpen() }} aria-labelledby="home-more-title">
           <header class="home-more-head wb-hide">
             <button
@@ -452,24 +456,27 @@ export default function HomePage() {
               onClick={() => setParams({ more: moreOpen() ? undefined : '1' })}
             >
               <span id="home-more-title">More</span>
-              <span class="muted">Backends, traffic by model, errors by model, policy, rate limits, spend, gateway, recent activity, tenants and keys</span>
+              <span class="muted">Backends and health, traffic by model, errors by model</span>
             </button>
           </header>
           <Show when={moreOpen()}>
             <div id="home-more-body" class="home-more-body">
-              <OverviewDetail
+              <div class="chart-row ov-row">
+                <BackendsCard summary={s()} navigate={navigate} />
+                <ErrorsByModelCard summary={s()} navigate={navigate} />
+              </div>
+              <ModelTrafficCard
                 summary={s()}
                 window={hasTrailingWindows(s()) ? window() : ''}
                 windowLabel={windowLabel()}
-                finops={sections.finops() as Record<string, unknown> | null}
-                policy={sections.policy() as Record<string, unknown> | null}
-                controlPlane={sections.controlPlane() as Record<string, unknown> | null}
-                activity={sections.activity() as Record<string, unknown> | null}
-                tenants={sections.tenants() as Record<string, unknown> | null}
-                rateLimits={sections.rateLimits() as Record<string, unknown> | null}
-                errors={sections.sectionErrors}
                 navigate={navigate}
               />
+              <p class="hint wb-hide">
+                Elsewhere: spend and top consumers on <a href="#/usage">Usage and cost</a>, refusals before routing on{' '}
+                <a href="#/logs-and-errors?source=errors">Logs and errors</a>, rate limits and quotas on{' '}
+                <a href="#/ratelimits">Rate limits</a>, expiring and idle keys on <a href="#/tenants">Tenants and keys</a>,
+                gateway health and recent admin activity on <a href="#/settings">Settings</a>.
+              </p>
             </div>
           </Show>
         </section>

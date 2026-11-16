@@ -115,7 +115,7 @@ export function ModelsTab(props: {
                         <Chip tone="warn" title="Each request is billed to the company key">{row.sourceLabel}</Chip>
                       </Show>
                     </td>
-                    <td><span class="tag">{row.kind}</span></td>
+                    <td><Chip>{row.kind}</Chip></td>
                     <td class="col-truncate" title={row.where}>{row.where}</td>
                     <td>
                       <Chip tone={row.health.tone} dot>{row.health.label}</Chip>

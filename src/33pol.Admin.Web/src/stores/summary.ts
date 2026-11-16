@@ -21,8 +21,3 @@ export function applySummaryFromSource(incoming: Record<string, unknown>, source
   setUpdatedAt(Date.now());
   recordVitals(value);
 }
-
-export function clearSummary(): void {
-  setSummary(null);
-  setUpdatedAt(0);
-}

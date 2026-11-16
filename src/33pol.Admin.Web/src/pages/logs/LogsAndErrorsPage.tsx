@@ -7,6 +7,7 @@ import { useErrorsStore } from '../../stores/errors';
 import { useLogsStore } from '../../stores/logs';
 import { logsHistoryStatusKnown as historyKnown, useLogsHistoryStatus } from '../../stores/logsHistory';
 import { closeRequestTrace, openRequestTrace, useRequestTrace } from '../../stores/requestTrace';
+import { PolicyPressure } from '../../components/overview/OverviewCards';
 import { ErrorsPane } from './ErrorsPane';
 import { HistoryPane, type HistoryFiltersInAddress } from './HistoryPane';
 import { RequestTraceDrawer } from './RequestTraceDrawer';
@@ -167,6 +168,7 @@ export default function LogsAndErrorsPage() {
           <p class="hint">Checking whether this gateway has History…</p>
         </Match>
         <Match when={source() === 'errors'}>
+          <PolicyPressure />
           <ErrorsPane onTrace={openTrace} onClearSearch={() => onInput('')} />
         </Match>
         <Match when={source() === 'everything'}>

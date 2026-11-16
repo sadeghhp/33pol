@@ -44,25 +44,6 @@ export function attentionLinkPath(link: AttentionLink | undefined): string | nul
   return q ? `${base}?${q}` : base;
 }
 
-export function attentionRows(
-  items: unknown,
-  dismissed: readonly string[],
-  wallboard: boolean,
-): Array<AttentionItem & { key: string; cls: string; hasLink: boolean; linkPath: string | null }> {
-  if (!Array.isArray(items)) return [];
-  return items
-    .map((raw) => raw as AttentionItem)
-    .map((item) => ({ item, key: attentionKey(item) }))
-    .filter(({ key }) => wallboard || !dismissed.includes(key))
-    .map(({ item, key }) => ({
-      ...item,
-      key,
-      cls: `attention-item is-${item.severity ?? 'info'}`,
-      hasLink: !!item.link?.tab,
-      linkPath: attentionLinkPath(item.link),
-    }));
-}
-
 export function hasCriticalAttention(rows: readonly { severity?: string }[]): boolean {
   return rows.some((r) => r.severity === 'critical');
 }

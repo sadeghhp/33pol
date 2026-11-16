@@ -21,6 +21,7 @@ import {
 } from '../../stores/rateLimits';
 import { useTenantsStore } from '../../stores/tenants';
 import { RateLimitActivitySection } from './RateLimitActivitySection';
+import { LimitsPressure } from '../../components/overview/OverviewCards';
 import { RateLimitRuleDrawer } from './RateLimitRuleDrawer';
 import { RateLimitRulesTable, useRuleSubjectLabel } from './RateLimitRulesTable';
 import { RateLimitSaveBar } from './RateLimitSaveBar';
@@ -379,6 +380,9 @@ export default function RateLimitsPage() {
                 }
               />
             </div>
+
+            {/* What the gateway refused in the last hour and how full each monthly quota is (old Overview). */}
+            <LimitsPressure />
 
             <RateLimitActivitySection />
 

@@ -35,8 +35,6 @@ export interface SearchEntry {
   keywords?: string[];
   /** The console address it opens (without the `#`), query included. */
   path: string;
-  /** Settings sub-tab to select before opening `path`. */
-  settingsTab?: 'runtime' | 'cors' | 'observability';
   /** Added to every match's score; an action that is often wanted floats up. */
   boost?: number;
   /** Shown when the query is empty. */
@@ -78,11 +76,16 @@ const q = (params: Record<string, string>) => {
   return s ? `?${s}` : '';
 };
 
-/** The settings page's sub-tabs, as found by name. Operator only, as the Settings page is. */
-const SETTINGS_SECTIONS: Array<{ tab: 'runtime' | 'cors' | 'observability'; title: string; keywords: string[] }> = [
-  { tab: 'runtime', title: 'Runtime configuration', keywords: ['config', 'reload', 'appsettings', 'disk'] },
-  { tab: 'cors', title: 'CORS allowed origins', keywords: ['cors', 'origins', 'browser'] },
-  { tab: 'observability', title: 'Observability', keywords: ['grafana', 'prometheus', 'loki', 'otel', 'tracing', 'metrics'] },
+/**
+ * The Settings page's cards, as found by name; `/settings?sub=<tab>` scrolls to the card.
+ * Operator only, as the Settings page is.
+ */
+const SETTINGS_SECTIONS: Array<{ tab: string; title: string; keywords: string[] }> = [
+  { tab: 'runtime', title: 'Configuration', keywords: ['runtime', 'config', 'reload', 'appsettings', 'disk'] },
+  { tab: 'cors', title: 'Browser origins allowed (CORS)', keywords: ['cors', 'origins', 'browser'] },
+  { tab: 'observability', title: 'Connected tools', keywords: ['observability', 'grafana', 'prometheus', 'loki', '40sotun', 'metrics', 'health'] },
+  { tab: 'gateway', title: 'Gateway health', keywords: ['control plane', 'uptime', 'backup', 'database', 'memory', 'secrets'] },
+  { tab: 'activity', title: 'Recent admin activity', keywords: ['audit', 'activity', 'who changed', 'history'] },
 ];
 
 /** The fixed actions. `operatorOnly` ones are left out for a tenant's own admin key. */
@@ -123,10 +126,9 @@ const ACTIONS: Array<SearchEntry & { operatorOnly?: boolean }> = [
     id: 'action:reload-config',
     kind: 'action',
     title: 'Reload configuration',
-    subtitle: 'Settings › Runtime configuration › Reload config from disk',
+    subtitle: 'Settings › Configuration › Reload config from disk',
     keywords: ['reload config', 'refresh config', 'appsettings', 'disk'],
-    path: '/settings',
-    settingsTab: 'runtime',
+    path: '/settings?sub=runtime',
     boost: 4,
     operatorOnly: true,
     suggested: true,
@@ -177,8 +179,7 @@ export function buildSearchIndex(src: SearchSources): SearchEntry[] {
         title: s.title,
         subtitle: 'Settings',
         keywords: s.keywords,
-        path: '/settings',
-        settingsTab: s.tab,
+        path: `/settings?sub=${s.tab}`,
       });
     }
   }

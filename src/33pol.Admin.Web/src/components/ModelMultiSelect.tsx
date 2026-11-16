@@ -3,6 +3,7 @@ import type { GrantChoice } from '../domain/keyGrants';
 import { formatNum } from '../domain/format';
 import { IconChevronDown, IconX } from './icons';
 import '../styles/model-multi-select.css';
+import { Chip } from './primitives';
 
 /**
  * A menu to tick several models in. The ticked ones stay listed under it while it is closed.
@@ -103,9 +104,9 @@ export function ModelMultiSelect(props: {
                     onChange={() => toggle(choice.id)}
                   />
                   <span class="msel-id" title={choice.id}>{choice.id}</span>
-                  <Show when={choice.paid}><span class="tag level-warning">Paid</span></Show>
+                  <Show when={choice.paid}><Chip tone="warn">Paid</Chip></Show>
                   <Show when={choice.note}>
-                    <span class="tag" classList={{ warn: choice.note !== 'not allowed for the tenant' }}>{choice.note}</span>
+                    <Chip tone={choice.note !== 'not allowed for the tenant' ? 'warn' : 'neutral'}>{choice.note}</Chip>
                   </Show>
                 </label>
               )}

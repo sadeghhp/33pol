@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { holdAutoRefresh, setLogsAutoRefresh } from '../../stores/connection';
-import { Button, Dialog } from '../../components/primitives';
+import { Button, Chip, Dialog, levelTone } from '../../components/primitives';
 import { IconCopy, IconFileText, IconHistory, IconLightbulb, IconRefresh, IconTrash } from '../../components/icons';
 import { formatNum, formatTime } from '../../domain/format';
 import { pushToast } from '../../stores/auth';
@@ -149,9 +149,9 @@ export function TailPane(props: { onTrace: (requestId: string) => void; historyO
                     >
                       <td>{formatTime(row().lastTimestampUtc || row().timestampUtc)}</td>
                       <td>
-                        <span class={`tag level-${String(row().level ?? '').toLowerCase()}`}>{String(row().level ?? '')}</span>
+                        <Chip tone={levelTone(String(row().level ?? ''))}>{String(row().level ?? '')}</Chip>
                         <Show when={Number(row().repeats) > 1}>
-                          <span class="tag" title="Identical events collapsed into this row">×{row().repeats}</span>
+                          <Chip title="Identical events collapsed into this row">×{row().repeats}</Chip>
                         </Show>
                       </td>
                       <td class="col-truncate" title={String(row().category ?? '')}>{String(row().category ?? '')}</td>

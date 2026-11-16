@@ -242,8 +242,6 @@ export interface CatalogFilter {
   state: StateFilter;
 }
 
-export const EMPTY_CATALOG_FILTER: CatalogFilter = { query: '', source: 'all', state: 'all' };
-
 export function filterCatalog(rows: CatalogRow[], filter: CatalogFilter): CatalogRow[] {
   const q = filter.query.trim().toLowerCase();
   return rows.filter((r) => {
