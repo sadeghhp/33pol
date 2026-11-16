@@ -10,21 +10,21 @@
 /* A tier written out with its units: 300 rpm · 15 burst · 30 streams · ∞ tpm. */
 .tn-nums { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem var(--space-3); }
 .tn-nums > span { white-space: nowrap; }
-.tn-nums b { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; color: var(--text-primary); }
-.tn-nums i { font-style: normal; font-size: var(--text-2xs); color: var(--text-secondary); margin-left: 0.25rem; }
-.tn-nums.tn-rule-off b { color: var(--text-secondary); font-weight: var(--fw-normal); }
+.tn-nums b { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; color: var(--text); }
+.tn-nums i { font-style: normal; font-size: var(--text-2xs); color: var(--muted); margin-left: 0.25rem; }
+.tn-nums.tn-rule-off b { color: var(--muted); font-weight: var(--fw-normal); }
 
-.tn-name { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--fw-semi); color: var(--text-primary); min-width: 0; }
-.tn-slug { display: block; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-secondary); margin-top: 0.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn-name { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--fw-semi); color: var(--text); min-width: 0; }
+.tn-slug { display: block; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); margin-top: 0.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tn-slug code { font-size: inherit; }
-.tn-sub { display: block; font-size: var(--text-2xs); color: var(--text-secondary); font-weight: var(--fw-normal); }
+.tn-sub { display: block; font-size: var(--text-2xs); color: var(--muted); font-weight: var(--fw-normal); }
 td.num .tn-sub { display: inline; }
 
 /* One tenant */
 .tn-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .tn-title .tag { font-weight: var(--fw-normal); letter-spacing: 0; }
 .tn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem var(--space-3); }
-.tn-meta code { font-family: var(--font-mono); font-size: 0.95em; padding: 0.05rem 0.35rem; border-radius: var(--r-xs); background: var(--bg-sunken); color: var(--text-primary); }
+.tn-meta code { font-family: var(--font-mono); font-size: 0.95em; padding: 0.05rem 0.35rem; border-radius: var(--r-xs); background: var(--surface2); color: var(--text); }
 
 .t-tenant-keys { table-layout: fixed; min-width: 56rem; }
 .t-tenant-keys td { vertical-align: middle; }
@@ -32,7 +32,7 @@ td.num .tn-sub { display: inline; }
 .tn-col-key { width: 26%; }
 .tn-col-own { width: 24%; } .tn-col-used { width: 13.5rem; }
 .t-tenant-keys .cell-actions { width: 7rem; }
-.t-tenant-keys tr.off .tn-name { color: var(--text-secondary); font-weight: var(--fw-normal); }
+.t-tenant-keys tr.off .tn-name { color: var(--muted); font-weight: var(--fw-normal); }
 
 /* Limits tab: the shared limit first, then the rules that name this tenant or its keys. */
 .tn-limits .rl-section { margin-top: var(--space-6); }
@@ -48,14 +48,14 @@ td.num .tn-sub { display: inline; }
 .tn-access-mode { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-3); margin: var(--space-3) 0 var(--space-4); }
 .tn-choice {
   display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; padding: 0.75rem 0.9rem; cursor: pointer;
-  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-surface);
+  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface);
   font-weight: var(--fw-normal);
 }
 .tn-choice:hover { border-color: var(--accent-border); }
-.tn-choice.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tn-choice.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accentSoft); }
 .tn-choice input { width: auto; margin: 0.2rem 0 0; flex: none; }
-.tn-choice b { display: block; font-size: var(--text-sm); font-weight: var(--fw-semi); color: var(--text-primary); }
-.tn-choice small { display: block; font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.45; margin-top: 0.1rem; }
+.tn-choice b { display: block; font-size: var(--text-sm); font-weight: var(--fw-semi); color: var(--text); }
+.tn-choice small { display: block; font-size: var(--text-xs); color: var(--muted); line-height: 1.45; margin-top: 0.1rem; }
 .tn-access-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
 .tn-access-head .spacer { flex: 1; }
 .tn-model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.15rem var(--space-4); margin-bottom: var(--space-3); }

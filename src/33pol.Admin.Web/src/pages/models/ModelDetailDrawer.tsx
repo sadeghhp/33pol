@@ -77,7 +77,7 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
           <Chip tone="warn">{props.row.sourceLabel}</Chip>
         </Show>
         <Chip tone={props.row.health.tone} dot>{props.row.health.label}</Chip>
-        <span class="tag">{props.row.kind}</span>
+        <Chip>{props.row.kind}</Chip>
         <Show when={isStaged(modelStateChangeId(props.row.id)) || isStaged(modelEditChangeId(props.row.id))}>
           <Chip tone="accent">change staged</Chip>
         </Show>
@@ -122,10 +122,10 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
                   <div class="mg-backend-head">
                     <code>{b.backend}</code>
                     <Show when={b.priority === 'standby'}>
-                      <span class="tag" title="Takes a request only when no primary backend of the model can">standby</span>
+                      <Chip title="Takes a request only when no primary backend of the model can">standby</Chip>
                     </Show>
                     <Show when={isPaidProvider(b.provider)}>
-                      <span class="tag level-warning">Paid · {providerName(b.provider)}</span>
+                      <Chip tone="warn">Paid · {providerName(b.provider)}</Chip>
                     </Show>
                     <span class="spacer" />
                     <Chip tone={stopped() ? 'neutral' : b.isHealthy ? 'ok' : 'bad'} dot title={b.error}>

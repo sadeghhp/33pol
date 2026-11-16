@@ -1,5 +1,5 @@
 import { For, Show, createSignal } from 'solid-js';
-import { Button, Drawer } from './primitives';
+import { Button, Chip, Drawer } from './primitives';
 import { useChangesStore } from '../stores/changes';
 import '../styles/change-tray.css';
 
@@ -48,7 +48,7 @@ export function ChangeTray() {
               {(c) => (
                 <li class="change-tray-item" classList={{ failed: !!c.error }}>
                   <div class="change-tray-head">
-                    <span class="tag">{c.area}</span>
+                    <Chip>{c.area}</Chip>
                     <b class="change-tray-title">{c.title}</b>
                     <button
                       type="button"

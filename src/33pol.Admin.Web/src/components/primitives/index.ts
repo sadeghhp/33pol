@@ -1,6 +1,6 @@
 export { Alert } from './Alert';
 export { Button } from './Button';
-export { Chip } from './Chip';
+export { Chip, levelTone } from './Chip';
 export type { Tone } from './Chip';
 export { Dialog } from './Dialog';
 export { DisclosureRow } from './DisclosureRow';

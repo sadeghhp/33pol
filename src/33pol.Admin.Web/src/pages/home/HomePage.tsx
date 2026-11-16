@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
 import { GpuStrip } from '../../components/GpuStrip';
 import {
@@ -8,7 +8,7 @@ import {
   PolicyCard,
   RateLimitsCard,
 } from '../../components/overview/OverviewCards';
-import { Button } from '../../components/primitives';
+import { Button, Segmented } from '../../components/primitives';
 import { Sparkline } from '../../components/Sparkline';
 import {
   IconAlertTriangle,
@@ -290,21 +290,14 @@ export default function HomePage() {
           <p class="page-sub wb-hide">Gateway-wide across all tenants — for per-tenant spend see <strong>Usage &amp; cost</strong>.</p>
         </div>
         <div class="page-actions wb-hide">
-          <div class="window-picker" role="group" aria-label="Time window">
-            <For each={WINDOWS}>
-              {(w) => (
-                <button
-                  type="button"
-                  class={window() === w.value ? 'preset active' : 'preset'}
-                  aria-pressed={window() === w.value}
-                  disabled={!hasTrailingWindows(s())}
-                  onClick={() => setOverviewWindow(w.value)}
-                >
-                  {w.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <Segmented
+            class="window-picker"
+            label="Time window"
+            options={WINDOWS}
+            value={window()}
+            disabled={!hasTrailingWindows(s())}
+            onChange={setOverviewWindow}
+          />
           <span class={live().className} title={live().title} role="status">
             <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
             <span>{live().text}</span>

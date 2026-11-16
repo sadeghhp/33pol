@@ -15,6 +15,8 @@ export interface SegmentedProps<T extends string> {
   /** Names the group for screen readers, e.g. "Time window". */
   label: string;
   iconOnly?: boolean;
+  /** Greys every button out, e.g. while the data the choice applies to is missing. */
+  disabled?: boolean;
   class?: string;
 }
 
@@ -30,6 +32,7 @@ export function Segmented<T extends string>(props: SegmentedProps<T>) {
               type="button"
               class={on() ? 'on' : ''}
               aria-pressed={on()}
+              disabled={props.disabled}
               aria-label={props.iconOnly ? opt.label : undefined}
               title={props.iconOnly ? opt.label : undefined}
               onClick={() => {

@@ -1,6 +1,6 @@
 import { For, Show, createMemo, onMount } from 'solid-js';
 import { A, useSearchParams } from '@solidjs/router';
-import { Button, Select } from '../../components/primitives';
+import { Button, Chip, Select } from '../../components/primitives';
 import { IconRefresh, IconSearch } from '../../components/icons';
 import {
   REASON_MARK,
@@ -184,9 +184,9 @@ export function AccessGridView(props: { operator: boolean }) {
                           <A href={`/tenants/${encodeURIComponent(row.tenant.tenantId)}`}>{row.tenant.tenantName}</A>
                         </Show>
                         <Show when={!row.tenant.tenantRestricted}>
-                          <span class="tag muted" title="The tenant has no model list of its own: every self-hosted model is open to it.">
+                          <Chip title="The tenant has no model list of its own: every self-hosted model is open to it.">
                             all self-hosted
-                          </span>
+                          </Chip>
                         </Show>
                       </th>
                       <Show
@@ -221,7 +221,7 @@ export function AccessGridView(props: { operator: boolean }) {
                               <code class="am-prefix">{key.keyPrefix}</code>
                             </Show>
                             <Show when={key.status !== 'active'}>
-                              <span class="tag muted">{key.status}</span>
+                              <Chip>{key.status}</Chip>
                             </Show>
                           </th>
                           <For each={view().models}>

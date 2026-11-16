@@ -1,6 +1,6 @@
 import { For, Show, createMemo } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
-import { Button, Chip, Drawer } from '../../components/primitives';
+import { Button, Chip, Drawer, levelTone } from '../../components/primitives';
 import { IconCopy, IconExternalLink, IconLightbulb } from '../../components/icons';
 import { statusTone } from '../../components/RecentRequests';
 import { formatTime } from '../../domain/format';
@@ -210,7 +210,7 @@ export function RequestTraceDrawer() {
                         <Show when={line.request}>
                           <Chip tone={statusTone(line.request?.status)} mono>{line.request?.status ?? '—'}</Chip>
                         </Show>
-                        <span class={`tag level-${(line.level ?? '').toLowerCase()}`}>{line.level ?? '—'}</span>
+                        <Chip tone={levelTone((line.level ?? ''))}>{line.level ?? '—'}</Chip>
                         <span class="trace-line-service">{line.service ?? ''}</span>
                         <code class="trace-line-text">{line.text}</code>
                       </li>

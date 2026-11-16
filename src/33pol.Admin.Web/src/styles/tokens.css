@@ -2,9 +2,9 @@
    33pol console colour tokens: "Autumn" (light, the default) and
    "Autumn Ember" (dark). `app/theme.ts` sets `data-theme` on <html>.
 
-   Every colour in the console comes from these names. The older
-   variables in app.css (--bg-surface, --text-primary, --live, ...)
-   are mapped onto them there, so pages not yet redesigned repaint too.
+   Every colour in the console comes from these names. app.css adds a
+   few shades mixed from them (--bg-hover, --accent-border, ...); no
+   rule names a colour of its own.
 
    Contrast (WCAG, checked 2026-11-16): text and muted pass 4.5:1 on
    bg, surface and surface2; accent, ok, warn, bad and info pass 4.5:1

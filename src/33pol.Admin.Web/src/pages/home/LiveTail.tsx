@@ -19,6 +19,7 @@ import {
 } from '../../domain/requestRow';
 import { pushToast } from '../../stores/auth';
 import { useRequestsStore } from '../../stores/requests';
+import { Chip } from '../../components/primitives';
 
 /**
  * Home's live tail (console redesign, phase 6): the last requests as the SSE stream (or the poll
@@ -134,7 +135,7 @@ export function LiveTail() {
                             </span>
                           </td>
                           <td class="cell-route" title={row().path ?? ''}>
-                            <span class="tag">{row().method ?? '—'}</span>
+                            <Chip>{row().method ?? '—'}</Chip>
                             <span class="route-path">{row().path ?? ''}</span>
                           </td>
                           <td class="col-truncate" title={row().modelId ?? ''}>{row().modelId ?? '—'}</td>

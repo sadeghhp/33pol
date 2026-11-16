@@ -1,5 +1,5 @@
 import { For, Show, createMemo } from 'solid-js';
-import { Button, Chip } from '../../components/primitives';
+import { Button, Chip, Segmented } from '../../components/primitives';
 import { IconRefresh } from '../../components/icons';
 import { formatNum } from '../../domain/format';
 import { scopeInfo, sparkFill, sparkLine } from '../../domain/rateLimitEdit';
@@ -76,20 +76,12 @@ export function RateLimitActivitySection() {
           </p>
         </div>
         <div class="rl-activity-controls">
-          <div class="rl-seg" role="group" aria-label="Activity window">
-            <For each={WINDOW_OPTIONS}>
-              {(w) => (
-                <button
-                  type="button"
-                  class={activity.usageMinutes() === w.minutes ? 'active' : ''}
-                  aria-pressed={activity.usageMinutes() === w.minutes}
-                  onClick={() => activity.setUsageMinutes(w.minutes)}
-                >
-                  {w.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <Segmented
+            label="Activity window"
+            options={WINDOW_OPTIONS.map((w) => ({ value: String(w.minutes), label: w.label }))}
+            value={String(activity.usageMinutes())}
+            onChange={(v) => activity.setUsageMinutes(Number(v))}
+          />
           <Button variant="ghost" size="sm" onClick={() => void activity.loadUsage()} disabled={activity.usageLoading()}>
             <span class="icon"><IconRefresh /></span> Refresh
           </Button>
@@ -152,20 +144,12 @@ export function RateLimitActivitySection() {
                 <h4 class="rl-subhead">
                   Traffic by subject <span class="muted">{windowLabel()}</span>
                 </h4>
-                <div class="rl-seg" role="group" aria-label="Group traffic by">
-                  <For each={TAB_OPTIONS}>
-                    {(t) => (
-                      <button
-                        type="button"
-                        class={activity.usageTab() === t.id ? 'active' : ''}
-                        aria-pressed={activity.usageTab() === t.id}
-                        onClick={() => activity.setUsageTab(t.id)}
-                      >
-                        {t.label}
-                      </button>
-                    )}
-                  </For>
-                </div>
+                <Segmented
+                  label="Group traffic by"
+                  options={TAB_OPTIONS.map((t) => ({ value: t.id, label: t.label }))}
+                  value={activity.usageTab()}
+                  onChange={(v) => activity.setUsageTab(v)}
+                />
               </div>
 
               <Show when={subjectRows().length === 0}>
