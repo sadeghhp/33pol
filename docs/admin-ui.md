@@ -802,7 +802,10 @@ npm run test:e2e
 
 The harness [`build/run-admin-e2e-gateway.sh`](../build/run-admin-e2e-gateway.sh) starts `33pol.App`
 with an in-memory database and bootstrap admin key `sk-33pol-integration-admin-key` (same as integration
-tests). CI runs this after `npm run build` in the frontend job.
+tests). CI runs it in the `e2e` job, split into three shards (`parallel: 3`, Playwright `--shard`) that
+each build the console and start their own gateway, so they run side by side without sharing state.
+Within a shard the suite stays on one worker, because its specs change the gateway they share.
+To run one shard locally: `npm run test:e2e -- --shard=2/3`.
 
 Help parity: `node scripts/check-rate-limit-help.mjs` (also in CI).
 
