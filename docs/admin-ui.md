@@ -39,7 +39,7 @@ assets are self-hosted fonts only (Alpine is not published).
 4. The key is persisted in **`localStorage`** under `33pol-admin-key` — only after the gateway has accepted it. A candidate key from **Connect** / **Change key** is verified first (`GET /admin/api/config/status` with the candidate in the header); a rejected candidate is reported and the previous working key stays in place.
 5. **Invalid key** is set only by a `401`. A transient failure of the periodic session check (network blip, 5xx) marks the session *degraded* and keeps polling so the page recovers on its own.
 
-**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs has its own page (phase 3); Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
+**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs has its own page (phase 3); Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (Ctrl K, see [Search](#search-ctrl-k)), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
 
 **Tenants and keys (console redesign, phase 2, 2026-11-16).** The section is now one page, for an operator and for a tenant's own admin key alike (see the table below); it has no tabs over it. `#/tenants-and-keys` opens it. The old addresses redirect into it with their filters kept: `#/keys` → `#/tenants`, `#/keys?tenant=<id>` → `#/tenants/<id>`, `#/access?…` → `#/tenants?view=grid&…`.
 
@@ -354,6 +354,37 @@ tests, and the provider drawer's writes (tenant access and caps, key, alerts, ca
 at once, as they did on the Providers page.
 
 `components/GpuStrip.tsx` ("GPUs right now", one bar per GPU) is ready for Home and not mounted yet.
+
+## Search (Ctrl K)
+
+Console redesign, phase 7 (2026-11-16). The top bar's search button, **Ctrl K** (⌘K on a Mac) or
+**/** (when the focus is not in a text field) open the search palette; Esc, a second Ctrl K or a
+click outside close it. ↑ and ↓ move the highlight, Enter or a click opens it. The focus stays in
+the palette while it is open, and goes back where it was when it closes. It does not open over
+another dialog or drawer.
+
+The index is built in the browser from what the stores already hold; the first open reads what is
+missing once (tenants, keys, models, providers). It covers:
+
+| Kind | Found by | Opens |
+| --- | --- | --- |
+| Tenant | name, slug, plan, cost center | `#/tenants/<id>` |
+| Key | label, prefix, assignee, cost center, description, tenant | the key drawer, `#/tenants/<tenant>?key=<id>` |
+| Model | id, aliases | the model drawer, `#/models-and-gpus?model=<id>` |
+| Provider | name, id | the provider drawer, `#/models-and-gpus?tab=providers&provider=<id>` |
+| GPU | host, card name, what it serves (only while 40sotun is offered) | `#/models-and-gpus?tab=gpus` |
+| Page | section and page names; the Settings parts (Runtime configuration, CORS allowed origins, Observability) | the page, Settings on that part |
+| Action | **New key** (`?new=key`), **New tenant** (`?new=tenant`), **Add a model** (`#/models-and-gpus?new=model`), **Reload configuration** (Settings, Runtime configuration: the reload button is there, behind its own confirmation), **Raise a tenant's limit** (`?tab=limits`; type a tenant's name for "Raise *name*'s limit"), **Search logs** | the drawer or part named |
+| Request | text shaped like a request ID (`req_` and 32 hex digits, a GUID, or one long word with letters and digits) | **Search logs for *id***: `#/logs?requestId=<id>` |
+
+Every word typed must match somewhere; a match in the title counts more than one in the details,
+the start of a word more than its middle. A gateway request ID puts the logs search first; a looser
+shape puts it last. The ranking is `src/domain/search.ts` (tested in `search.test.ts`); the palette
+is `src/components/SearchPalette.tsx`.
+
+A tenant's own admin key is offered its own tenant's keys, the pages it may open (Tenants and keys,
+Limits, Usage and cost) and **New key** and **Raise a tenant's limit**; no tenants, models,
+providers, GPUs, settings or logs search.
 
 ## Quick-add model (name + URL + API key)
 

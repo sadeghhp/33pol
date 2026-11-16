@@ -237,6 +237,13 @@ export default function TenantsKeysPage() {
     setCreateOpen(true);
   };
 
+  // `?new=tenant` (the search palette's "New tenant") opens the create drawer once.
+  createEffect(() => {
+    if (one(search.new) !== 'tenant') return;
+    setSearch({ new: undefined }, { replace: true });
+    if (operator()) openCreate();
+  });
+
   const submitCreate = async () => {
     const error = validateTenantSlug(draft().slug);
     setDraftError(error);
