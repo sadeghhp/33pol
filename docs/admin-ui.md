@@ -41,6 +41,8 @@ assets are self-hosted fonts only (Alpine is not published).
 
 **Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs is Routing and Providers; Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
 
+**Tenants and keys (console redesign, phase 2, 2026-11-16).** The section is now one page, for an operator and for a tenant's own admin key alike (see the table below); it has no tabs over it. `#/tenants-and-keys` opens it. The old addresses redirect into it with their filters kept: `#/keys` → `#/tenants`, `#/keys?tenant=<id>` → `#/tenants/<id>`, `#/access?…` → `#/tenants?view=grid&…`.
+
 **Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/models` and `#/backends` redirect to **Routing** (Models / Backends sub-tabs). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
 
 ## Information architecture
@@ -50,9 +52,7 @@ assets are self-hosted fonts only (Alpine is not published).
 | Overview | `#/dashboard` | Attention list, windowed vitals (requests, errors, latency p95, TTFT p95, in flight) with server-side sparklines, control-plane strip, backends & health, policy pressure, FinOps, per-model table, recent activity, tenants & keys, live tail with filters/pause/pin — pushed over SSE, 2s poll as fallback, slow cards polled every 30s |
 | Usage | `#/usage` | Date presets, cost center / API key filters, rollups, enriched billing events, forecast, export |
 | Routing | `#/routing` | **Models** (registry, quick-add drawer) and **Backends** (health table) |
-| API keys | `#/keys` | List (assignee, MTD usage, last used), create/edit metadata, per-key model access, revoke, archive/restore, permanently delete a never-used key, view usage. An Operator key sees every tenant's keys, with a Tenant column and filter (one `GET /admin/api/keys` per tenant, each with `X-33pol-Tenant`); any other admin key sees its own tenant's |
-| Access grid | `#/access` | Every key against every model in one grid, as the gateway would answer each pair now: ✓ allowed, or the first check that refused it (**P** provider closed, **T** not on the tenant's list, **K** not on the key's list, **S** model stopped). Each tenant has a summary row (how many of its keys may call each model). A cell opens the checks in the order the gateway runs them, the list entry that decided, and a link to where the answer is changed (the key's access drawer, the tenant's Model access tab, or Routing). Search a tenant, key, assignee or model (a model narrows the columns), filter by provider and by outcome, and show revoked and expired keys; the filters live in the hash (`#/access?q=gpt&only=refused&provider=openrouter&inactive=1`). An Operator key reads every active tenant (one `GET /admin/api/access/matrix` per tenant, with `X-33pol-Tenant`); any other admin key sees its own tenant |
-| Tenants | `#/tenants`, `#/tenants/<id>` | One row per tenant: active keys, the shared limit in force and where it comes from (default tier, plan, or the tenant's own rule), how many of its keys carry a rule of their own, and traffic and refusals from the live usage tracker. A tenant opens to three tabs: **Keys** (create, move to another tenant, limit one key, per-key model access), **Limits** (the shared limit, and every rule that names the tenant or one of its keys, edited in the same drawers as on Rate limits) and **Model access**. Operator only; any other admin key sees its own tenant's model access here |
+| Tenants and keys | `#/tenants`, `#/tenants/<id>`, `?key=<id>`, `?view=grid` | One page since the redesign's phase 2 (2026-11-16); the old **Tenants**, **API keys** and **Access grid** pages are gone and their addresses lead here (see below). **By tenant** (the default view): the tenant list on the left (search by name, slug, plan or cost center; the operator tenant first; a badge per tenant with its requests and refusals in the live usage window; **New tenant**), and the tenant on the right. The tenant shows a summary (the shared limit and where it comes from, current use with a bar of the busiest minute against the shared rate, month to date requests and cost added up over its keys, refusals by a limit), its **keys** (label and prefix, assignee and cost center, how many models each may call from the access grid, its own limit, this month, last used; show Active, Revoked, Archived or All; search; tick keys to **Revoke selected** or **Move to another tenant**; **New key**), its **model list** (all self-hosted models or chosen ones, and the paid providers opened for it) and its **limits** (the shared limit, **Give this tenant its own limit**, **Add a limit** for the tenant or one key, and every rule naming the tenant or its keys, edited in the Rate limits drawers; a link to Rate limits). Old links with `?tab=keys`, `?tab=limits` or `?tab=access` scroll to that part. A key opens in the **key drawer**: its details (label, assignee, cost center, description), model access and provider switches with caps, a check of one model, its own limit, **View usage**, **Rotate** (operator only), **Revoke**, **Archive** / **Restore**, and **Delete permanently** for a key that never served a request. Edits to the details and the access are staged in the change tray as they are typed, each with a sentence of what saving does ("After saving, bv-analytics can call 4 chosen models."); the drawer says how many of the key's changes wait in the tray. Revoke and delete happen at once, behind a confirmation in the drawer (delete asks for the key's prefix). The open key is in the address as `?key=<id>`. **Access grid** (`?view=grid`): every key against every model, as the gateway would answer each pair now: ✓ allowed, or the first check that refused it (**P** provider closed, **T** not on the tenant's list, **K** not on the key's list, **S** model stopped), with a summary row per tenant. A cell opens the key drawer at that pair: the checks in the order the gateway runs them, the list entry that decided, and the part of the drawer that changes the answer (the key's providers or models, highlighted), or a button to the tenant's model list or Routing. Search a tenant, key, assignee or model (a model narrows the columns), filter by provider and outcome, show revoked and expired keys; the filters live in the hash (`#/tenants?view=grid&q=gpt&only=refused&provider=openrouter&inactive=1`). An Operator key sees every tenant: one `GET /admin/api/keys` and one `GET /admin/api/access/matrix` per tenant, each with `X-33pol-Tenant` |
 | Rate limits | `#/ratelimits` | Every limit on the gateway: enforcement and adaptive switches, all scoped rules with scheduled windows, live activity, and the default and plan tiers. Keys and tenants are shown by label and name; the stored target is the tooltip |
 | Limits | `#/limits` | Only for a tenant's own admin key, in place of Rate limits: the tenant's shared limit and where it comes from, and the limits on the tenant and its keys. Read-only |
 | Logs | `#/logs` | In-memory diagnostic tail (warning and above), severity and search filters, expandable detail with hint and request ID, clear buffer |
@@ -62,8 +62,12 @@ assets are self-hosted fonts only (Alpine is not published).
 ### What a tenant's own admin key sees
 
 An Admin key of the operator tenant gets every section. An Admin key of any other tenant gets
-**Usage**, **API keys**, **Access grid** and **Limits**, all scoped to its tenant; the other sections are left out
-of the menu, and opening one by its address leads back to Usage. The tenant's name is shown beside
+**Tenants and keys**, **Limits** and **Usage and cost**, all scoped to its tenant; the other sections are left out
+of the menu, and opening one by its address leads back to Usage. On **Tenants and keys** it sees its
+own tenant only: no tenant list, no **New tenant**, **Edit tenant**, **Move to another tenant** or
+**Rotate**, its limits read-only with a link to its **Limits** page, and the access grid of its own
+tenant without links to tenant pages. Its keys, their drawer and the tenant's model list work as for
+an operator. The tenant's name is shown beside
 the key in the top bar, and the **40sotun** link is not offered. The console learns which of the two a key is from `GET /admin/api/session`
 at sign-in and keeps the answer in the browser beside the key, so a reload draws the right menu at
 once.
@@ -288,8 +292,8 @@ The menu is read from the gateway each time the drawer opens (`GET /admin/api/mo
 
 **Usage filters:** Usage tab supports **Cost center** and **API key** filters on rollups (cost center) and billing events (both). Use **Usage** on a key row to jump here filtered to that key.
 | Monitoring panels | `GET /admin/api/panels` (configured panels and whether each answers), `POST` / `DELETE /admin/api/panels/session` (all Operator); the panels themselves at `/admin/grafana/*` and `/admin/prometheus/*` |
-| Access grid | `GET /admin/api/access/matrix` (the tenant in scope, or the one in `X-33pol-Tenant`): `models` (id, provider, paid, serving), `keys` (inference keys, archived ones left out, each with one `cells` entry per model: `allowed`, `reason` as for `/access/check`, `rule`), `tenantRestricted`, `tenantOpenProviders` |
-| Tenants | `GET` / `POST /admin/api/tenants`, `PUT /admin/api/tenants/{id}`, `POST /admin/api/tenants/{id}/keys/move` (all Operator); `GET` / `PUT /admin/api/tenant/model-grants` and the key endpoints with `X-33pol-Tenant: <tenant id>`; `GET /admin/api/rate-limits` and `/usage` for the limits and traffic shown |
+| Access grid (Tenants and keys, `?view=grid`) | `GET /admin/api/access/matrix` (the tenant in scope, or the one in `X-33pol-Tenant`): `models` (id, provider, paid, serving), `keys` (inference keys, archived ones left out, each with one `cells` entry per model: `allowed`, `reason` as for `/access/check`, `rule`), `tenantRestricted`, `tenantOpenProviders`. The By tenant view reads it for the tenant on screen only, for the keys table's Models column |
+| Tenants and keys | `GET` / `POST /admin/api/tenants`, `PUT /admin/api/tenants/{id}`, `POST /admin/api/tenants/{id}/keys/move` (all Operator); `GET` / `PUT /admin/api/tenant/model-grants` and the key endpoints with `X-33pol-Tenant: <tenant id>`; `GET /admin/api/rate-limits` and `/rate-limits/usage` for the limits and traffic shown to an operator, `GET /admin/api/tenant/rate-limits` for a tenant's own admin key. Key drawer: `PATCH …/keys/{id}` (details) and `PUT …/keys/{id}/provider-access/{provider}` then `PUT …/keys/{id}/model-grants` (access), each sent when the change tray is saved; revoke, archive, unarchive, delete and rotate as before, on the spot |
 | Settings | `GET /admin/api/config/status`, `POST /admin/api/config/reload` |
 | Rate limits | `GET/PUT /admin/api/rate-limits`, `GET /admin/api/rate-limits/schedule`, `POST /admin/api/rate-limits/schedule/preview`, `POST /admin/api/rate-limits/windows/preview`, `GET /admin/api/rate-limits/usage` |
 
@@ -426,22 +430,33 @@ When the gateway runs in Docker, upstream URLs must use `http://host.docker.inte
 - [ ] **Routing:** Stop a model → State reads **Stopped**, `GET /v1/models` drops it, inference 404s
 - [ ] **Routing:** Start it again → State reads **Serving** and both come back
 - [ ] **Backends:** unhealthy first; **Edit model** jumps to Models
-- [ ] **API keys:** create drawer → copy → acknowledge saved; revoke modal
-- [ ] **API keys:** revoke a key that has served traffic → **Archive** appears, **Delete** does not;
-      archive it → it leaves the default list and returns under **Show → Archived** with its MTD
-      usage intact; **Restore** brings it back still marked Revoked
-- [ ] **API keys:** revoke a key that has never been used → **Delete** appears; the dialog's confirm
-      button stays disabled until the key's prefix is typed exactly; after deleting, the row is gone
-      and the toast reads "Its history is kept"
+- [ ] **Tenants and keys → New key:** create drawer → copy → acknowledge saved
+- [ ] **Key drawer:** edit the label → the drawer says one change waits in the tray and nothing is
+      saved; the tray shows "After saving, … is listed as …"; **Save all** → the row shows the new
+      label. Tick a model under Model access → the tray's sentence names the models; discard it
+      from the tray → the drawer's ticks go back. Close and reopen a key with a staged access change
+      → the staged ticks are shown
+- [ ] **Key drawer:** revoke a key that has served traffic (confirmation in the drawer) →
+      **Archive** appears, **Delete** does not; archive it → it leaves the default list and returns
+      under **Show → Archived** with its MTD usage intact; **Restore** brings it back still marked
+      Revoked
+- [ ] **Key drawer:** revoke a key that has never been used → **Delete key permanently** appears;
+      its confirm button stays disabled until the key's prefix is typed exactly; after deleting,
+      the drawer closes, the row is gone and the toast reads "Its history is kept"
+- [ ] **Access grid view:** a **P** cell opens the key drawer with the checks and the Providers
+      part highlighted; a **T** cell offers "Edit the tenant's model list" (operator); `#/access?only=refused`
+      opens the grid with that filter
 - [ ] **Settings:** config status; reload with confirm; only Runtime, CORS and Observability tabs
-- [ ] **Tenants:** the list shows each tenant's shared limit and its source; **New tenant** opens
-      the tenant it created; on a tenant, tick two keys → **Move to another tenant** → they appear
-      under the other tenant and both key counts change
-- [ ] **Tenants → Limits:** **Give this tenant its own limit** stages a tenant rule and opens it;
-      after **Save** the shared limit reads "its own tenant rule" and the rule is in the list on
-      the Rate limits page too
-- [ ] **Tenants → Model access:** *Only chosen models* with nothing ticked cannot be saved; with
-      models ticked and saved, reopening the tab shows the same ticks
+- [ ] **Tenants and keys:** the list shows each tenant with its traffic badge; the summary shows the
+      shared limit and its source; **New tenant** opens the tenant it created; tick two keys →
+      **Move to another tenant** → they appear under the other tenant and both key counts change
+- [ ] **Tenants and keys → Limits:** **Give this tenant its own limit** stages a tenant rule and
+      opens it; after **Save** the shared limit reads "its own tenant rule" and the rule is in the
+      list on the Rate limits page too
+- [ ] **Tenants and keys → model list:** *Only chosen models* with nothing ticked cannot be saved;
+      with models ticked and saved, reloading the page shows the same ticks
+- [ ] **Tenants and keys, tenant admin key:** no tenant list, no New tenant / Edit tenant / Move /
+      Rotate; limits read-only; the grid shows only its tenant
 - [ ] **Rate limits:** after **Save** the rules and tiers stay on screen (they used to empty until Reload)
 - [ ] **Rate limits:** **New rule** → *Failed sign-ins* seeds 20/10 and *Anonymous callers* 30/10/2,
       not the generic 600/60; *Whole gateway* leaves RPM blank and **Create rule** refuses until it

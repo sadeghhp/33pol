@@ -100,6 +100,19 @@ phase 6 uses phases 4 and 5 when they are there, and phase 7 can go anywhere aft
 - Stores reused: `tenants`, `keys`, `keyGrants`, `tenantGrants`, `keyRotation`, `accessMatrix`,
   `tenantLimits`.
 
+**Feature map, rows moved in phase 2** (from the canvas board; the old pages are deleted):
+
+| Today | New home | Done |
+|---|---|---|
+| Tenants, tenant detail | Tenants and keys (`pages/tenants/TenantsKeysPage.tsx`, `TenantPanel.tsx`) | [x] list with search and traffic badge; summary (shared limit and source, current use bar, month to date, refusals); keys table; model list (`TenantModelAccess`); limits (rules table, rule drawer, add a limit, own tenant rule); new tenant; edit tenant; move keys |
+| API keys | Tenants and keys › key drawer (`pages/tenants/KeyDrawer.tsx`) | [x] create (New key); edit details (staged); model access and provider switches with caps (staged, `components/KeyAccessEditor.tsx`); check a model; rotate (`components/KeyRotatePanel.tsx`, operator only); revoke and bulk revoke; archive and restore; delete a never-used key; view usage; limit this key. [ ] Recent requests from Loki (phase 5) |
+| Access grid | Tenants and keys › Access grid (`pages/tenants/AccessGridView.tsx`) | [x] same P / T / K / S cells, legend, summary rows, filters in the hash; a cell opens the key drawer at the check that refused |
+| `#/keys`, `#/keys?tenant=`, `#/access?…` | redirects (`app/hashRedirect.ts`) | [x] filters kept |
+
+Edits in the key drawer stage into the change tray (`stores/keyDrawer.ts`). Still saved on the spot,
+as before: tenant edit, the tenant's model list and its provider switches, archive and restore,
+rotation (it returns a secret), and the destructive revoke and delete behind their confirmations.
+
 ### Phase 3: models and GPUs
 
 - One page with three tabs: **Models** (self-hosted and paid in one table: kind, where it runs,
