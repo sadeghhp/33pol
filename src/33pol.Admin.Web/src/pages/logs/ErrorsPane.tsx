@@ -1,7 +1,7 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
 import { Button, Dialog, Select } from '../../components/primitives';
-import { IconBug, IconCopy, IconDownload, IconFilter, IconLightbulb, IconRefresh, IconSearch, IconTrash } from '../../components/icons';
+import { IconBug, IconCopy, IconDownload, IconFilter, IconHistory, IconLightbulb, IconRefresh, IconTrash } from '../../components/icons';
 import { pushToast } from '../../stores/auth';
 import { formatNum, formatTime } from '../../domain/format';
 import {
@@ -12,15 +12,7 @@ import {
   facetOptions,
   useErrorsStore,
 } from '../../stores/errors';
-import { setErrorsAutoRefresh } from '../../stores/connection';
-
-const RANGES = [
-  { value: '1h', label: 'Last hour' },
-  { value: '24h', label: 'Last 24h' },
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: 'all', label: 'All time' },
-];
+import { holdAutoRefresh, setErrorsAutoRefresh } from '../../stores/connection';
 
 const LEVELS = [
   { value: 'all', label: 'All severities' },
@@ -52,7 +44,21 @@ function sourceLabel(source: unknown): string {
   return SOURCE_LABELS[String(source).toLowerCase()] ?? String(source);
 }
 
-export default function ErrorsPage() {
+async function copyText(text: string, done: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    pushToast(done);
+  } catch {
+    pushToast('Could not access clipboard.', 'error');
+  }
+}
+
+/**
+ * "Errors, grouped": recorded failures grouped by cause (what the Errors tab was). The page owns
+ * the search box and the time range; this pane keeps the facets, the occurrence drill-down, the
+ * export, clear all and the `model`, `status` and `code` filters in the address.
+ */
+export function ErrorsPane(props: { onTrace: (requestId: string) => void; onClearSearch: () => void }) {
   const store = useErrorsStore();
   const [params, setParams] = useSearchParams();
   const [confirmClear, setConfirmClear] = createSignal(false);
@@ -63,25 +69,24 @@ export default function ErrorsPage() {
     if (params.model) store.setModelFilter(String(params.model));
     if (params.status) store.setStatusFilter(String(params.status));
     if (params.code) store.setCodeFilter(String(params.code));
-    if (params.range && RANGES.some((r) => r.value === params.range)) store.setRange(String(params.range));
     void store.load({ force: true });
   });
   onCleanup(() => disposeErrorsPage());
 
   createEffect(() => {
-    setParams({
-      model: store.modelFilter() || undefined,
-      status: store.statusFilter() || undefined,
-      code: store.codeFilter() || undefined,
-      range: store.range() !== '24h' ? store.range() : undefined,
-    });
+    setParams(
+      {
+        model: store.modelFilter() || undefined,
+        status: store.statusFilter() || undefined,
+        code: store.codeFilter() || undefined,
+      },
+      { replace: true },
+    );
   });
 
-  createEffect(() => {
-    setErrorsAutoRefresh(store.autoRefresh());
-  });
-
-  onCleanup(() => setErrorsAutoRefresh(false));
+  // Auto-refresh while this pane is open (see holdAutoRefresh).
+  onMount(() => onCleanup(holdAutoRefresh('errors', store.autoRefresh)));
+  createEffect(on(store.autoRefresh, (v) => setErrorsAutoRefresh(v), { defer: true }));
 
   const onExpand = (id: string, open: boolean) => {
     store.setExpandedId(open ? id : null);
@@ -100,19 +105,14 @@ export default function ErrorsPage() {
     }
   };
 
-  const modelOptions = () => facetOptions(store.facets()?.models);
-  const statusOptions = () => facetOptions(store.facets()?.statusCodes);
-  const codeOptions = () => facetOptions(store.facets()?.errorCodes);
-
   const loading = () => store.phase() === 'loading';
   const hasGroups = () => store.order().length > 0;
   const filterActive = () =>
     store.search().trim() !== '' || !!store.modelFilter() || !!store.statusFilter() || !!store.codeFilter() || store.levelFilter() !== 'all';
   const occurrenceTotal = () => store.order().reduce((sum, id) => sum + Number(store.byId[id]?.count ?? 0), 0);
-  const rangeLabel = () => (RANGES.find((r) => r.value === store.range())?.label ?? 'Last 24h').toLowerCase();
 
   const clearFilters = () => {
-    store.setSearch('');
+    props.onClearSearch();
     store.setModelFilter('');
     store.setStatusFilter('');
     store.setCodeFilter('');
@@ -120,70 +120,24 @@ export default function ErrorsPage() {
     store.applyFilters();
   };
 
-  const copyText = async (text: string, done: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      pushToast(done);
-    } catch {
-      pushToast('Could not access clipboard.', 'error');
-    }
-  };
-
   return (
-    <section class="page" id="panel-errors">
-      <div class="page-header">
-        <div class="titles">
-          <span class="eyebrow">Reliability</span>
-          <h2>Errors</h2>
-          <p class="page-sub">
-            Recorded failures, grouped by cause. Client disconnects are counted separately on the Overview and are not errors.
-          </p>
-          <Show when={store.groupsTotal() > 0}>
-            <p class="page-sub">
-              {formatNum(occurrenceTotal())} occurrences across {formatNum(store.groupsTotal())} error groups · {rangeLabel()}
-            </p>
-          </Show>
-          <Show when={store.facetsError()}>
-            <p class="page-sub">The model and status filter lists could not be loaded; free-text search still works.</p>
-          </Show>
-        </div>
-      </div>
-
-      <div class="chip-row">
-        <For each={RANGES}>
-          {(r) => (
-            <button
-              type="button"
-              class={store.range() === r.value ? 'preset active' : 'preset'}
-              onClick={() => {
-                store.setRange(r.value);
-                void store.loadFacets();
-                void store.load({ force: true });
-              }}
-            >
-              {r.label}
-            </button>
-          )}
-        </For>
-      </div>
+    <div id="panel-errors" class="le-pane">
+      <p class="page-sub">
+        Recorded failures, grouped by cause. Kept in the gateway's store, so they survive a restart. Client disconnects are
+        counted on Home and are not errors.
+        <Show when={store.groupsTotal() > 0}>
+          {' '}{formatNum(occurrenceTotal())} occurrences across {formatNum(store.groupsTotal())} error groups.
+        </Show>
+      </p>
+      <Show when={store.facetsError()}>
+        <p class="page-sub">The model and status filter lists could not be loaded; free-text search still works.</p>
+      </Show>
 
       <div class="toolbar">
-        <label class="filter-field">
-          <span class="icon"><IconSearch /></span>
-          <input
-            value={store.search()}
-            onInput={(e) => {
-              store.setSearch(e.currentTarget.value);
-              store.applyFilters();
-            }}
-            placeholder="message, exception, model, request id…"
-            aria-label="Search errors"
-          />
-        </label>
         <Select
           class="inline-select"
           aria-label="Model"
-          options={[{ value: '', label: 'All models' }, ...modelOptions()]}
+          options={[{ value: '', label: 'All models' }, ...facetOptions(store.facets()?.models)]}
           value={store.modelFilter()}
           onChange={(v) => {
             store.setModelFilter(v);
@@ -193,7 +147,7 @@ export default function ErrorsPage() {
         <Select
           class="inline-select"
           aria-label="Status code"
-          options={[{ value: '', label: 'All statuses' }, ...statusOptions()]}
+          options={[{ value: '', label: 'All statuses' }, ...facetOptions(store.facets()?.statusCodes)]}
           value={store.statusFilter()}
           onChange={(v) => {
             store.setStatusFilter(v);
@@ -203,7 +157,7 @@ export default function ErrorsPage() {
         <Select
           class="inline-select"
           aria-label="Error code"
-          options={[{ value: '', label: 'All codes' }, ...codeOptions()]}
+          options={[{ value: '', label: 'All codes' }, ...facetOptions(store.facets()?.errorCodes)]}
           value={store.codeFilter()}
           onChange={(v) => {
             store.setCodeFilter(v);
@@ -319,6 +273,9 @@ export default function ErrorsPage() {
 
                           <div class="row-actions" onClick={(e) => e.stopPropagation()}>
                             <Show when={requestId()}>
+                              <Button variant="secondary" onClick={() => props.onTrace(requestId())}>
+                                <span class="icon"><IconHistory /></span> Trace latest request
+                              </Button>
                               <Button variant="secondary" onClick={() => void copyText(requestId(), 'Request ID copied.')}>
                                 <span class="icon"><IconCopy /></span> Copy request ID
                               </Button>
@@ -357,7 +314,21 @@ export default function ErrorsPage() {
                                   {(occ) => (
                                     <tr>
                                       <td>{formatTime(occ.timestampUtc)}</td>
-                                      <td><code>{String(occ.requestId ?? '—')}</code></td>
+                                      <td>
+                                        <Show when={occ.requestId} fallback={<code>—</code>}>
+                                          <button
+                                            type="button"
+                                            class="link-btn"
+                                            title="Open the request trace"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              props.onTrace(String(occ.requestId));
+                                            }}
+                                          >
+                                            <code>{String(occ.requestId)}</code>
+                                          </button>
+                                        </Show>
+                                      </td>
                                       <td>{occ.statusCode ? String(occ.statusCode) : '—'}</td>
                                       <td>{occ.durationMs == null ? '—' : `${formatNum(Math.round(Number(occ.durationMs)))} ms`}</td>
                                       <td class="col-truncate" title={String(occ.tenantId ?? '')}>{String(occ.tenantId || '—')}</td>
@@ -419,6 +390,6 @@ export default function ErrorsPage() {
           <Button variant="danger" onClick={runClear} disabled={busy()}>Clear errors</Button>
         </div>
       </Dialog>
-    </section>
+    </div>
   );
 }

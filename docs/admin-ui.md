@@ -43,7 +43,7 @@ assets are self-hosted fonts only (Alpine is not published).
 
 **Tenants and keys (console redesign, phase 2, 2026-11-16).** The section is now one page, for an operator and for a tenant's own admin key alike (see the table below); it has no tabs over it. `#/tenants-and-keys` opens it. The old addresses redirect into it with their filters kept: `#/keys` → `#/tenants`, `#/keys?tenant=<id>` → `#/tenants/<id>`, `#/access?…` → `#/tenants?view=grid&…`.
 
-**Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` redirect to **Models and GPUs** (`#/models-and-gpus`, the provider's drawer for the last). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
+**Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` redirect to **Models and GPUs** (`#/models-and-gpus`, the provider's drawer for the last). The errors also accept filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into them; since phase 5 `#/errors?…` leads to `#/logs-and-errors?source=errors&…` and `#/logs` to `?source=everything`, filters kept. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
 
 ## Information architecture
 
@@ -55,8 +55,7 @@ assets are self-hosted fonts only (Alpine is not published).
 | Tenants and keys | `#/tenants`, `#/tenants/<id>`, `?key=<id>`, `?view=grid` | One page since the redesign's phase 2 (2026-11-16); the old **Tenants**, **API keys** and **Access grid** pages are gone and their addresses lead here (see below). **By tenant** (the default view): the tenant list on the left (search by name, slug, plan or cost center; the operator tenant first; a badge per tenant with its requests and refusals in the live usage window; **New tenant**), and the tenant on the right. The tenant shows a summary (the shared limit and where it comes from, current use with a bar of the busiest minute against the shared rate, month to date requests and cost added up over its keys, refusals by a limit), its **keys** (label and prefix, assignee and cost center, how many models each may call from the access grid, its own limit, this month, last used; show Active, Revoked, Archived or All; search; tick keys to **Revoke selected** or **Move to another tenant**; **New key**), its **model list** (all self-hosted models or chosen ones, and the paid providers opened for it) and its **limits** (the shared limit, **Give this tenant its own limit**, **Add a limit** for the tenant or one key, and every rule naming the tenant or its keys, edited in the Rate limits drawers; a link to Rate limits). Old links with `?tab=keys`, `?tab=limits` or `?tab=access` scroll to that part. A key opens in the **key drawer**: its details (label, assignee, cost center, description), model access and provider switches with caps, a check of one model, its own limit, **View usage**, **Rotate** (operator only), **Revoke**, **Archive** / **Restore**, and **Delete permanently** for a key that never served a request. Edits to the details and the access are staged in the change tray as they are typed, each with a sentence of what saving does ("After saving, bv-analytics can call 4 chosen models."); the drawer says how many of the key's changes wait in the tray. Revoke and delete happen at once, behind a confirmation in the drawer (delete asks for the key's prefix). The open key is in the address as `?key=<id>`. **Access grid** (`?view=grid`): every key against every model, as the gateway would answer each pair now: ✓ allowed, or the first check that refused it (**P** provider closed, **T** not on the tenant's list, **K** not on the key's list, **S** model stopped), with a summary row per tenant. A cell opens the key drawer at that pair: the checks in the order the gateway runs them, the list entry that decided, and the part of the drawer that changes the answer (the key's providers or models, highlighted), or a button to the tenant's model list or Routing. Search a tenant, key, assignee or model (a model narrows the columns), filter by provider and outcome, show revoked and expired keys; the filters live in the hash (`#/tenants?view=grid&q=gpt&only=refused&provider=openrouter&inactive=1`). An Operator key sees every tenant: one `GET /admin/api/keys` and one `GET /admin/api/access/matrix` per tenant, each with `X-33pol-Tenant` |
 | Rate limits | `#/ratelimits` | Every limit on the gateway: enforcement and adaptive switches, all scoped rules with scheduled windows, live activity, and the default and plan tiers. Keys and tenants are shown by label and name; the stored target is the tooltip |
 | Limits | `#/limits` | Only for a tenant's own admin key, in place of Rate limits: the tenant's shared limit and where it comes from, and the limits on the tenant and its keys. Read-only |
-| Logs | `#/logs` | In-memory diagnostic tail (warning and above), severity and search filters, expandable detail with hint and request ID, clear buffer |
-| Errors | `#/errors` | Persisted, grouped failures: time-range presets, model / status / code facets, occurrence drill-down with stack trace, request-ID cross-link, JSON+CSV export, clear all |
+| Logs and errors | `#/logs-and-errors?source=&q=&range=&trace=` | One page since the redesign's phase 5 (2026-11-16): one search box, one time range (Last hour to All time) and a source switch. **Everything** (`source=everything`): the in-memory diagnostic tail (warning and above), severity filter, auto-refresh, expandable detail with hint and request ID, clear buffer. **Errors, grouped** (`source=errors`, the default): persisted, grouped failures with model / status / code facets (`model=`, `status=`, `code=`), occurrence drill-down with stack trace, request-ID cross-link, JSON+CSV export, clear all. **History (Loki)** (`source=history`, offered only when `GET /admin/api/panels` says `logsHistory.configured`): lines from Loki searched with structured filters (`tenant=`, `key=`, `model=`, level, the search box), a count-over-time bar, **Copy LogQL** and **Open in Grafana Explore**. A request ID pasted into the search box (or clicked on a line or occurrence) opens the **request trace** (`trace=<id>`). `#/logs` and `#/errors?…` lead here, filters kept. Operator only |
 | Settings | `#/settings` | Gateway-wide only: config status and reload, CORS origins, observability links. `#/settings?sub=ratelimits` and `?sub=access` redirect to Rate limits and Tenants |
 
 ### What a tenant's own admin key sees
@@ -130,18 +129,37 @@ The hub's session is a cookie of its own and outlives the console's key. Wheneve
 changes (sign-in, another key, sign-out) it sends `DELETE /admin/40sotun/api/session`, so the next
 40sotun tab signs in as the key now in use rather than the one before.
 
-### Logs vs Errors
+### Logs vs Errors vs History
 
-Two panes, deliberately different, and the distinction is what keeps either useful:
+The Logs and errors page has three sources, deliberately different, and the distinction is what
+keeps each useful:
 
-| | Logs | Errors |
-|---|---|---|
-| Holds | Every `ILogger` warning and above | Failures only, grouped by fingerprint |
-| Survives restart | No — a bounded in-process ring | Yes, when a database is configured |
-| Shape | Flat, newest first | One row per distinct fault, with occurrence count and first/last seen |
-| Clearing | `DELETE /admin/api/logs` empties the ring | `DELETE /admin/api/errors?confirm=true` also zeroes the error counters and rewrites the persisted snapshot |
+| | Everything (in-memory tail) | Errors, grouped | History (Loki) |
+|---|---|---|---|
+| Holds | Every `ILogger` warning and above | Failures only, grouped by fingerprint | Every line the gateway writes, info included, with one `inference_request` line per request |
+| Survives restart | No — a bounded in-process ring | Yes, when a database is configured | Yes, for Loki's retention (`MONITORING_RETENTION`, 60 days) |
+| Shape | Flat, newest first | One row per distinct fault, with occurrence count and first/last seen | Flat, newest first, with a count-over-time bar; at most 200 lines per search |
+| Search | Search box and severity | Search box, time range, model / status / code, severity | Search box (plain substring), time range (cut to what Loki keeps), level, tenant / key / model |
+| Clearing | `DELETE /admin/api/logs` empties the ring | `DELETE /admin/api/errors?confirm=true` also zeroes the error counters and rewrites the persisted snapshot | Not from the console |
 
-Neither touches the durable logs written by the gateway's configured log providers.
+None of them touches the durable logs written by the gateway's configured log providers. The
+console never sends LogQL: History sends structured filters to `GET /admin/api/logs/history`,
+which builds the query and returns it for **Copy LogQL**. History is hidden when the panels answer
+says Loki isn't configured, and warns when Loki failed its health probe.
+
+**Request trace.** A drawer for one request ID: the error recorded for it
+(`GET /admin/api/errors?requestId=`), and every Loki line with that ID (last 7 days, then
+**Search everything Loki keeps**), oldest first. The `inference_request` line is laid out as steps
+(key, access, limit, route, upstream, end) from its `outcome`, `limit_decision`, `limit_scope`,
+`upstream_status` and `status`; the step that stopped the request offers the place to fix it: the
+key (Tenants and keys, `?key=<id>`, or `?keyLabel=&tenantSlug=` from the line), the tenant, Rate
+limits, or the model in Models and GPUs. Without a request line the steps are read from the
+recorded error. The drawer's ID is in the address as `trace=<id>`.
+
+**Recent requests.** The key drawer (Tenants and keys) and the model drawer (Models and GPUs) end
+with the last 10 request lines Loki holds for that key (its label and tenant slug, as on the
+request line) or model over the last 24 hours, each opening its trace, and a link to History with
+the same filters. Hidden when Loki isn't configured.
 
 Two consequences worth knowing before they read as bugs:
 

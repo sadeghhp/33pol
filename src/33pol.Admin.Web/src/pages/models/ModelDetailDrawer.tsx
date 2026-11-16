@@ -1,5 +1,7 @@
 import { For, Show, createMemo } from 'solid-js';
-import { A } from '@solidjs/router';
+import { A, useNavigate } from '@solidjs/router';
+import { RecentRequests } from '../../components/RecentRequests';
+import { LOGS_PAGE } from '../../domain/logsHistory';
 import { Button, Chip, Drawer } from '../../components/primitives';
 import { IconEdit, IconPlay, IconTrash } from '../../components/icons';
 import { allowedCount } from '../../domain/accessMatrix';
@@ -46,6 +48,7 @@ export function ModelDetailDrawer(props: {
 
 function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; actions: ModelActions }) {
   const matrix = useAccessMatrixStore();
+  const navigate = useNavigate();
   const m = () => props.row.model;
 
   const access = createMemo(() =>
@@ -204,6 +207,11 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
           <A class="rl-link" href={`/access?q=${encodeURIComponent(props.row.id)}`}>Open in the access grid</A>
         </p>
       </Show>
+
+      <RecentRequests
+        model={props.row.id}
+        onOpen={(requestId) => navigate(`${LOGS_PAGE}?trace=${encodeURIComponent(requestId)}`)}
+      />
     </div>
   );
 }

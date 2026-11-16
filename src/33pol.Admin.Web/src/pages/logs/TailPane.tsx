@@ -1,6 +1,7 @@
-import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { holdAutoRefresh, setLogsAutoRefresh } from '../../stores/connection';
 import { Button, Dialog } from '../../components/primitives';
-import { IconCopy, IconFileText, IconLightbulb, IconRefresh, IconSearch, IconTrash } from '../../components/icons';
+import { IconCopy, IconFileText, IconHistory, IconLightbulb, IconRefresh, IconTrash } from '../../components/icons';
 import { formatNum, formatTime } from '../../domain/format';
 import { pushToast } from '../../stores/auth';
 import { activateLogsPage, clearLogs, disposeLogsPage, useLogsStore, type LogRow } from '../../stores/logs';
@@ -12,7 +13,7 @@ function rowClass(entry: LogRow | undefined): string {
 }
 
 /** Plain-text form of an entry, so an operator can paste one into a bug report or chat. */
-function formatForCopy(entry: LogRow): string {
+export function formatForCopy(entry: LogRow): string {
   const lines = [
     `[${entry.level}] ${formatTime(entry.timestampUtc)} ${entry.category ?? ''}` + (entry.eventCode ? ` (${entry.eventCode})` : ''),
     String(entry.message ?? ''),
@@ -25,7 +26,11 @@ function formatForCopy(entry: LogRow): string {
   return lines.join('\n');
 }
 
-export default function LogsPage() {
+/**
+ * "Everything": the in-memory tail (what the Logs tab was). Warnings and errors the gateway
+ * mirrored into its buffer since it started, newest first. The page owns the search box.
+ */
+export function TailPane(props: { onTrace: (requestId: string) => void; historyOn: boolean; onHistory: () => void }) {
   const store = useLogsStore();
   const [confirmClear, setConfirmClear] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -35,6 +40,9 @@ export default function LogsPage() {
     void store.load({ force: true });
   });
   onCleanup(() => disposeLogsPage());
+  // Auto-refresh while this pane is open (see holdAutoRefresh).
+  onMount(() => onCleanup(holdAutoRefresh('logs', store.autoRefresh)));
+  createEffect(on(store.autoRefresh, (v) => setLogsAutoRefresh(v), { defer: true }));
 
   const runClear = async () => {
     setBusy(true);
@@ -61,35 +69,17 @@ export default function LogsPage() {
   const filtered = () => store.search().trim() !== '' || store.level() !== 'all';
 
   return (
-    <section class="page" id="panel-logs" data-solid-root="logs">
-      <div class="page-header">
-        <div class="titles">
-          <span class="eyebrow">Diagnostics</span>
-          <h2>Logs</h2>
-          <p class="page-sub">
-            Warnings and errors raised by the gateway, newest first — upstream failures, rejected requests, model
-            tests. Held in memory only; restarting the gateway clears them. For grouped, durable failures that
-            survive a restart, see the Errors tab.
-          </p>
-          <p class="page-sub">
-            The gateway mirrors warnings and above into this buffer; info-level logs go only to the configured log providers.
-          </p>
-        </div>
-      </div>
+    <div id="panel-logs" class="le-pane" data-solid-root="logs">
+      <p class="page-sub">
+        Warnings and errors the gateway raised since it started, newest first: upstream failures, rejected requests, model
+        tests. Held in memory only; a restart clears them. Info-level lines go only to the log providers
+        <Show when={props.historyOn} fallback={'.'}>
+          {' '}and Loki:{' '}
+          <button type="button" class="link-btn" onClick={props.onHistory}>search History</button>.
+        </Show>
+      </p>
 
       <div class="toolbar">
-        <label class="filter-field">
-          <span class="icon"><IconSearch /></span>
-          <input
-            value={store.search()}
-            onInput={(e) => {
-              store.setSearch(e.currentTarget.value);
-              void store.load({ force: true });
-            }}
-            placeholder="model id, request id, message, code…"
-            aria-label="Search logs"
-          />
-        </label>
         <select
           class="inline-select"
           aria-label="Minimum severity"
@@ -188,6 +178,11 @@ export default function LogsPage() {
                             <pre class="model-test-content">{row().detail}</pre>
                           </Show>
                           <div class="row-actions" onClick={(e) => e.stopPropagation()}>
+                            <Show when={row().requestId}>
+                              <Button variant="secondary" onClick={() => props.onTrace(String(row().requestId))}>
+                                <span class="icon"><IconHistory /></span> Trace request
+                              </Button>
+                            </Show>
                             <Button variant="secondary" onClick={() => void copyEntry(row())}>
                               <span class="icon"><IconCopy /></span> Copy entry
                             </Button>
@@ -228,6 +223,6 @@ export default function LogsPage() {
           <Button variant="danger" onClick={runClear} disabled={busy()}>Clear</Button>
         </div>
       </Dialog>
-    </section>
+    </div>
   );
 }
