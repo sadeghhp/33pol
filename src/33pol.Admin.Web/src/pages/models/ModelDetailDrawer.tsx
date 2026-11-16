@@ -3,7 +3,8 @@ import { A, useNavigate } from '@solidjs/router';
 import { RecentRequests } from '../../components/RecentRequests';
 import { LOGS_PAGE } from '../../domain/logsHistory';
 import { Button, Chip, Drawer } from '../../components/primitives';
-import { IconEdit, IconPlay, IconTrash } from '../../components/icons';
+import { IconCopy, IconEdit, IconPlay, IconTrash } from '../../components/icons';
+import { pushToast } from '../../stores/auth';
 import { allowedCount } from '../../domain/accessMatrix';
 import { formatNum } from '../../domain/format';
 import {
@@ -70,6 +71,15 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
     return { placed, cards };
   };
 
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      pushToast(`${what} copied.`);
+    } catch {
+      pushToast('Could not access clipboard.', 'error');
+    }
+  };
+
   return (
     <div class="mg-drawer">
       <div class="mg-drawer-chips">
@@ -105,6 +115,9 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
         <Button variant="secondary" onClick={() => props.actions.edit(props.row)}>
           <span class="icon"><IconEdit /></span> Edit
         </Button>
+        <Button variant="ghost" onClick={() => void copy(props.row.id, 'Model ID')}>
+          <span class="icon"><IconCopy /></span> Copy ID
+        </Button>
         <Button variant="ghost" onClick={() => props.actions.askRemove(props.row.id)}>
           <span class="icon"><IconTrash /></span> Remove
         </Button>
@@ -134,6 +147,11 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
                   </div>
                   <div class="mg-backend-meta">
                     <code title={b.url}>{b.url || '—'}</code>
+                    <Show when={b.url}>
+                      <button type="button" class="icon-btn" title="Copy URL" aria-label="Copy URL" onClick={() => void copy(b.url, 'URL')}>
+                        <span class="icon"><IconCopy /></span>
+                      </button>
+                    </Show>
                     <span>{formatNum(b.inFlight)} in flight</span>
                     <Show when={b.maxContextLength > 0}><span>{formatNum(b.maxContextLength)} tokens</span></Show>
                   </div>

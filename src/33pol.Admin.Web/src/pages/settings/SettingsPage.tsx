@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
 import { GatewayHealth } from '../../components/overview/OverviewCards';
 import { Button, Chip, Dialog } from '../../components/primitives';
@@ -19,6 +19,15 @@ import '../../styles/settings.css';
  * Settings: gateway-wide only. Configuration (status, reload now), CORS origins (staged in the
  * change tray), the tools the console reaches through the gateway, and this browser's session.
  */
+/** `?sub=` values and the card each scrolls to. */
+const SUB_CARDS: Record<string, string> = {
+  runtime: 'st-config',
+  cors: 'st-cors',
+  observability: 'st-tools',
+  gateway: 'st-gateway',
+  activity: 'st-activity',
+};
+
 export default function SettingsPage() {
   const store = useSettingsStore();
   const cors = useCorsStore();
@@ -47,8 +56,12 @@ export default function SettingsPage() {
     activateSettingsPage();
     activateCorsPanel();
     void tools.refresh();
-    // Old `?sub=cors` / `?sub=observability` links: the parts are cards on one page now.
-    const target = sub === 'cors' ? 'st-cors' : sub === 'observability' ? 'st-tools' : '';
+  });
+
+  // `?sub=<card>` scrolls to that card (the search palette, and the old sub-tab links), also when
+  // Settings is already on screen.
+  createEffect(() => {
+    const target = SUB_CARDS[String(params.sub ?? '')];
     if (target) queueMicrotask(() => document.getElementById(target)?.scrollIntoView({ block: 'start' }));
   });
   onCleanup(() => disposeSettingsPage());

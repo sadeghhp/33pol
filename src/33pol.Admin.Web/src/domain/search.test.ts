@@ -84,8 +84,8 @@ describe('buildSearchIndex (operator)', () => {
     expect(byId('gpu:gpu1:0').path).toBe('/models-and-gpus?tab=gpus');
     expect(byId('action:new-key').path).toBe('/tenants?new=key');
     expect(byId('action:add-model').path).toBe('/models-and-gpus?new=model');
-    expect(byId('settings:cors')).toMatchObject({ path: '/settings', settingsTab: 'cors' });
-    expect(byId('action:reload-config')).toMatchObject({ path: '/settings', settingsTab: 'runtime' });
+    expect(byId('settings:cors').path).toBe('/settings?sub=cors');
+    expect(byId('action:reload-config').path).toBe('/settings?sub=runtime');
   });
 
   it('encodes ids in the address', () => {
@@ -276,7 +276,7 @@ describe('searchIndex', () => {
 
   it('trims the request id it searches', () => {
     const rs = searchIndex([], '  req_0123456789abcdef0123456789abcdef ', { canSearchLogs: true });
-    expect(rs[0].entry.path).toBe('/logs?requestId=req_0123456789abcdef0123456789abcdef');
+    expect(rs[0].entry.path).toBe('/logs-and-errors?trace=req_0123456789abcdef0123456789abcdef');
   });
 });
 

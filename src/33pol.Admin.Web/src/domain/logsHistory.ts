@@ -377,6 +377,12 @@ export function logsRedirectTarget(path: string, search: string): string {
   const query = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const source: LogsSource = path.replace(/^\//, '').startsWith('errors') ? 'errors' : 'everything';
   query.delete('source');
+  // `#/logs?requestId=<id>` (an early search-palette link) opens that request's trace.
+  const requestId = query.get('requestId');
+  if (requestId && !query.has('trace')) {
+    query.delete('requestId');
+    query.set('trace', requestId);
+  }
   const rest = query.toString();
   return `${LOGS_PAGE}?source=${source}${rest ? `&${rest}` : ''}`;
 }

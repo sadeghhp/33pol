@@ -99,14 +99,14 @@ test('a request ID offers a logs search', async ({ page }) => {
   await input(page).fill(id);
   await expect(options(page).first()).toContainText(`Search logs for ${id}`);
   await options(page).first().click();
-  await expect(page).toHaveURL(new RegExp(`#/logs\\?requestId=${id}`));
+  await expect(page).toHaveURL(new RegExp(`#/logs-and-errors\\?.*trace=${id}`));
 });
 
 test('a settings section opens the Settings page', async ({ page }) => {
   await page.keyboard.press('Control+k');
   await input(page).fill('cors');
-  await expect(options(page).first()).toContainText('CORS allowed origins');
+  await expect(options(page).first()).toContainText('Browser origins allowed (CORS)');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/settings/);
+  await expect(page).toHaveURL(/#\/settings\?sub=cors/);
   await expect(page.locator('#panel-settings')).toBeVisible();
 });

@@ -7,7 +7,6 @@ import { apiClient, handleApiError, pushToast } from './auth';
 const modelSort: SortSpec = { key: 'id', dir: 1 };
 const backendSort: SortSpec = { key: 'modelId', dir: 1 };
 
-const [subTab, setSubTab] = createSignal<'models' | 'backends'>('models');
 const [modelsFilter, setModelsFilter] = createSignal('');
 const [backendsFilter, setBackendsFilter] = createSignal('');
 const [debouncedModels, setDebouncedModels] = createSignal('');
@@ -44,8 +43,6 @@ function normalizeList(data: unknown): Record<string, unknown>[] {
 
 export function useRoutingStore() {
   return {
-    subTab,
-    setSubTab,
     modelsFilter,
     setModelsFilter: (v: string) => {
       setModelsFilter(v);

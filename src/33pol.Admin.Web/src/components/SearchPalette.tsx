@@ -15,7 +15,6 @@ import { loadTenants, useTenantsStore } from '../stores/tenants';
 import { loadKeys, useKeysStore } from '../stores/keys';
 import { useRoutingStore } from '../stores/routing';
 import { loadProviders, useProvidersStore } from '../stores/providers';
-import { useSettingsStore } from '../stores/settings';
 import { sotun40Client, useSotun40 } from '../stores/sotun40Feed';
 import { isTenantAdmin, useSession } from '../stores/session';
 import '../styles/search.css';
@@ -52,7 +51,6 @@ export function SearchPalette() {
   const keys = useKeysStore();
   const routing = useRoutingStore();
   const providers = useProvidersStore();
-  const settings = useSettingsStore();
 
   const [query, setQuery] = createSignal('');
   const [active, setActive] = createSignal(0);
@@ -110,7 +108,6 @@ export function SearchPalette() {
 
   const choose = (entry: SearchEntry) => {
     setOpen(false);
-    if (entry.settingsTab) settings.setSubTab(entry.settingsTab);
     navigate(entry.path);
   };
 
