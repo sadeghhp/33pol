@@ -20,6 +20,11 @@ export interface BackendRow {
   state: string;
   priority: 'primary' | 'standby';
   isHealthy: boolean;
+  /**
+   * Whether the gateway has probed this backend yet (`lastCheckedUtc` is set). Until the first
+   * probe the gateway calls it healthy so traffic is not refused; the console says "not checked yet".
+   */
+  checked: boolean;
   inFlight: number;
   maxContextLength: number;
   error: string;
@@ -44,6 +49,7 @@ export function readBackendRows(data: unknown): BackendRow[] {
       state: (str(r.state) || 'serving').toLowerCase(),
       priority: str(r.priority).toLowerCase() === 'standby' ? ('standby' as const) : ('primary' as const),
       isHealthy: r.isHealthy === true,
+      checked: r.lastCheckedUtc != null && r.lastCheckedUtc !== '',
       inFlight: Number(r.inFlight ?? 0) || 0,
       maxContextLength: Number(r.maxContextLength ?? 0) || 0,
       error: str(r.error),
@@ -71,12 +77,19 @@ export function modelHealth(stopped: boolean, backends: BackendRow[]): ModelHeal
   const fallback = serving.length === 0 ? backends.filter((b) => !isBackendStopped(b)) : serving;
   if (backends.length === 0) return { tone: 'neutral', label: 'No backend' };
   if (fallback.length === 0) return { tone: 'bad', label: 'Every backend stopped' };
-  const healthy = fallback.filter((b) => b.isHealthy).length;
-  if (healthy === fallback.length) {
+  // A backend the gateway has not probed yet says nothing about health either way.
+  const probed = fallback.filter((b) => b.checked);
+  if (probed.length === 0) return { tone: 'neutral', label: 'Not checked yet' };
+  const healthy = probed.filter((b) => b.isHealthy).length;
+  const unchecked = fallback.length - probed.length;
+  if (healthy === probed.length) {
+    if (unchecked > 0) return { tone: 'neutral', label: `${healthy} healthy, ${unchecked} not checked yet` };
     return { tone: 'ok', label: fallback.length === 1 ? 'Healthy' : `${healthy} of ${fallback.length} healthy` };
   }
-  if (healthy === 0) return { tone: 'bad', label: fallback.length === 1 ? 'Unhealthy' : `0 of ${fallback.length} healthy` };
-  return { tone: 'warn', label: `${healthy} of ${fallback.length} healthy` };
+  if (healthy === 0 && unchecked === 0) {
+    return { tone: 'bad', label: fallback.length === 1 ? 'Unhealthy' : `0 of ${fallback.length} healthy` };
+  }
+  return { tone: healthy === 0 ? 'bad' : 'warn', label: `${healthy} of ${fallback.length} healthy` };
 }
 
 /** A self-hosted backend on a 40sotun host: the host and its GPU indexes (may be empty). */

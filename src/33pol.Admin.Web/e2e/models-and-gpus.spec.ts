@@ -69,14 +69,12 @@ test('an old provider address opens its drawer', async ({ page }) => {
   await expect(page.getByRole('dialog').locator('#panel-provider')).toBeVisible();
 });
 
-test('stops a serving model after confirmation, through the change tray', async ({ page }) => {
+test('stops a serving model through the change tray, with no dialog first', async ({ page }) => {
   await stubOneModel(page, 'serving');
   const rows = page.locator('#mg-panel-models tbody tr');
   const stopBtn = rows.first().getByRole('button', { name: 'Stop model' });
 
   await stopBtn.click();
-  await expect(page.getByRole('heading', { name: 'Stop model?' })).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.locator('.toast')).toContainText(/Staged/);
   await expect(rows.first()).toContainText('staged');
 
@@ -88,14 +86,12 @@ test('stops a serving model after confirmation, through the change tray', async 
   await expect(tray).toBeHidden();
 });
 
-test('starts a stopped model after confirmation, through the change tray', async ({ page }) => {
+test('starts a stopped model through the change tray, with no dialog first', async ({ page }) => {
   await stubOneModel(page, 'stopped');
   const rows = page.locator('#mg-panel-models tbody tr');
   const startBtn = rows.first().getByRole('button', { name: 'Start model' });
 
   await startBtn.click();
-  await expect(page.getByRole('heading', { name: 'Start model?' })).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.locator('.toast')).toContainText(/Staged/);
 });
 

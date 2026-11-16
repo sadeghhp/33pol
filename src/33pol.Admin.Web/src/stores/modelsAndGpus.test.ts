@@ -33,6 +33,7 @@ const backend = (over: Partial<BackendRow> = {}): BackendRow => ({
   state: 'serving',
   priority: 'primary',
   isHealthy: true,
+  checked: true,
   inFlight: 0,
   maxContextLength: 0,
   error: '',

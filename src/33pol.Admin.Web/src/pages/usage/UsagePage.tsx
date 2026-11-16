@@ -3,7 +3,7 @@ import { A, useNavigate, useSearchParams } from '@solidjs/router';
 import { GatewaySpend } from '../../components/overview/OverviewCards';
 import { Button, Chip, Field, Segmented, Select, StatTile, Switch } from '../../components/primitives';
 import { IconBarChart, IconClock, IconDownload, IconKey } from '../../components/icons';
-import { formatCost, formatNum, formatSharePct } from '../../domain/format';
+import { formatCost, formatNum, formatSharePct, plural } from '../../domain/format';
 import {
   DEFAULT_ROLLUP_SORT,
   axisLabelIndexes,
@@ -394,7 +394,7 @@ export default function UsagePage() {
                   {(d) => (
                     <div
                       class="us-bar-col"
-                      title={`${d.date}: ${formatCost(d.cost, currency())} · ${formatNum(d.requests)} requests · ${formatNum(d.tokens)} tokens`}
+                      title={`${d.date}: ${formatCost(d.cost, currency())} · ${plural(d.requests, 'request')} · ${plural(d.tokens, 'token')}`}
                     >
                       <div
                         class="us-bar"

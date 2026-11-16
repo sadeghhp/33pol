@@ -113,6 +113,7 @@ export default function HomePage() {
   const attention = createMemo(() =>
     homeAttention({
       items: s()?.attention,
+      backends: s()?.backends,
       drift: sotun.shown() ? sotun.drift() : null,
       providers: providers.providers(),
       dismissed: dismissed(),
@@ -298,10 +299,7 @@ export default function HomePage() {
             disabled={!hasTrailingWindows(s())}
             onChange={setOverviewWindow}
           />
-          <span class={live().className} title={live().title} role="status">
-            <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
-            <span>{live().text}</span>
-          </span>
+          {/* The live status is in the top bar; the wallboard, which hides it, has its own above. */}
           <Button variant="secondary" onClick={() => { syncConnection(); void loadOverviewSections(); }}>
             <span class="icon"><IconRefresh /></span> Refresh
           </Button>
@@ -315,6 +313,11 @@ export default function HomePage() {
           </Button>
         </div>
       </header>
+
+      {/* What needs the operator leads, even above the first-run card: a down model matters more. */}
+      <Show when={!!s()}>
+        <HomeAttention rows={attention()} wallboard={wallboard()} navigate={navigate} onDismiss={dismissAttention} />
+      </Show>
 
       <Show when={showOnboarding()}>
         <div class="empty-state onboarding wb-hide">
@@ -337,10 +340,6 @@ export default function HomePage() {
         <p class="notice error wb-hide" role="status">
           Your admin API key was rejected, so these figures have stopped updating. Use <strong>Change key</strong> in the top bar to sign in again.
         </p>
-      </Show>
-
-      <Show when={!!s()}>
-        <HomeAttention rows={attention()} wallboard={wallboard()} navigate={navigate} onDismiss={dismissAttention} />
       </Show>
 
       <Show when={showOverviewBody()}>

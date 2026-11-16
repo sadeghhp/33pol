@@ -2,10 +2,11 @@ import { For, Show, createEffect, untrack } from 'solid-js';
 import { A } from '@solidjs/router';
 import { Button, Chip } from '../../components/primitives';
 import { formatCost, formatNum } from '../../domain/format';
+import { useChangesStore } from '../../stores/changes';
 import {
   loadTenantGrants,
-  saveTenantGrants,
   setTenantProviderOpen,
+  tenantGrantsChangeId,
   toggleModel,
   toggleRestricted,
   useTenantGrantsStore,
@@ -17,12 +18,14 @@ import {
  */
 export function TenantModelAccess(props: { tenantId?: string; tenantName?: string }) {
   const grants = useTenantGrantsStore();
+  const changes = useChangesStore();
+  const staged = () => changes.changes().some((c) => c.id === tenantGrantsChangeId(props.tenantId ?? ''));
 
   // Reloads when the tenant changes, and only then: the load reads signals of its own, and
   // tracking those here would start it again every time it stored what it had fetched.
   createEffect(() => {
     const tenantId = props.tenantId ?? '';
-    untrack(() => void loadTenantGrants(tenantId));
+    untrack(() => void loadTenantGrants(tenantId, props.tenantName ?? ''));
   });
 
   const selectAll = () => {
@@ -104,11 +107,13 @@ export function TenantModelAccess(props: { tenantId?: string; tenantName?: strin
           </Show>
         </Show>
 
-        <div class="card-foot-actions">
-          <Button onClick={() => void saveTenantGrants()} disabled={grants.saving() || (grants.restricted() && grants.selected().length === 0)}>
-            {grants.saving() ? 'Saving…' : 'Save model access'}
-          </Button>
-        </div>
+        {/* Edits wait in the change tray with the rest; there is no Save of its own here. */}
+        <Show when={staged()}>
+          <div class="kd-staged" role="status">
+            <span>This edit waits in the change tray. Nothing is saved yet.</span>
+            <Button size="sm" onClick={() => changes.openTray()}>Review and save</Button>
+          </div>
+        </Show>
 
         <Show when={grants.providers().length > 0}>
           <h3>External providers</h3>

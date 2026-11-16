@@ -50,7 +50,7 @@ import { SOTUN40_PATH, clearPanels, closePanelSession, loadPanels, loadSotun40, 
 import { resetTenants } from '../stores/tenants';
 import { resetOwnTenantLimits } from '../stores/tenantLimits';
 import { isTenantAdmin, useSession } from '../stores/session';
-import { liveBadgeView } from './liveBadge';
+import { topbarStatusView } from './liveBadge';
 import { formatNum } from '../domain/format';
 
 const SECTION_ICONS: Record<Section['id'], Component> = {
@@ -173,9 +173,7 @@ export function Shell(props: { children: unknown }) {
   const totalErrors = () => formatNum(s()?.totalErrors ?? 0);
   const activeRequests = () => formatNum(s()?.activeRequests ?? 0);
   const activeStreams = () => formatNum(s()?.activeStreams ?? 0);
-  const live = () => liveBadgeView(conn());
-  const healthLive = () => health.healthLive();
-  const healthReady = () => health.healthReady();
+  const live = () => topbarStatusView(conn(), health.healthLive(), health.healthReady());
   const whoLabel = () => (isTenantAdmin() ? session()?.tenantName ?? 'tenant' : 'Operator');
 
   return (
@@ -277,31 +275,11 @@ export function Shell(props: { children: unknown }) {
                 <kbd class="kbd">Ctrl K</kbd>
               </button>
               <div class="vitals">
+                {/* One chip for the key, the gateway's probes and the live stream; details in its tooltip. */}
                 <span class={live().className} title={live().title} role="status">
                   <span class="pulse-dot" classList={{ live: live().dotClass === 'live' }} />
                   <span>{live().text}</span>
                 </span>
-                <Show when={conn().status === 'ok' || conn().status === ''}>
-                  <span class="vital-chip is-ok"><span class="pulse-dot" /> Connected</span>
-                </Show>
-                <Show when={conn().status === 'fail'}>
-                  <span class="vital-chip is-fail">Invalid key</span>
-                </Show>
-                <Show when={conn().degraded && conn().status !== 'fail'}>
-                  <span class="vital-chip is-warn">Session check failed</span>
-                </Show>
-                <Show when={healthLive() !== null}>
-                  <span class={`vital-chip ${healthLive() ? 'is-ok' : 'is-fail'}`}>
-                    <span class="pulse-dot" classList={{ live: healthLive() === true }} />
-                    {healthLive() ? 'Live' : 'Live down'}
-                  </span>
-                </Show>
-                <Show when={healthReady() !== null}>
-                  <span class={`vital-chip ${healthReady() ? 'is-ok' : 'is-fail'}`}>
-                    <span class="vc-label">Ready</span>
-                    <span class="vc-value">{healthReady() ? 'ok' : 'no'}</span>
-                  </span>
-                </Show>
                 <Show when={Number(s()?.activeRequests ?? 0) > 0}>
                   <span class="vital-chip is-live">
                     <span class="pulse-dot live" />

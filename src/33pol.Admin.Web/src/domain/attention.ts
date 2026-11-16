@@ -298,14 +298,82 @@ export function lowBalanceAttention(providers: readonly BalanceLike[] | null | u
     });
 }
 
+/** The fields of `summary.backends` (BackendOverview) this list reads. */
+export interface BackendLike {
+  modelId?: string;
+  backend?: string;
+  url?: string;
+  state?: string | null;
+  isHealthy?: boolean;
+  error?: string | null;
+  lastCheckedUtc?: string | null;
+}
+
+/** Whether an error already names the backend's host and port ("Connection refused (gpu1:8011)"). */
+function mentionsHost(error: string, url: string): boolean {
+  try {
+    return error.includes(new URL(url).host);
+  } catch {
+    return error.includes(url);
+  }
+}
+
+/**
+ * A serving model whose probe failed, as soon as Models shows it Unhealthy. The gateway lists the
+ * same condition only after it has held for two minutes (`BackendUnhealthyForSeconds`), so a model
+ * that just went down would otherwise read as fine on Home. The key is the gateway item's own
+ * (`backend_unhealthy|<model>|`), so when the gateway's item arrives it takes this row's place and a
+ * dismissal carries over. One row per model; a stopped backend is the operator's choice, not trouble.
+ */
+export function backendAttention(backends: unknown): HomeAttentionRow[] {
+  if (!Array.isArray(backends)) return [];
+  const byModel = new Map<string, BackendLike[]>();
+  for (const raw of backends) {
+    const b = raw as BackendLike | null;
+    if (!b?.modelId || b.isHealthy !== false) continue;
+    if ((b.state ?? 'serving').toLowerCase() === 'stopped') continue;
+    // No probe yet and a backend to probe: nothing is known. A serving model with no backend at
+    // all (empty url) is down for certain.
+    if (!b.lastCheckedUtc && b.url) continue;
+    const list = byModel.get(b.modelId) ?? [];
+    list.push(b);
+    byModel.set(b.modelId, list);
+  }
+  const out: HomeAttentionRow[] = [];
+  for (const [modelId, down] of byModel) {
+    const item: AttentionItem = { code: 'backend_unhealthy', modelId };
+    const first = down[0];
+    const where = down.length === 1
+      ? first.backend ? `${modelId}/${first.backend}` : modelId
+      : `${modelId} (${down.length} backends)`;
+    const detail = first.error
+      ? first.url && !mentionsHost(first.error, first.url) ? `${first.error} (${first.url})` : first.error
+      : first.url ? `Last probe of ${first.url} failed.` : 'No backend to probe.';
+    out.push({
+      ...item,
+      severity: 'warning',
+      title: `${where} is unhealthy`,
+      detail,
+      key: attentionKey(item),
+      cls: 'attention-item is-warning',
+      source: 'gateway',
+      ...gatewayActions({ ...item, link: { tab: 'routing', params: { model: modelId } } }),
+    });
+  }
+  return out;
+}
+
 const SEVERITY_ORDER: Record<string, number> = { critical: 0, warning: 1, warn: 1 };
 
 /**
- * Home's list: the gateway's items, then drift, then low credit, critical first (stable within a
+ * Home's list: the gateway's items, then models down that the gateway has not listed yet, then
+ * drift, then low credit, critical first (stable within a
  * severity). Dismissed rows are left out, except on the wallboard, which has no Dismiss.
  */
 export function homeAttention(input: {
   items: unknown;
+  /** `summary.backends`, for a model that went down before the gateway's own item fires. */
+  backends?: unknown;
   drift?: DriftLike | null;
   providers?: readonly BalanceLike[] | null;
   dismissed: readonly string[];
@@ -323,7 +391,12 @@ export function homeAttention(input: {
     };
   });
   const seen = new Set<string>();
-  return [...gateway, ...driftAttention(input.drift, input.sotun40Url), ...lowBalanceAttention(input.providers)]
+  return [
+    ...gateway,
+    ...backendAttention(input.backends),
+    ...driftAttention(input.drift, input.sotun40Url),
+    ...lowBalanceAttention(input.providers),
+  ]
     .filter((row) => {
       if (seen.has(row.key)) return false;
       seen.add(row.key);

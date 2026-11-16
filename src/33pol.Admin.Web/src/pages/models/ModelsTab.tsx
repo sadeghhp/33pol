@@ -132,12 +132,12 @@ export function ModelsTab(props: {
                         <Show
                           when={row.stopped}
                           fallback={
-                            <Button variant="ghost" size="sm" title="Stop model" aria-label="Stop model" onClick={() => props.actions.askState(row.id, 'stop')}>
+                            <Button variant="ghost" size="sm" title="Stop model" aria-label="Stop model" onClick={() => props.actions.stageState(row.id, 'stop')}>
                               Stop
                             </Button>
                           }
                         >
-                          <Button variant="ghost" size="sm" title="Start model" aria-label="Start model" onClick={() => props.actions.askState(row.id, 'start')}>
+                          <Button variant="ghost" size="sm" title="Start model" aria-label="Start model" onClick={() => props.actions.stageState(row.id, 'start')}>
                             Start
                           </Button>
                         </Show>

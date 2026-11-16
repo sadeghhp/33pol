@@ -101,8 +101,13 @@ describe('backends', () => {
   });
 
   it('backendsHealth_countsHealthy', () => {
-    expect(backendsHealth(summary)).toEqual({ text: '2 / 3 healthy', cls: 'status-chip warn' });
-    expect(backendsHealth({ backends: [{ isHealthy: true }] }).cls).toBe('status-chip ok');
+    expect(backendsHealth(summary)).toEqual({ text: '1 / 3 healthy · 1 not probed yet', cls: 'status-chip warn' });
+    expect(backendsHealth({ backends: [{ isHealthy: true, lastCheckedUtc: '2026-10-10T06:31:50Z' }] }).cls).toBe('status-chip ok');
+    // Not probed yet counts neither as healthy nor as down.
+    expect(backendsHealth({ backends: [{ isHealthy: true, lastCheckedUtc: null }] })).toEqual({
+      text: '0 / 1 healthy · 1 not probed yet',
+      cls: 'status-chip warn',
+    });
   });
 });
 

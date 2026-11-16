@@ -3,7 +3,7 @@ import { useSearchParams } from '@solidjs/router';
 import { Button, Chip, Dialog, levelTone, Select } from '../../components/primitives';
 import { IconBug, IconCopy, IconDownload, IconFilter, IconHistory, IconLightbulb, IconRefresh, IconTrash } from '../../components/icons';
 import { pushToast } from '../../stores/auth';
-import { formatNum, formatTime } from '../../domain/format';
+import { formatNum, formatTime, plural } from '../../domain/format';
 import {
   activateErrorsPage,
   clearErrors,
@@ -126,7 +126,7 @@ export function ErrorsPane(props: { onTrace: (requestId: string) => void; onClea
         Recorded failures, grouped by cause. Kept in the gateway's store, so they survive a restart. Client disconnects are
         counted on Home and are not errors.
         <Show when={store.groupsTotal() > 0}>
-          {' '}{formatNum(occurrenceTotal())} occurrences across {formatNum(store.groupsTotal())} error groups.
+          {' '}{plural(occurrenceTotal(), 'occurrence')} across {plural(store.groupsTotal(), 'error group')}.
         </Show>
       </p>
       <Show when={store.facetsError()}>

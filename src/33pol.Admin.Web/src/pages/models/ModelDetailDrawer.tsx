@@ -105,9 +105,9 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
       <div class="mg-drawer-actions">
         <Show
           when={props.row.stopped}
-          fallback={<Button variant="danger" onClick={() => props.actions.askState(props.row.id, 'stop')}>Stop model</Button>}
+          fallback={<Button variant="danger" onClick={() => props.actions.stageState(props.row.id, 'stop')}>Stop model</Button>}
         >
-          <Button variant="primary" onClick={() => props.actions.askState(props.row.id, 'start')}>Start model</Button>
+          <Button variant="primary" onClick={() => props.actions.stageState(props.row.id, 'start')}>Start model</Button>
         </Show>
         <Button variant="secondary" onClick={() => props.actions.test(props.row.id, props.row.provider)}>
           <span class="icon"><IconPlay /></span> Test
@@ -141,8 +141,12 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
                       <Chip tone="warn">Paid · {providerName(b.provider)}</Chip>
                     </Show>
                     <span class="spacer" />
-                    <Chip tone={stopped() ? 'neutral' : b.isHealthy ? 'ok' : 'bad'} dot title={b.error}>
-                      {stopped() ? 'Stopped' : b.isHealthy ? 'Healthy' : 'Unhealthy'}
+                    <Chip
+                      tone={stopped() || !b.checked ? 'neutral' : b.isHealthy ? 'ok' : 'bad'}
+                      dot
+                      title={!stopped() && !b.checked ? 'The gateway has not probed this backend since it started serving.' : b.error}
+                    >
+                      {stopped() ? 'Stopped' : !b.checked ? 'Not checked yet' : b.isHealthy ? 'Healthy' : 'Unhealthy'}
                     </Chip>
                   </div>
                   <div class="mg-backend-meta">

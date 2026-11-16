@@ -29,6 +29,7 @@ const backend = (over: Partial<BackendRow> = {}): BackendRow => ({
   state: 'serving',
   priority: 'primary',
   isHealthy: true,
+  checked: true,
   inFlight: 0,
   maxContextLength: 0,
   error: '',
@@ -84,6 +85,23 @@ describe('modelHealth', () => {
   it('readsTheStandbysWhenNoPrimaryServes', () => {
     const list = [backend({ state: 'stopped' }), backend({ backend: 'or', priority: 'standby', isHealthy: true })];
     expect(modelHealth(false, list)).toEqual({ tone: 'ok', label: 'Healthy' });
+  });
+
+  it('saysNotCheckedYetBeforeTheFirstProbe', () => {
+    expect(modelHealth(false, [backend({ checked: false })])).toEqual({ tone: 'neutral', label: 'Not checked yet' });
+    const mixed = [backend(), backend({ backend: 'gpu1', checked: false })];
+    expect(modelHealth(false, mixed)).toEqual({ tone: 'neutral', label: '1 healthy, 1 not checked yet' });
+    const down = [backend({ isHealthy: false }), backend({ backend: 'gpu1', checked: false })];
+    expect(modelHealth(false, down)).toEqual({ tone: 'bad', label: '0 of 2 healthy' });
+  });
+
+  it('readsLastCheckedAsChecked', () => {
+    const [probed, fresh] = readBackendRows([
+      { modelId: 'm', lastCheckedUtc: '2026-11-16T10:00:00Z' },
+      { modelId: 'n', lastCheckedUtc: null },
+    ]);
+    expect(probed.checked).toBe(true);
+    expect(fresh.checked).toBe(false);
   });
 
   it('flagsEveryBackendStopped', () => {

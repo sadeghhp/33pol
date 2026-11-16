@@ -81,6 +81,12 @@ public sealed class AttentionEvaluator(IOptions<GatewayOptions>? options = null)
     private static string Pct(double ratio, int decimals = 0) =>
         (ratio * 100).ToString("F" + decimals, CultureInfo.InvariantCulture) + "%";
 
+    /// <summary>Whether a probe error already names the backend's host and port.</summary>
+    private static bool MentionsHost(string error, string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? error.Contains(uri.Authority, StringComparison.OrdinalIgnoreCase)
+            : error.Contains(url, StringComparison.OrdinalIgnoreCase);
+
     private static int Rank(string severity) => severity switch
     {
         AttentionItem.SeverityCritical => 0,
@@ -137,7 +143,10 @@ public sealed class AttentionEvaluator(IOptions<GatewayOptions>? options = null)
                 Severity = AttentionItem.SeverityCritical,
                 Code = "no_healthy_backends",
                 Title = "No healthy backends",
-                Detail = $"All {backends.Count} registered models failed their last health probe; every inference request is being refused.",
+                Detail = (backends.Count == 1
+                        ? "The only registered model failed its last health probe"
+                        : $"All {backends.Count} registered models failed their last health probe")
+                    + "; every inference request is being refused.",
                 Link = Link("routing", ("sub", "backends")),
             }, TimeSpan.FromSeconds(_options.BackendUnhealthyForSeconds));
         }
@@ -158,7 +167,10 @@ public sealed class AttentionEvaluator(IOptions<GatewayOptions>? options = null)
                     Title = $"{name} is unhealthy",
                     Detail = string.IsNullOrEmpty(b.Url)
                         ? b.Error ?? "No backend to probe."
-                        : string.IsNullOrEmpty(b.Error) ? $"Last probe of {b.Url} failed." : $"{b.Error} ({b.Url})",
+                        : string.IsNullOrEmpty(b.Error) ? $"Last probe of {b.Url} failed."
+                        // "Connection refused (gpu1:8011)" names the backend already.
+                        : MentionsHost(b.Error, b.Url) ? b.Error
+                        : $"{b.Error} ({b.Url})",
                     ModelId = b.ModelId,
                     Link = Link("routing", ("sub", "backends"), ("model", b.ModelId)),
                 }, TimeSpan.FromSeconds(_options.BackendUnhealthyForSeconds), b.LastTransitionUtc);

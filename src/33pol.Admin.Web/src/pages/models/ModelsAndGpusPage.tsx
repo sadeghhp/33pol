@@ -45,7 +45,7 @@ import '../../styles/models.css';
 export interface ModelActions {
   openModel: (id: string) => void;
   openProvider: (id: string) => void;
-  askState: (id: string, action: 'stop' | 'start') => void;
+  stageState: (id: string, action: 'stop' | 'start') => void;
   askRemove: (id: string) => void;
   test: (id: string, provider: string) => void;
   testBackend: (b: BackendRow) => void;
@@ -95,7 +95,6 @@ export default function ModelsAndGpusPage() {
   );
   const openRow = createMemo(() => catalog().find((r) => r.id === params.model) ?? null);
 
-  const [confirmAction, setConfirmAction] = createSignal<{ id: string; action: 'stop' | 'start' } | null>(null);
   const [removeTarget, setRemoveTarget] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   // A test sends a real request. For a paid model that is money, so it is said before it is sent.
@@ -128,7 +127,8 @@ export default function ModelsAndGpusPage() {
   const actions: ModelActions = {
     openModel: (id) => setParams({ model: id }),
     openProvider: (id) => setParams({ provider: id }),
-    askState: (id, action) => setConfirmAction({ id, action }),
+    // Staging is the confirmation: nothing changes until Save all, and the tray shows what will.
+    stageState: (id, action) => stageModelState(id, action),
     askRemove: (id) => setRemoveTarget(id),
     test: (id, provider) => (isPaidProvider(provider) ? setPaidTest({ id, provider }) : void testModel(id)),
     testBackend: (b) =>
@@ -240,36 +240,6 @@ export default function ModelsAndGpusPage() {
           return String(nested.id ?? '') === (draft._originalId || draft.id);
         }))}
       />
-
-      <Dialog
-        open={!!confirmAction()}
-        title={confirmAction()?.action === 'stop' ? 'Stop model?' : 'Start model?'}
-        onClose={() => setConfirmAction(null)}
-      >
-        <Show when={confirmAction()?.action === 'stop'}>
-          <p>
-            “{confirmAction()?.id}” stops serving: it disappears from /v1/models and requests for it are rejected.
-            Its aliases, credential, pricing and grants are kept, so you can start it again.
-          </p>
-        </Show>
-        <Show when={confirmAction()?.action === 'start'}>
-          <p>Start “{confirmAction()?.id}” and resume serving inference traffic.</p>
-        </Show>
-        <p class="hint">The change waits in the change tray until you save it there.</p>
-        <div class="modal-actions">
-          <Button variant="secondary" onClick={() => setConfirmAction(null)}>Cancel</Button>
-          <Button
-            variant={confirmAction()?.action === 'stop' ? 'danger' : 'primary'}
-            onClick={() => {
-              const a = confirmAction();
-              setConfirmAction(null);
-              if (a) stageModelState(a.id, a.action);
-            }}
-          >
-            {confirmAction()?.action === 'stop' ? 'Stop' : 'Start'}
-          </Button>
-        </div>
-      </Dialog>
 
       <Dialog open={!!removeTarget()} title="Remove model?" onClose={() => setRemoveTarget(null)}>
         <p>Remove “{removeTarget()}” from the registry? This cannot be undone.</p>

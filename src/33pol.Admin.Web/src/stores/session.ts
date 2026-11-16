@@ -6,6 +6,8 @@ export interface AdminSession {
   tenantId: string;
   tenantSlug: string;
   tenantName: string;
+  /** The id of the key the console is signed in with, when it is a stored key (not a bootstrap one). */
+  apiKeyId?: string;
 }
 
 const STORAGE_KEY = '33pol-admin-session';
@@ -26,7 +28,14 @@ export function normalizeSession(data: unknown): AdminSession | null {
     tenantId: String(s.tenantId ?? ''),
     tenantSlug: slug,
     tenantName: String(s.tenantName ?? '') || slug,
+    ...(s.apiKeyId ? { apiKeyId: String(s.apiKeyId) } : {}),
   };
+}
+
+/** Whether `keyId` is the key this console is signed in with: revoking it signs the console out. */
+export function isSignedInKey(keyId: string | null | undefined): boolean {
+  const mine = session()?.apiKeyId;
+  return !!mine && !!keyId && mine.toLowerCase() === keyId.toLowerCase();
 }
 
 function readStored(): AdminSession | null {
