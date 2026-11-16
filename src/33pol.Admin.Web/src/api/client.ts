@@ -224,10 +224,12 @@ export function createApiClient(config: ApiClientConfig) {
     url: string,
     fallbackFilename: string,
     editModelUrl?: string,
+    /** Extra request headers, e.g. `X-33pol-Tenant` for an operator's one-tenant export. */
+    headers?: Record<string, string>,
   ): Promise<FetchResponse> {
     const res = await fetchWithRetry(
       url,
-      { headers: authHeaders(config.getApiKey()) },
+      { headers: { ...authHeaders(config.getApiKey()), ...(headers ?? {}) } },
       editModelUrl,
       0,
       false,
