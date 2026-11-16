@@ -1,0 +1,19 @@
+/* Change tray (phase 1). Uses the current tokens; phase 0 may restyle. */
+.change-tray { display: flex; flex-direction: column; gap: var(--space-3); }
+.change-tray-empty { color: var(--text-tertiary); font-size: var(--text-sm); }
+.change-tray-report { margin: 0; font-size: var(--text-sm); }
+.change-tray-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.change-tray-item { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.change-tray-item.failed { border-color: var(--error, #d33); }
+.change-tray-head { display: flex; align-items: baseline; gap: var(--space-2); }
+.change-tray-title { flex: 1 1 auto; min-width: 0; }
+.change-tray-discard { background: none; border: none; padding: 0; color: var(--text-secondary); cursor: pointer; font-size: var(--text-sm); text-decoration: underline; }
+.change-tray-discard:disabled { cursor: default; opacity: 0.5; }
+.change-tray-effect { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+.change-tray-diff { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.change-tray-before { text-decoration: line-through; }
+.change-tray-details { margin: var(--space-2) 0 0; padding-left: 1.2rem; font-size: var(--text-sm); }
+.change-tray-error { margin: var(--space-2) 0 0; }
+.change-tray-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.change-tray-button { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0.25rem 0.75rem; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--bg-elevated); color: inherit; cursor: pointer; font-size: var(--text-sm); }
+.change-tray-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--accent); }

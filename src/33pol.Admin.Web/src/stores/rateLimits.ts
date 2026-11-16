@@ -12,6 +12,7 @@ import {
   windowPayload,
 } from '../domain/rateLimitEdit';
 import { apiClient, handleApiError, pushToast } from './auth';
+import { stageChange, unstageChange } from './changes';
 
 export interface RateLimitTier {
   rpm: number;
@@ -271,8 +272,19 @@ export function readOnlyText(code: string | null | undefined): string {
     : 'This gateway cannot save rate-limit changes right now, so they are read-only here.';
 }
 
-const [saved, setSaved] = createSignal<RateLimitConfig | null>(null);
-const [draft, setDraft] = createSignal<RateLimitConfig | null>(null);
+const [saved, setSavedRaw] = createSignal<RateLimitConfig | null>(null);
+const [draft, setDraftRaw] = createSignal<RateLimitConfig | null>(null);
+
+// Every write to saved or draft re-syncs the one rate-limit entry in the shared change tray.
+function setSaved(value: RateLimitConfig | null): void {
+  setSavedRaw(value);
+  syncRateLimitChange();
+}
+
+function setDraft(value: RateLimitConfig | null): void {
+  setDraftRaw(value);
+  syncRateLimitChange();
+}
 const [matchVersion, setMatchVersion] = createSignal<number | null>(null);
 const [loading, setLoading] = createSignal(false);
 const [saving, setSaving] = createSignal(false);
@@ -470,6 +482,49 @@ export function discardRateLimitChanges(): void {
   setDraft(cloneRateLimitsConfig(baseline));
   pushToast('Changes discarded.');
   queueScheduleRefresh();
+}
+
+/** The id of the rate-limit entry in the change tray. */
+export const RATE_LIMITS_CHANGE_ID = 'rate-limits';
+
+/**
+ * The rate-limit PUT replaces the whole configuration, so all staged rate-limit edits are one
+ * entry in the change tray: its details list the edits, and its apply builds one PUT from the
+ * draft at save time.
+ */
+function syncRateLimitChange(): void {
+  const baseline = saved();
+  const current = draft();
+  if (!baseline || !current || !isRateLimitsDirty(baseline, current)) {
+    unstageChange(RATE_LIMITS_CHANGE_ID);
+    return;
+  }
+  const view = computeDirtyView(baseline, current, true);
+  const n = view.count;
+  const edits = n > 0 ? `${n} edit${n === 1 ? '' : 's'}` : 'edits';
+  const destructive = view.destructive > 0 ? ` ${view.destructive} of them remove or switch something off.` : '';
+  stageChange({
+    id: RATE_LIMITS_CHANGE_ID,
+    area: 'Rate limits',
+    title: `Rate-limit configuration (${edits})`,
+    effect: `Saves ${n === 1 ? 'this edit' : `these ${edits}`} together as one update of the rate-limit configuration.${destructive}`,
+    before: baseline.version != null ? `Version ${baseline.version} as saved` : 'As saved',
+    after: `With ${edits}`,
+    details: view.items.map((i) => i.text),
+    apply: saveRateLimitsOrThrow,
+    discard: () => {
+      discardRateLimitChanges();
+      setReviewOpen(false);
+      closeTierDrawer();
+      closeRuleDrawer();
+    },
+  });
+}
+
+async function saveRateLimitsOrThrow(): Promise<void> {
+  if (readOnlyReason()) throw new Error(readOnlyReason());
+  await saveRateLimits();
+  setReviewOpen(false);
 }
 
 export function activateRateLimitsPage(): void {
