@@ -31,7 +31,9 @@ test('Ctrl K and / open it; / typed in a field does not', async ({ page }) => {
   await page.locator('body').click();
   await page.keyboard.press('/');
   await expect(palette(page)).toBeVisible();
+  // Pressed at once, before focus has reached the input: it must still close the palette.
   await page.keyboard.press('Escape');
+  await expect(palette(page)).toHaveCount(0);
 
   await openTenantsAndKeys(page);
   const filter = page.locator('#panel-tenants input[type="search"], #panel-tenants input[type="text"]').first();

@@ -96,11 +96,17 @@ export function SearchPalette() {
         setQuery('');
         setActive(0);
         loadSources();
+        // Until focus reaches the input (next frame), keys land outside the panel: Escape is
+        // caught on the document so a quick Esc still closes it.
+        document.addEventListener('keydown', escapeBeforeFocus, true);
         requestAnimationFrame(() => {
+          // Closed again before this frame: leave the page as it is.
+          if (!open()) return;
           setInertBackground(true, panelRef);
           inputRef?.focus();
         });
       } else if (wasOpen) {
+        document.removeEventListener('keydown', escapeBeforeFocus, true);
         setInertBackground(false);
         if (previousFocus?.isConnected) previousFocus.focus?.();
         previousFocus = null;
@@ -118,6 +124,15 @@ export function SearchPalette() {
     const el = listRef?.querySelector<HTMLElement>(`[data-index="${active()}"]`);
     el?.scrollIntoView?.({ block: 'nearest' });
   };
+
+  /** Escape pressed while the palette is open but before its own handler can see it. */
+  function escapeBeforeFocus(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !open()) return;
+    if (panelRef?.contains(e.target as Node)) return; // the panel's own handler takes it
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(false);
+  }
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -150,6 +165,7 @@ export function SearchPalette() {
   };
 
   onCleanup(() => {
+    document.removeEventListener('keydown', escapeBeforeFocus, true);
     if (open()) setInertBackground(false);
   });
 
