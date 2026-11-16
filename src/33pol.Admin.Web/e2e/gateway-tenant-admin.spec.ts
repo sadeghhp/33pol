@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { ADMIN_E2E_KEY, openSection, openSectionTab, signInThroughGate } from './fixtures/gateway-auth';
+import { ADMIN_E2E_KEY, openSection, signInThroughGate } from './fixtures/gateway-auth';
 
 const asOperator = { Authorization: `Bearer ${ADMIN_E2E_KEY}` };
 
@@ -62,11 +62,32 @@ test("a tenant's own admin key signs in and sees only its tenant", async ({ page
   await expect(row).toContainText('250,000');
 
   await openSection(page, 'Tenants and keys');
-  // Its own keys and its access grid; the tenant list is the operator's.
-  await expect(page.locator('.section-tabs').getByRole('tab')).toHaveText(['API keys', 'Access grid']);
-  await openSectionTab(page, 'API keys');
-  await expect(page.locator('tbody tr', { hasText: 'team-app' })).toBeVisible();
-  await expect(page.locator('tbody tr', { hasText: 'team-admin' })).toBeVisible();
+  // Its own tenant only: no tenant list, no operator controls, its keys and its access grid.
+  const tenantPage = page.locator('#panel-tenants');
+  await expect(tenantPage).toBeVisible();
+  await expect(page.locator('.section-tabs')).toHaveCount(0);
+  await expect(tenantPage.locator('.tk-list')).toHaveCount(0);
+  await expect(tenantPage.getByRole('button', { name: 'New tenant' })).toHaveCount(0);
+  await expect(tenantPage.getByRole('button', { name: /Move to another tenant/ })).toHaveCount(0);
+  await expect(tenantPage.getByRole('button', { name: 'Edit tenant' })).toHaveCount(0);
+  await expect(tenantPage.locator('.tk-tenant h2')).toContainText(`Team ${slug}`);
+  await expect(tenantPage.locator('.t-tenant-keys tbody tr', { hasText: 'team-app' })).toBeVisible();
+  await expect(tenantPage.locator('.t-tenant-keys tbody tr', { hasText: 'team-admin' })).toBeVisible();
+  // Its limits are listed read-only, with the way to its Limits page.
+  await expect(tenantPage.locator('#tk-section-limits tbody tr', { hasText: 'team-app' })).toContainText('61');
+  await expect(tenantPage.locator('#tk-section-limits').getByRole('link', { name: 'Open Limits' })).toBeVisible();
+
+  // The key drawer offers no rotation, which is the operator's.
+  await tenantPage.getByRole('button', { name: 'Open key team-app' }).click();
+  const drawer = page.locator('.drawer[role="dialog"]').filter({ has: page.locator('.kd') });
+  await expect(drawer.getByRole('button', { name: 'Revoke key' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: /Rotate key/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // The access grid shows its own tenant, by name and without a link to a tenant page.
+  await tenantPage.locator('.page-actions').getByRole('button', { name: 'Access grid', exact: true }).click();
+  await expect(page.locator('#panel-access')).toBeVisible();
+  await expect(page.locator('#panel-access .am-tenant a')).toHaveCount(0);
 
   // An operator page typed into the address bar goes back to the tenant's own.
   await page.goto('./#/ratelimits');

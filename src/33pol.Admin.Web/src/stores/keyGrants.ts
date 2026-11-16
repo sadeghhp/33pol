@@ -12,6 +12,7 @@ import {
   parseKeyCap,
   type ProviderAccessItem,
 } from '../domain/keyGrants';
+import { grantsCapError, type GrantsDraft } from '../domain/tenantKeys';
 import { apiClient, handleApiError, pushToast } from './auth';
 import { tenantHeaders } from './keys';
 
@@ -160,6 +161,7 @@ export async function openKeyAccessDrawer(key: Record<string, unknown>): Promise
     setSelected([...(body?.modelIds ?? [])]);
     setPatterns([...(body?.patterns ?? [])]);
     setDenied([...(body?.deniedModelIds ?? [])]);
+    setBaseline(draftNow());
   } catch (e) {
     if (seq === loadSeq) handleApiError(e, 'keys');
   } finally {
@@ -168,6 +170,7 @@ export async function openKeyAccessDrawer(key: Record<string, unknown>): Promise
 }
 
 function resetDraft(): void {
+  setBaseline(null);
   setSelected([]);
   setPatterns([]);
   setDenied([]);
@@ -245,38 +248,116 @@ export async function checkModel(model: string): Promise<void> {
   }
 }
 
-export async function saveGrants(): Promise<boolean> {
+/**
+ * Everything a save of one key's access needs, frozen: the draft, and what the gateway held when
+ * the editor was loaded. The key drawer stages one of these in the change tray, so the save still
+ * works after the drawer has moved on to another key.
+ */
+export interface GrantsSnapshot {
+  keyId: string;
+  tenantId: string;
+  keyLabel: string;
+  draft: GrantsDraft;
+  /** The paid providers as loaded; null when the gateway has no provider switches. */
+  providers: ProviderAccessItem[] | null;
+  registry: GrantModel[] | null;
+}
+
+const draftNow = (): GrantsDraft => ({
+  selected: [...selected()],
+  patterns: [...patterns()],
+  denied: [...denied()],
+  providerOpen: { ...providerOpen() },
+  providerCap: { ...providerCap() },
+});
+
+// The draft as it was loaded, so the drawer can tell an edit from no edit.
+const [baseline, setBaseline] = createSignal<GrantsDraft | null>(null);
+
+/** The editor's current state, or null while nothing is loaded. */
+export function grantsSnapshot(): GrantsSnapshot | null {
   const id = keyId();
-  if (!id) return false;
+  if (!id || loading() || !baseline()) return null;
+  return {
+    keyId: id,
+    tenantId: keyTenantId(),
+    keyLabel: keyLabel(),
+    draft: draftNow(),
+    providers: providers(),
+    registry: registryModels(),
+  };
+}
+
+/** The draft as loaded from the gateway, for this key; null while loading. */
+export function grantsBaseline(): GrantsDraft | null {
+  return keyId() && !loading() ? baseline() : null;
+}
+
+/** Puts a staged draft back into the editor, when the drawer is opened again on that key. */
+export function restoreGrants(draft: GrantsDraft): void {
+  setSelected([...draft.selected]);
+  setPatterns([...draft.patterns]);
+  setDenied([...draft.denied]);
+  setProviderOpenState({ ...draft.providerOpen });
+  setProviderCapState({ ...draft.providerCap });
+}
+
+/**
+ * Writes a snapshot to the gateway: the provider switches that changed, then the model list.
+ * Throws on the first refusal, so the change tray keeps the change with its error.
+ */
+export async function applyGrants(snap: GrantsSnapshot): Promise<void> {
+  const id = snap.keyId;
+  const headers = tenantHeaders(snap.tenantId);
+  const capError = grantsCapError(snap.draft, snap.providers);
+  if (capError) throw new Error(capError);
+  // The switches first, and only the ones that changed: a tenant's own admin may not have a
+  // provider to switch, and must still be able to save the list.
+  for (const provider of snap.providers ?? []) {
+    const open = snap.draft.providerOpen[provider.provider] ?? false;
+    const cap = parseKeyCap(snap.draft.providerCap[provider.provider] ?? '', provider.tenantMonthlyCapUsd);
+    const capChanged = cap.value !== (provider.monthlyCapUsd ?? null);
+    if (open === (provider.open && provider.tenantOpen) && !capChanged) continue;
+    await apiClient.apiJson(
+      `/admin/api/keys/${encodeURIComponent(id)}/provider-access/${encodeURIComponent(provider.provider)}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(
+          !capChanged ? { open } : cap.value == null ? { open, clearCap: true } : { open, monthlyCapUsd: cap.value }),
+      },
+    );
+  }
+  await apiClient.apiJson(`/admin/api/keys/${encodeURIComponent(id)}/model-grants`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(
+      buildReplaceGrantsPayload(snap.draft.selected, snap.registry, snap.draft.patterns, snap.draft.denied)),
+  });
+}
+
+/** What the drawer's sentence says the key may call after saving this draft. */
+export function describeDraft(draft: GrantsDraft, list: ProviderAccessItem[] | null, subject: string): string {
+  return describeKeyAccess(
+    draft.selected,
+    draft.patterns,
+    draft.denied,
+    list?.map((p) => ({ provider: p.provider, displayName: p.displayName, open: draft.providerOpen[p.provider] ?? false })) ?? null,
+    subject,
+  );
+}
+
+export async function saveGrants(): Promise<boolean> {
+  const snap = grantsSnapshot();
+  if (!snap) return false;
+  const capError = grantsCapError(snap.draft, snap.providers);
+  if (capError) {
+    pushToast(capError, 'error');
+    return false;
+  }
   setSaving(true);
   try {
-    const headers = tenantHeaders(keyTenantId());
-    // The switches first, and only the ones that changed: a tenant's own admin may not have a
-    // provider to switch, and must still be able to save the list.
-    for (const provider of providers() ?? []) {
-      const open = isOpen(provider.provider);
-      const cap = parseKeyCap(providerCap()[provider.provider] ?? '', provider.tenantMonthlyCapUsd);
-      if (cap.error) {
-        pushToast(`${provider.displayName}: ${cap.error}`, 'error');
-        return false;
-      }
-      const capChanged = cap.value !== (provider.monthlyCapUsd ?? null);
-      if (open === (provider.open && provider.tenantOpen) && !capChanged) continue;
-      await apiClient.apiJson(
-        `/admin/api/keys/${encodeURIComponent(id)}/provider-access/${encodeURIComponent(provider.provider)}`,
-        {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify(
-            !capChanged ? { open } : cap.value == null ? { open, clearCap: true } : { open, monthlyCapUsd: cap.value }),
-        },
-      );
-    }
-    await apiClient.apiJson(`/admin/api/keys/${encodeURIComponent(id)}/model-grants`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(buildReplaceGrantsPayload(selected(), registryModels(), patterns(), denied())),
-    });
+    await applyGrants(snap);
     pushToast('Key access updated.');
     closeDrawer();
     return true;

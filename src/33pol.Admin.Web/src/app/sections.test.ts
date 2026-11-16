@@ -12,14 +12,14 @@ describe('sections', () => {
 
   it('operatorKeepsEveryPageOfTheOldMenu', () => {
     expect(pages(false).sort()).toEqual(
-      ['Access grid', 'API keys', 'Errors', 'Logs', 'Overview', 'Providers', 'Rate limits', 'Routing', 'Settings', 'Tenants', 'Usage & cost'].sort(),
+      ['Errors', 'Logs', 'Overview', 'Providers', 'Rate limits', 'Routing', 'Settings', 'Tenants and keys', 'Usage & cost'].sort(),
     );
   });
 
   it('tenantAdminKeySeesOnlyItsOldPages', () => {
-    // Same four pages as before the redesign: Usage, API keys, Access grid, Limits.
+    // Usage, Limits and Tenants and keys (its own tenant: keys and the access grid), as before the redesign.
     expect(labels(true)).toEqual(['Tenants and keys', 'Limits', 'Usage and cost']);
-    expect(pages(true)).toEqual(['API keys', 'Access grid', 'Limits', 'Usage & cost']);
+    expect(pages(true)).toEqual(['Tenants and keys', 'Limits', 'Usage & cost']);
   });
 
   it('everyRoutedPageBelongsToOneSection', () => {
