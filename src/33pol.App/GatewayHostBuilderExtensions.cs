@@ -100,7 +100,13 @@ public static class GatewayHostBuilderExtensions
     {
         // First in the pipeline: everything downstream — request logging, the audit trail, and above
         // all the anonymous rate-limit partition — reads the remote address, and each would otherwise
-        // record the proxy instead of the caller.
+        // record the proxy instead of the caller. The request line logs the header as it arrived, so
+        // it is copied before that middleware consumes the entries it trusts.
+        app.Use((context, next) =>
+        {
+            Pol33.Proxy.Diagnostics.InferenceAccessLog.CaptureForwardedFor(context);
+            return next(context);
+        });
         app.UseGatewayForwardedHeaders();
 
         // /openrouter/v1/... is /v1/... limited to OpenRouter's models. Moved into PathBase before

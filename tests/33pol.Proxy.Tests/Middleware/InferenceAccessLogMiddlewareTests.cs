@@ -128,6 +128,28 @@ public sealed class InferenceAccessLogMiddlewareTests
         line.Properties["Client"].Should().Be("10.233.73.174");
     }
 
+    /// <summary>
+    /// Behind a trusted edge the forwarded-headers middleware consumes X-Forwarded-For and leaves
+    /// X-Original-For naming the edge itself. The line keeps the header as it arrived, never the edge.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_HeaderConsumedByForwardedHeaders_LogsItAsItArrived()
+    {
+        var logger = new CapturingLogger();
+        var middleware = new InferenceAccessLogMiddleware(_ => Task.CompletedTask, logger);
+        var context = CreateContext("/v1/chat/completions");
+        context.Request.Headers["X-Forwarded-For"] = "87.107.38.130";
+        InferenceAccessLog.CaptureForwardedFor(context);
+        context.Request.Headers.Remove("X-Forwarded-For");
+        context.Request.Headers["X-Original-For"] = "[::ffff:172.18.0.7]:38958";
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("87.107.38.130");
+
+        await middleware.InvokeAsync(context);
+
+        logger.Lines[0].Message.Should().Contain(" client=87.107.38.130 forwarded_for=\"87.107.38.130\" ");
+        logger.Lines[0].Message.Should().NotContain("172.18.0.7");
+    }
+
     [Fact]
     public async Task InvokeAsync_NoPeerOrHeaders_WritesUnknownAndNone()
     {

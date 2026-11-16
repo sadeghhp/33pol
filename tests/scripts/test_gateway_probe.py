@@ -177,13 +177,38 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(last.results, [])
         self.assertTrue(last.gateway_unreachable)
 
-    def test_named_models_are_probed_without_the_listing_and_an_override_wins_over_the_guess(self):
+    def test_named_models_are_probed_when_the_listing_fails_and_an_override_wins_over_the_guess(self):
         gateway = FakeGateway({"/v1/rerank": (200, {"results": [{"index": 0}]})})
 
         last = probe.run_round(gateway, ["custom"], {"custom": probe.RERANK})
 
-        self.assertEqual([path for _, path, _ in gateway.sent], ["/v1/rerank"])
+        self.assertEqual([path for _, path, _ in gateway.sent], ["/v1/models", "/v1/rerank"])
         self.assertEqual(last.results[0].outcome, probe.OK)
+        self.assertTrue(last.listed)
+
+    def test_a_named_model_the_gateway_does_not_list_is_skipped_not_sent(self):
+        # gpu1 2026-11-16: PROBE_MODELS still named two stopped models, and each 404 a minute was
+        # a line in the gateway's error log and a GatewayProbeFailing alert.
+        gateway = FakeGateway({
+            "/v1/models": (200, {"data": [{"id": "qwen3"}]}),
+            "/v1/chat/completions": (200, CHAT_OK),
+        })
+
+        last = probe.run_round(gateway, ["qwen3", "stopped-model"], {})
+
+        sent = [payload["model"] for _, path, payload in gateway.sent if path == "/v1/chat/completions"]
+        self.assertEqual(sent, ["qwen3"])
+        outcomes = {r.model: r.outcome for r in last.results}
+        self.assertEqual(outcomes, {"qwen3": probe.OK, "stopped-model": probe.NOT_LISTED})
+        self.assertFalse(any(r.failed for r in last.results))
+        self.assertFalse(last.gateway_unreachable)
+
+    def test_only_skipped_models_is_not_the_gateway_being_unreachable(self):
+        gateway = FakeGateway({"/v1/models": (200, {"data": []})})
+
+        last = probe.run_round(gateway, ["stopped-model"], {})
+
+        self.assertFalse(last.gateway_unreachable)
 
 
 class MetricsTests(unittest.TestCase):
@@ -204,6 +229,19 @@ class MetricsTests(unittest.TestCase):
         self.assertIn('gateway_probe_duration_seconds{model="qwen3",kind="chat",origin="gpu1"} 1.250', text)
         self.assertIn('gateway_probe_models_listed{origin="gpu1"} 1', text)
         self.assertIn('gateway_probe_last_round_timestamp_seconds{origin="gpu1"} 1760000000', text)
+
+    def test_a_skipped_model_has_no_success_series_and_listed_zero(self):
+        last = probe.Round(True, [
+            probe.Result("qwen3", probe.CHAT, probe.OK, 200, 1.0),
+            probe.Result("stopped-model", probe.CHAT, probe.NOT_LISTED, None, 0.0),
+        ], finished_at=0)
+
+        text = probe.render_metrics(last, "gpu1")
+
+        self.assertNotIn('gateway_probe_success{model="stopped-model"', text)
+        self.assertNotIn('gateway_probe_http_status{model="stopped-model"', text)
+        self.assertIn('gateway_probe_listed{model="stopped-model",kind="chat",origin="gpu1"} 0', text)
+        self.assertIn('gateway_probe_listed{model="qwen3",kind="chat",origin="gpu1"} 1', text)
 
     def test_before_the_first_round_there_are_no_model_series(self):
         text = probe.render_metrics(None, "gpu1")
