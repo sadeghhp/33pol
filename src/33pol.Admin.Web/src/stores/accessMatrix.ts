@@ -63,14 +63,6 @@ export async function loadAccessMatrix(): Promise<void> {
 }
 
 /** Reloads one tenant's grid after its access was changed, leaving the others as they are. */
-export async function reloadTenant(tenantId: string): Promise<void> {
-  const current = tenants().find((t) => t.tenantId === tenantId);
-  if (!current) return;
-  const headers = isTenantAdmin() ? {} : tenantHeaders(tenantId);
-  const fresh = await fetchTenant({ id: current.tenantId, name: current.tenantName, slug: current.tenantSlug }, headers);
-  setTenants((all) => all.map((t) => (t.tenantId === tenantId ? fresh : t)));
-}
-
 /**
  * Loads one tenant's grid and puts it in place of the one held, or beside the others. The
  * Tenants and keys page reads it for the models column of the tenant it shows, without loading

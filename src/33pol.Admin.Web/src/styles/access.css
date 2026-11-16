@@ -70,7 +70,6 @@ button.am-cell:focus-visible { outline: 2px solid var(--accent); outline-offset:
 
 /* The drawer for one cell. */
 .am-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-3); }
-.am-tag-allowed { color: var(--live-text); border-color: var(--live-border); background: var(--live-soft); }
 .am-steps { list-style: none; margin: var(--space-2) 0 var(--space-3); padding: 0; }
 .am-step { display: flex; align-items: center; gap: var(--space-2); padding: 0.3rem 0; font-size: var(--text-sm); }
 .am-step .icon { display: inline-flex; width: 1rem; justify-content: center; }

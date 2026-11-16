@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal } from 'solid-js';
 
 const POLL_MS = 10000;
 
@@ -39,8 +39,4 @@ export function subscribeHealthPolling(): () => void {
       pollTimer = null;
     }
   };
-}
-
-export function useHealthPolling(): void {
-  onCleanup(subscribeHealthPolling());
 }

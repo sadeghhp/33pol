@@ -24,15 +24,6 @@ export interface KeyEditDraft {
   costCenter: string;
 }
 
-export const DEFAULT_KEY_EDIT: KeyEditDraft = {
-  id: '',
-  keyPrefix: '',
-  label: '',
-  assignee: '',
-  description: '',
-  costCenter: '',
-};
-
 export const DEFAULT_NEW_KEY: NewKeyDraft = {
   tenantId: '',
   role: 'Inference',
