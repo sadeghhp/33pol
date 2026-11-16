@@ -1,19 +1,16 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onMount } from 'solid-js';
+import { For, Show, createMemo, onMount } from 'solid-js';
 import { A, useSearchParams } from '@solidjs/router';
-import { Button, Drawer, Select } from '../../components/primitives';
-import { IconCheck, IconRefresh, IconSearch, IconX } from '../../components/icons';
-import { KeyModelAccessDrawer } from '../../components/KeyModelAccessDrawer';
+import { Button, Select } from '../../components/primitives';
+import { IconRefresh, IconSearch } from '../../components/icons';
 import {
   REASON_MARK,
   allowedCount,
   cellFor,
   cellMark,
   cellVisible,
-  explainCell,
   filterFromParams,
   filterMatrix,
   filterToParams,
-  fixFor,
   keyName,
   unionModels,
   type MatrixCell,
@@ -23,17 +20,11 @@ import {
   type TenantMatrix,
 } from '../../domain/accessMatrix';
 import { formatNum } from '../../domain/format';
-import { loadAccessMatrix, reloadTenant, useAccessMatrixStore } from '../../stores/accessMatrix';
-import { openKeyAccessDrawer, useKeyGrantsStore } from '../../stores/keyGrants';
-import { isTenantAdmin } from '../../stores/session';
+import { focusForCell } from '../../domain/tenantKeys';
+import { loadAccessMatrix, useAccessMatrixStore } from '../../stores/accessMatrix';
+import { openKeyDrawer } from '../../stores/keyDrawer';
+import { useKeysStore } from '../../stores/keys';
 import '../../styles/access.css';
-
-interface Picked {
-  tenant: TenantMatrix;
-  key: MatrixKey;
-  model: MatrixModel;
-  cell: MatrixCell;
-}
 
 const OUTCOMES = [
   { value: '', label: 'Allowed and refused' },
@@ -46,17 +37,17 @@ const cellClass = (cell: MatrixCell) => (cell.allowed ? 'is-allowed' : cell.reas
 const cellLabel = (cell: MatrixCell) => (cell.allowed ? 'Allowed' : cell.reason ? REASON_MARK[cell.reason].label : 'Refused');
 
 /**
- * Which key of which tenant may call which model, in one grid. Each cell is the gateway's own
- * answer; opening one shows the checks it ran and where to change the outcome.
+ * Which key of which tenant may call which model, in one grid: the "Access grid" view of the
+ * Tenants and keys page. Each cell is the gateway's own answer; opening one opens the key drawer
+ * at the check that refused, with the checks it ran.
  */
-export default function AccessPage() {
+export function AccessGridView(props: { operator: boolean }) {
   const store = useAccessMatrixStore();
-  const keyGrants = useKeyGrantsStore();
+  const keys = useKeysStore();
   const [params, setParams] = useSearchParams();
   const filter = createMemo(() => filterFromParams(params));
   const setFilter = (patch: Partial<MatrixFilter>) => setParams(filterToParams({ ...filter(), ...patch }), { replace: true });
   const view = createMemo(() => filterMatrix(store.tenants(), filter()));
-  const operator = () => !isTenantAdmin();
 
   const providerOptions = createMemo(() => {
     const seen = new Map<string, string>();
@@ -66,51 +57,28 @@ export default function AccessPage() {
 
   const keyCount = createMemo(() => view().tenants.reduce((n, t) => n + t.keys.length, 0));
 
-  const [picked, setPicked] = createSignal<Picked | null>(null);
-  // The tenant whose key drawer is open, so its grid is read again once the drawer closes.
-  let editingTenant = '';
-
   onMount(() => void loadAccessMatrix());
 
-  createEffect(
-    on(keyGrants.drawerOpen, (open, wasOpen) => {
-      if (wasOpen && !open && editingTenant) {
-        const id = editingTenant;
-        editingTenant = '';
-        void reloadTenant(id);
-      }
-    }),
-  );
-
-  const editKey = (tenant: TenantMatrix, key: MatrixKey) => {
-    setPicked(null);
-    editingTenant = tenant.tenantId;
-    void openKeyAccessDrawer({
+  const openCell = (tenant: TenantMatrix, key: MatrixKey, model: MatrixModel, cell: MatrixCell) => {
+    const row = keys.keyById(key.id) ?? {
       id: key.id,
-      label: keyName(key),
+      label: key.label,
       keyPrefix: key.keyPrefix,
+      assignee: key.assignee,
+      role: 'Inference',
+      isRevoked: key.status !== 'active',
       // A tenant's own admin acts on its own tenant; naming it would be refused.
-      tenantId: operator() ? tenant.tenantId : '',
-    });
+      tenantId: props.operator ? tenant.tenantId : '',
+      tenantName: tenant.tenantName,
+    };
+    void openKeyDrawer(row, { tenant, model, cell, focus: focusForCell(cell) });
   };
 
   return (
-    <section class="page" id="panel-access">
-      <header class="page-header">
-        <div class="titles">
-          <span class="eyebrow">Access</span>
-          <h2>Access grid</h2>
-          <p class="page-sub">
-            Which key may call which model, as the gateway would answer right now. Open a cell to see why.
-          </p>
-        </div>
-        <div class="page-actions">
-          <Button variant="secondary" onClick={() => void loadAccessMatrix()} disabled={store.loading()}>
-            <span class="icon"><IconRefresh /></span> Refresh
-          </Button>
-        </div>
-      </header>
-
+    <div id="panel-access" class="tk-grid">
+      <p class="page-sub">
+        Which key may call which model, as the gateway would answer right now. Open a cell to see why, in the key's drawer.
+      </p>
       <div class="toolbar">
         <label class="filter-field">
           <span class="icon"><IconSearch /></span>
@@ -145,6 +113,10 @@ export default function AccessPage() {
           />
           <span>Revoked and expired keys</span>
         </label>
+        <span class="spacer" />
+        <Button variant="secondary" onClick={() => void loadAccessMatrix()} disabled={store.loading()}>
+          <span class="icon"><IconRefresh /></span> Refresh grid
+        </Button>
       </div>
 
       <ul class="am-legend" aria-label="Legend">
@@ -208,8 +180,8 @@ export default function AccessPage() {
                   <tbody class="am-group">
                     <tr class="am-tenant">
                       <th scope="rowgroup" class="am-name">
-                        <Show when={operator()} fallback={<span>{row.tenant.tenantName}</span>}>
-                          <A href={`/tenants/${encodeURIComponent(row.tenant.tenantId)}?tab=access`}>{row.tenant.tenantName}</A>
+                        <Show when={props.operator} fallback={<span>{row.tenant.tenantName}</span>}>
+                          <A href={`/tenants/${encodeURIComponent(row.tenant.tenantId)}`}>{row.tenant.tenantName}</A>
                         </Show>
                         <Show when={!row.tenant.tenantRestricted}>
                           <span class="tag muted" title="The tenant has no model list of its own: every self-hosted model is open to it.">
@@ -264,7 +236,7 @@ export default function AccessPage() {
                                         class={`am-cell ${cellClass(c())}`}
                                         aria-label={`${keyName(key)}, ${m.id}: ${cellLabel(c())}`}
                                         title={cellLabel(c())}
-                                        onClick={() => setPicked({ tenant: row.tenant, key, model: m, cell: c() })}
+                                        onClick={() => openCell(row.tenant, key, m, c())}
                                       >
                                         {cellMark(c())}
                                       </button>
@@ -284,86 +256,6 @@ export default function AccessPage() {
           </div>
         </Show>
       </Show>
-
-      <Drawer
-        open={!!picked()}
-        title={picked() ? `${keyName(picked()!.key)} → ${picked()!.model.id}` : ''}
-        onClose={() => setPicked(null)}
-      >
-        <Show when={picked()}>
-          {(p) => <CellDetail picked={p()} operator={operator()} onEditKey={() => editKey(p().tenant, p().key)} />}
-        </Show>
-      </Drawer>
-
-      <KeyModelAccessDrawer />
-    </section>
-  );
-}
-
-function CellDetail(props: { picked: Picked; operator: boolean; onEditKey: () => void }) {
-  const p = () => props.picked;
-  const steps = () => explainCell(p().cell, p().model, p().tenant);
-  const fix = () => fixFor(p().cell);
-  const tenantAccessHref = () => `/tenants/${encodeURIComponent(p().tenant.tenantId)}?tab=access`;
-  const provider = () => p().model.providerDisplayName;
-
-  return (
-    <div class="am-detail">
-      <p class="am-verdict">
-        <span class={`tag ${p().cell.allowed ? 'am-tag-allowed' : 'level-error'}`}>{p().cell.allowed ? 'Allowed' : 'Refused'}</span>
-        <span class="hint flush">
-          Tenant <strong>{p().tenant.tenantName}</strong> · {p().model.providerDisplayName}
-        </span>
-      </p>
-
-      <h4 class="ka-step">Checks, in the order the gateway runs them</h4>
-      <ol class="am-steps">
-        <For each={steps()}>
-          {(s) => (
-            <li class={`am-step is-${s.state}`}>
-              <span class="icon" aria-hidden="true">
-                {s.state === 'pass' ? <IconCheck /> : s.state === 'fail' ? <IconX /> : '–'}
-              </span>
-              <span>
-                {s.label}
-                <Show when={s.state === 'skipped'}> <span class="hint flush">(not reached)</span></Show>
-              </span>
-            </li>
-          )}
-        </For>
-      </ol>
-      <Show when={p().cell.rule}>
-        <p class="hint">
-          Decided by the entry <code>{p().cell.rule}</code>.
-        </p>
-      </Show>
-
-      <div class="am-actions">
-        <Show when={fix() === 'tenant-provider'}>
-          <Show
-            when={props.operator}
-            fallback={<p class="hint">An operator has to open {provider()} for your tenant first.</p>}
-          >
-            <A class="action sm" href={tenantAccessHref()}>Open {provider()} for the tenant</A>
-          </Show>
-        </Show>
-        <Show when={fix() === 'tenant-models'}>
-          <Show
-            when={props.operator}
-            fallback={<p class="hint">Ask an operator to add this model to your tenant's list.</p>}
-          >
-            <A class="action sm" href={tenantAccessHref()}>Edit the tenant's model list</A>
-          </Show>
-        </Show>
-        <Show when={fix() === 'routing'}>
-          <Show when={props.operator} fallback={<p class="hint">An operator stopped this model.</p>}>
-            <A class="action sm" href="/routing">Open Routing</A>
-          </Show>
-        </Show>
-        <Button variant={fix() === 'key' ? 'primary' : 'secondary'} size="sm" onClick={() => props.onEditKey()}>
-          Edit key access
-        </Button>
-      </div>
     </div>
   );
 }

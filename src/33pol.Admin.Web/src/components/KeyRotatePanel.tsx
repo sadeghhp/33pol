@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal, on } from 'solid-js';
-import { Button, Drawer, Field } from './primitives';
+import { Button, Field } from './primitives';
 import { formatTime } from '../domain/format';
 import {
   EMPTY_TARGET_DRAFT,
@@ -18,9 +18,11 @@ import {
 /**
  * Rotates one key: shows where its value lives in Infisical, lets an operator set that, and
  * replaces the key with a successor whose value is written there. The old key keeps working for
- * the grace window so callers can pick up the new value from Infisical.
+ * the grace window so callers can pick up the new value from Infisical. Shown inside the key
+ * drawer; while a new secret is on screen and not yet acknowledged, `onLock(true)` keeps the drawer
+ * from closing.
  */
-export function KeyRotateDrawer(props: { row: Record<string, unknown> | null; onClose: () => void }) {
+export function KeyRotatePanel(props: { row: Record<string, unknown> | null; onClose: () => void; onLock?: (locked: boolean) => void }) {
   const [status, setStatus] = createSignal<SecretStoreStatus | null>(null);
   const [target, setTarget] = createSignal<SecretTarget | null>(null);
   const [draft, setDraft] = createSignal<SecretTargetDraft>({ ...EMPTY_TARGET_DRAFT });
@@ -53,6 +55,7 @@ export function KeyRotateDrawer(props: { row: Record<string, unknown> | null; on
   const graceValid = () => grace().trim() !== '' && Number.isFinite(graceHours()) && graceHours() >= 0;
   const willPush = () => !!target() && !skipStore() && status()?.configured === true;
   const mustAck = () => !!result()?.newKeySecret && !secretAck();
+  createEffect(() => props.onLock?.(mustAck()));
 
   const close = () => {
     if (mustAck()) return;
@@ -92,7 +95,7 @@ export function KeyRotateDrawer(props: { row: Record<string, unknown> | null; on
   };
 
   return (
-    <Drawer open={!!props.row} title="Rotate API key" onClose={close}>
+    <div class="kd-rotate">
       <Show
         when={!result()}
         fallback={
@@ -188,6 +191,6 @@ export function KeyRotateDrawer(props: { row: Record<string, unknown> | null; on
           Rotate key
         </Button>
       </Show>
-    </Drawer>
+    </div>
   );
 }

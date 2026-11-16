@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SECTION_REDIRECTS, migrateLegacyHash, sectionRedirectTarget } from './hashRedirect';
+import { SECTION_REDIRECTS, accessRedirectTarget, keysRedirectTarget, migrateLegacyHash, sectionRedirectTarget } from './hashRedirect';
 
 describe('migrateLegacyHash', () => {
   it('redirectsLegacyDashboardHash', () => {
@@ -39,7 +39,7 @@ describe('sectionRedirectTarget', () => {
   });
 
   it('sendsATenantAdminKeyToThePagesItMayOpen', () => {
-    expect(sectionRedirectTarget('/tenants-and-keys', '', true)).toBe('/keys');
+    expect(sectionRedirectTarget('/tenants-and-keys', '', true)).toBe('/tenants');
     expect(sectionRedirectTarget('/all-limits', '', true)).toBe('/limits');
   });
 
@@ -53,5 +53,21 @@ describe('sectionRedirectTarget', () => {
     expect(SECTION_REDIRECTS.map((s) => s.hash).sort()).toEqual(
       ['/all-limits', '/home', '/logs-and-errors', '/models-and-gpus', '/tenants-and-keys'],
     );
+  });
+});
+
+describe('old keys and access addresses (phase 2)', () => {
+  it('sendsTheKeysPageToTenantsAndKeys_onTheTenantItWasFilteredTo', () => {
+    expect(keysRedirectTarget('')).toBe('/tenants');
+    expect(keysRedirectTarget('?tenant=t-1')).toBe('/tenants/t-1');
+    expect(keysRedirectTarget('tenant=a%2Fb&key=k1')).toBe('/tenants/a%2Fb?key=k1');
+  });
+
+  it('sendsTheAccessGridToTheGridView_withItsFiltersKept', () => {
+    expect(accessRedirectTarget('')).toBe('/tenants?view=grid');
+    expect(accessRedirectTarget('?q=gpt&only=refused&provider=openrouter&inactive=1')).toBe(
+      '/tenants?view=grid&q=gpt&only=refused&provider=openrouter&inactive=1',
+    );
+    expect(accessRedirectTarget('?view=tenants&q=a')).toBe('/tenants?view=grid&q=a');
   });
 });

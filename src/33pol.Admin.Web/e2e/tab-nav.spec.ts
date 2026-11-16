@@ -9,11 +9,8 @@ const RAIL = [
   {
     group: 'Configure',
     section: 'Tenants and keys',
-    pages: [
-      { tab: 'Tenants', panel: '#panel-tenants' },
-      { tab: 'API keys', panel: '#panel-keys' },
-      { tab: 'Access grid', panel: '#panel-access' },
-    ],
+    // One page since phase 2: tenants, keys and the access grid.
+    pages: [{ tab: '', panel: '#panel-tenants' }],
   },
   { group: 'Configure', section: 'Limits', pages: [{ tab: '', panel: '#panel-ratelimits' }] },
   { group: 'Money', section: 'Usage and cost', pages: [{ tab: '', panel: '#panel-usage' }] },
@@ -83,7 +80,7 @@ test('every old page hash still opens its page', async ({ page }) => {
     ['#/logs', '#panel-logs'],
     ['#/routing', '#panel-routing'],
     ['#/tenants', '#panel-tenants'],
-    ['#/keys', '#panel-keys'],
+    ['#/keys', '#panel-tenants'],
     ['#/access', '#panel-access'],
     ['#/ratelimits', '#panel-ratelimits'],
     ['#/usage', '#panel-usage'],

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { openPrimaryTab, signInThroughGate } from './fixtures/gateway-auth';
+import { signInThroughGate } from './fixtures/gateway-auth';
+import { openTenantsAndKeys } from './fixtures/tenants-keys';
 
 test('built admin shell loads and shows sign-in', async ({ page }) => {
   await page.goto('./');
@@ -9,11 +10,11 @@ test('built admin shell loads and shows sign-in', async ({ page }) => {
 
 test('dialog closes on Escape after sign-in', async ({ page }) => {
   await signInThroughGate(page);
-  await openPrimaryTab(page, 'Keys', '#panel-keys');
-  await page.getByRole('button', { name: 'Create key' }).click();
-  await expect(page.getByRole('heading', { name: 'Create API key' })).toBeVisible();
+  await openTenantsAndKeys(page);
+  await page.locator('#tk-section-keys').getByRole('button', { name: 'New key' }).click();
+  await expect(page.getByRole('heading', { name: /^Create API key/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Create API key' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^Create API key/ })).toHaveCount(0);
 });
 
 test('the shell shows its top bar and the grouped rail', async ({ page }) => {

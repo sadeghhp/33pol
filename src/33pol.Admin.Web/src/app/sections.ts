@@ -70,9 +70,8 @@ export const SECTIONS: Section[] = [
     group: 'configure',
     hash: '/tenants-and-keys',
     pages: [
-      { key: 'tenants', label: 'Tenants', path: '/tenants' },
-      { key: 'keys', label: 'API keys', path: '/keys', tenant: true },
-      { key: 'access', label: 'Access grid', path: '/access', tenant: true },
+      // One page since phase 2: tenants, their keys and the access grid (`#/keys` and `#/access` lead here).
+      { key: 'tenants', label: 'Tenants and keys', path: '/tenants', tenant: true },
     ],
   },
   {
