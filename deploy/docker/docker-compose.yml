@@ -112,6 +112,11 @@ services:
       Gateway__Panels__PrometheusUrl: ${GATEWAY_PANELS_PROMETHEUS_URL-http://prometheus:9090}
       # The console's Logs link: the log search dashboard inside Grafana (../grafana/dashboards).
       Gateway__Panels__LogsDashboard: ${GATEWAY_PANELS_LOGS_DASHBOARD-d/33pol-logs/33pol-logs}
+      # The console's log History search (GET /admin/api/logs/history): the gateway queries Loki on
+      # the compose network and returns the lines; Loki itself stays unpublished. Empty turns it
+      # off. The search may not span more than the time Loki keeps logs.
+      Gateway__Panels__LokiUrl: ${GATEWAY_PANELS_LOKI_URL-http://loki:3100}
+      Gateway__Panels__LokiRetention: ${MONITORING_RETENTION:-60d}
       # Request traces over OTLP. Empty, the default, turns tracing off: no span is recorded. With
       # the tracing profile set GATEWAY_TRACING_OTLP_ENDPOINT=http://tempo:4318. OTLP over HTTP,
       # not gRPC: HTTP/2 is switched off for this process below, and gRPC needs it.

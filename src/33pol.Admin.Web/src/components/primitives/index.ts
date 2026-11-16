@@ -1,10 +1,16 @@
 export { Alert } from './Alert';
 export { Button } from './Button';
+export { Chip, levelTone } from './Chip';
+export type { Tone } from './Chip';
 export { Dialog } from './Dialog';
 export { DisclosureRow } from './DisclosureRow';
 export { Drawer } from './Drawer';
 export { Field } from './Field';
+export { Segmented } from './Segmented';
+export type { SegmentedOption } from './Segmented';
 export { Select } from './Select';
+export { StatTile } from './StatTile';
+export { Switch } from './Switch';
 export { Tabs } from './Tabs';
 export { ToastContainer } from './Toast';
 export type { ToastItem } from './Toast';

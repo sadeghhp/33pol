@@ -83,13 +83,13 @@ public sealed class AdminWallboardAssetTests
     }
 
     [Fact]
-    public async Task OverviewPageChunk_IsPublishedAndLoadable()
+    public async Task HomePageChunk_IsPublishedAndLoadable()
     {
         using var factory = GatewayWebApplicationFactory.Create();
         using var client = factory.CreateClient();
 
-        var overview = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "OverviewPage");
+        var overview = await AdminAssetTestHelpers.GetLazyChunkAsync(client, "HomePage");
 
-        overview.Length.Should().BeGreaterThan(500, "Overview page chunk must ship in the build output");
+        overview.Length.Should().BeGreaterThan(500, "Home page chunk must ship in the build output");
     }
 }

@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import { apiClient, handleApiError, pushToast } from './auth';
 import { SOTUN40_PATH } from './sotun40';
+import { setLogsHistoryStatusFrom } from './logsHistory';
 
 export { SOTUN40_PATH, closeSotun40Session } from './sotun40';
 
@@ -41,9 +42,14 @@ export function normalizePanelsResponse(data: unknown): PanelLink[] {
  */
 export async function loadPanels(): Promise<void> {
   try {
-    setPanels(normalizePanelsResponse(await apiClient.apiJson('/admin/api/panels')));
+    const body = await apiClient.apiJson('/admin/api/panels');
+    setPanels(normalizePanelsResponse(body));
+    // The same answer says whether the History (Loki) route is configured (phase 5).
+    setLogsHistoryStatusFrom(body);
   } catch {
     setPanels([]);
+    // Answered, with no History: settled, unlike the cleared state below.
+    setLogsHistoryStatusFrom({});
   }
 }
 
@@ -64,6 +70,7 @@ export async function loadSotun40(
 
 export function clearPanels(): void {
   setPanels([]);
+  setLogsHistoryStatusFrom(null);
   setSotun40(false);
 }
 

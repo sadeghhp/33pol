@@ -1,0 +1,52 @@
+/* Models and GPUs page: the models table, the model drawer, the provider cards. */
+
+#panel-models-and-gpus .sub-nav { margin-bottom: var(--space-4); }
+#panel-models-and-gpus .toolbar { flex-wrap: wrap; }
+
+.t-catalog .click-row { cursor: pointer; }
+.t-catalog .click-row:hover td { background: var(--surface2); }
+.mg-model-link { padding: 0; background: none; border: 0; cursor: pointer; color: inherit; text-align: left; }
+.mg-model-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Model drawer */
+.mg-drawer { display: flex; flex-direction: column; gap: var(--space-3); }
+.mg-drawer h4 { margin: var(--space-3) 0 0; }
+.mg-drawer-chips, .mg-drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mg-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
+.mg-facts dt { color: var(--muted); font-size: var(--text-2xs); }
+.mg-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mg-backends, .mg-access { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.mg-backend { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.mg-backend-head, .mg-backend-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mg-backend-actions { justify-content: flex-end; }
+.mg-backend-meta, .mg-backend-gpu { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--muted); min-width: 0; }
+.mg-backend-meta code { overflow-wrap: anywhere; }
+.mg-backend-gpu b { color: var(--text); }
+.mg-access li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+
+/* Drift banners on the GPUs tab */
+.mg-drift { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); }
+.mg-drift-text { flex: 1 1 18rem; min-width: 0; }
+.mg-drift-issue { display: block; font-size: var(--text-xs); color: var(--muted); }
+
+/* Paid provider cards */
+.pv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
+.pv-card { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.pv-card .pv-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.pv-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.pv-card-head h3 { margin: 0; }
+.pv-card .notice { margin: 0; }
+.pv-capbar { display: flex; flex-direction: column; gap: var(--space-1); }
+.pv-capbar-label { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--muted); }
+.pv-standby { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pv-rates h4 { margin: 0 0 var(--space-1); font-size: var(--text-sm); }
+.pv-rates ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.pv-rates li { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); min-width: 0; }
+.pv-rates li code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: auto; }
+.pv-drawer { display: flex; flex-direction: column; gap: var(--space-3); }
+
+@media (max-width: 640px) {
+  .pv-card .pv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mg-facts { grid-template-columns: minmax(0, 1fr); }
+}

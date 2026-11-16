@@ -224,6 +224,7 @@ export function describeKeyAccess(
   patterns: string[],
   denied: string[],
   providers: Array<{ provider: string; displayName: string; open: boolean }> | null,
+  subject = 'this key',
 ): string {
   const parts: string[] = [];
   if (selected.length) parts.push(selected.length === 1 ? '1 chosen model' : `${selected.length} chosen models`);
@@ -231,13 +232,13 @@ export function describeKeyAccess(
     const named = providers?.find((p) => providerPattern(p.provider) === pattern.toLowerCase());
     parts.push(named ? `every ${named.displayName} model` : `every model starting with ${pattern.slice(0, -1)}`);
   }
-  if (!parts.length) return 'After saving, this key is refused on every model that needs a key.';
+  if (!parts.length) return `After saving, ${subject} is refused on every model that needs a key.`;
 
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
   const except = denied.length ? `, except ${denied.length} held back` : '';
   const closed = (providers ?? []).filter((p) => !p.open).map((p) => p.displayName);
   const paid = closed.length ? ` ${closed.join(' and ')} stays closed for it, so paid models are refused.` : '';
-  return `After saving, this key can call ${list}${except}.${paid}`;
+  return `After saving, ${subject} can call ${list}${except}.${paid}`;
 }
 
 export function toggleGrantSelection(selected: string[], modelId: string): string[] {

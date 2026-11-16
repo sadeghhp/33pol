@@ -5,13 +5,25 @@
 # test jobs whose results it reads.
 
 
-# Admin console: typecheck, unit tests, production build, bundle and help gates,
-# then the Playwright suite against a gateway it starts itself.
+# Admin console: typecheck, unit tests, production build, bundle, help and perf gates.
 frontend:
   extends: .toolbox
   stage: test
   variables:
     TOOLBOX_SCRIPT: frontend.sh
+  rules:
+    - !reference [.rules_quality, rules]
+
+
+# The Playwright suite, in shards that run side by side. It took 3.4 of the old
+# frontend job's minutes on one worker (pipeline 620094); each shard starts its own
+# gateway in its own container and runs a slice of the spec files (e2e.sh).
+e2e:
+  extends: .toolbox
+  stage: test
+  parallel: 3
+  variables:
+    TOOLBOX_SCRIPT: e2e.sh
   rules:
     - !reference [.rules_quality, rules]
 

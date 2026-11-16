@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { ADMIN_E2E_KEY, signInThroughGate } from './fixtures/gateway-auth';
+import { ADMIN_E2E_KEY, openSection, signInThroughGate } from './fixtures/gateway-auth';
 
 const asOperator = { Authorization: `Bearer ${ADMIN_E2E_KEY}` };
 
@@ -45,12 +45,13 @@ test("a tenant's own admin key signs in and sees only its tenant", async ({ page
   // It lands on the first page it may open, with the operator's pages left out of the menu.
   await expect(page.locator('#panel-usage, .page').first()).toBeVisible();
   await expect(page).toHaveURL(/#\/usage/);
-  await expect(page.getByRole('tab')).toHaveText(['Usage & cost', 'API keys', 'Access grid', 'Limits']);
+  const rail = page.getByRole('navigation', { name: 'Main' });
+  await expect(rail.getByRole('link')).toHaveText(['Tenants and keys', 'Limits', 'Usage and cost']);
   await expect(page.locator('.topbar .key-tag').first()).toContainText(`Team ${slug}`);
   // 40sotun runs the GPUs every tenant shares: not this key's to open.
   await expect(page.locator('.rail-link', { hasText: '40sotun' })).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Limits' }).click();
+  await openSection(page, 'Limits');
   const limits = page.locator('#panel-limits');
   await expect(limits.locator('.tn-shared')).toContainText('default tier');
   await expect(limits.locator('.tn-shared .tn-nums')).toContainText('rpm');
@@ -60,9 +61,33 @@ test("a tenant's own admin key signs in and sees only its tenant", async ({ page
   await expect(row).toContainText('61');
   await expect(row).toContainText('250,000');
 
-  await page.getByRole('tab', { name: 'API keys' }).click();
-  await expect(page.locator('tbody tr', { hasText: 'team-app' })).toBeVisible();
-  await expect(page.locator('tbody tr', { hasText: 'team-admin' })).toBeVisible();
+  await openSection(page, 'Tenants and keys');
+  // Its own tenant only: no tenant list, no operator controls, its keys and its access grid.
+  const tenantPage = page.locator('#panel-tenants');
+  await expect(tenantPage).toBeVisible();
+  await expect(page.locator('.section-tabs')).toHaveCount(0);
+  await expect(tenantPage.locator('.tk-list')).toHaveCount(0);
+  await expect(tenantPage.getByRole('button', { name: 'New tenant' })).toHaveCount(0);
+  await expect(tenantPage.getByRole('button', { name: /Move to another tenant/ })).toHaveCount(0);
+  await expect(tenantPage.getByRole('button', { name: 'Edit tenant' })).toHaveCount(0);
+  await expect(tenantPage.locator('.tk-tenant h2')).toContainText(`Team ${slug}`);
+  await expect(tenantPage.locator('.t-tenant-keys tbody tr', { hasText: 'team-app' })).toBeVisible();
+  await expect(tenantPage.locator('.t-tenant-keys tbody tr', { hasText: 'team-admin' })).toBeVisible();
+  // Its limits are listed read-only, with the way to its Limits page.
+  await expect(tenantPage.locator('#tk-section-limits tbody tr', { hasText: 'team-app' })).toContainText('61');
+  await expect(tenantPage.locator('#tk-section-limits').getByRole('link', { name: 'Open Limits' })).toBeVisible();
+
+  // The key drawer offers no rotation, which is the operator's.
+  await tenantPage.getByRole('button', { name: 'Open key team-app' }).click();
+  const drawer = page.locator('.drawer[role="dialog"]').filter({ has: page.locator('.kd') });
+  await expect(drawer.getByRole('button', { name: 'Revoke key' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: /Rotate key/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // The access grid shows its own tenant, by name and without a link to a tenant page.
+  await tenantPage.locator('.page-actions').getByRole('button', { name: 'Access grid', exact: true }).click();
+  await expect(page.locator('#panel-access')).toBeVisible();
+  await expect(page.locator('#panel-access .am-tenant a')).toHaveCount(0);
 
   // An operator page typed into the address bar goes back to the tenant's own.
   await page.goto('./#/ratelimits');
@@ -74,8 +99,10 @@ test('an operator key still gets the whole console', async ({ page }) => {
   const signOuts = await stubSotun40(page);
   await signInThroughGate(page);
   await expect(page).toHaveURL(/#\/dashboard/);
-  await expect(page.getByRole('tab', { name: 'Rate limits' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Limits', exact: true })).toHaveCount(0);
+  // Its Limits section is the gateway-wide rate limits page, not a tenant's read-only one.
+  await openSection(page, 'Limits');
+  await expect(page).toHaveURL(/#\/ratelimits/);
+  await expect(page.locator('#panel-ratelimits')).toBeVisible();
   await expect(page.locator('.rail-link', { hasText: '40sotun' })).toBeVisible();
 
   // Signing out ends the 40sotun session too, so the next key does not inherit it.

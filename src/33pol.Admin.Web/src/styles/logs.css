@@ -1,0 +1,47 @@
+/* Logs and errors page (phase 5): the sources, the History bars, the request trace, and the
+   "Recent requests" block of the key and model drawers. */
+
+#panel-logs-and-errors .le-toolbar { flex-wrap: wrap; }
+#panel-logs-and-errors .le-search { flex: 1 1 320px; max-width: 560px; }
+#panel-logs-and-errors .le-sources { margin: var(--space-2) 0 var(--space-3); }
+.le-pane { display: flex; flex-direction: column; gap: var(--space-2); }
+.le-pane .toolbar { flex-wrap: wrap; }
+
+/* History: count over time */
+.le-bars { display: flex; align-items: flex-end; gap: 2px; height: 48px; padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.le-bar { flex: 1 1 0; min-width: 3px; background: var(--accentSoft); border-radius: 2px 2px 0 0; }
+.le-bar.has-errors { background: var(--warnSoft); box-shadow: inset 0 2px 0 var(--warn); }
+.t-history td:nth-child(4) { max-width: 0; width: 100%; }
+.t-history code { white-space: nowrap; }
+
+.chip .chip-x { background: none; border: 0; padding: 0; margin-left: var(--space-1); cursor: pointer; color: inherit; display: inline-flex; }
+.chip .chip-x .icon { width: 12px; height: 12px; }
+
+/* Request trace */
+.trace { display: flex; flex-direction: column; gap: var(--space-3); }
+.trace-id { display: flex; align-items: center; gap: var(--space-2); }
+.trace-id code { overflow-wrap: anywhere; font-size: var(--text-sm); }
+.trace-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.trace-step { display: grid; grid-template-columns: 16px 1fr; gap: var(--space-2); position: relative; padding-bottom: var(--space-3); }
+.trace-step:not(:last-child)::before { content: ''; position: absolute; left: 7px; top: 16px; bottom: 0; width: 2px; background: var(--line); }
+.trace-dot { width: 12px; height: 12px; margin: 3px 2px 0; border-radius: 50%; background: var(--muted); }
+.trace-ok .trace-dot { background: var(--ok); }
+.trace-bad .trace-dot { background: var(--bad); }
+.trace-skipped { opacity: 0.6; }
+.trace-skipped .trace-dot { background: transparent; border: 2px solid var(--line); }
+.trace-step-body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.trace-step-head { display: flex; align-items: center; gap: var(--space-2); }
+.trace-step-detail { color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.trace-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.trace-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.trace-line.is-request { background: var(--surface2); }
+.trace-line-service { color: var(--muted); font-size: var(--text-xs); }
+.trace-line-text { flex: 1 1 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-xs); }
+
+/* Recent requests (key and model drawers) */
+.rr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rr-row { width: 100%; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1); background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; color: inherit; font: inherit; text-align: left; }
+.rr-row:hover { background: var(--surface2); }
+.rr-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rr-time, .rr-ms { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
+.rr-what { min-width: 0; }

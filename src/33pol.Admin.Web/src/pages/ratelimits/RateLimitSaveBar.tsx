@@ -1,15 +1,20 @@
 import { For, Show } from 'solid-js';
 import { Button } from '../../components/primitives';
+import { useChangesStore } from '../../stores/changes';
 import { useRateLimitDrawersStore, useRateLimitsStore } from '../../stores/rateLimits';
 
 /**
- * The sticky bar that appears while rate-limit edits are staged. Every page that edits the
- * rate-limit draft shows it, because the draft is one document saved as a whole.
+ * The sticky bar that appears while rate-limit edits are staged. The edits are one entry in the
+ * shared change tray (the rate-limit PUT replaces the whole configuration); this bar lists them
+ * with an undo each, and saving goes through the tray so every staged change is reviewed in one
+ * place.
  */
 export function RateLimitSaveBar() {
   const store = useRateLimitsStore();
   const drawers = useRateLimitDrawersStore();
+  const changes = useChangesStore();
   const dirtyView = () => drawers.dirtyView();
+  const others = () => changes.count() - (store.dirty() ? 1 : 0);
 
   return (
     <Show when={dirtyView().show}>
@@ -42,7 +47,12 @@ export function RateLimitSaveBar() {
           <span class="rl-dot accent" aria-hidden="true" />
           <div class="rl-savebar-text" role="status">
             <span>{dirtyView().countText}</span>
-            <small>{dirtyView().detail}</small>
+            <small>
+              {dirtyView().detail}
+              <Show when={others() > 0}>
+                {` · and ${others()} other staged change${others() === 1 ? '' : 's'}`}
+              </Show>
+            </small>
           </div>
           <span class="spacer" />
           <Button variant="ghost" onClick={() => store.discard()} disabled={store.saving() || store.locked()}>
@@ -55,14 +65,14 @@ export function RateLimitSaveBar() {
             aria-expanded={drawers.reviewOpen()}
             aria-controls="rl-review"
           >
-            {drawers.reviewOpen() ? 'Hide review' : 'Review changes'}
+            {drawers.reviewOpen() ? 'Hide edits' : 'Show edits'}
           </Button>
           <Button
             class="rl-primary"
-            onClick={() => void drawers.requestSave()}
+            onClick={() => changes.openTray()}
             disabled={store.locked() || store.saving() || !store.dirty()}
           >
-            {store.saving() ? 'Saving…' : dirtyView().saveLabel}
+            {store.saving() ? 'Saving…' : 'Review and save'}
           </Button>
         </div>
       </div>

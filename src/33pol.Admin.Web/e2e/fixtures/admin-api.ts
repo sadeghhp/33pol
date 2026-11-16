@@ -2,6 +2,9 @@ import type { Page, Route } from '@playwright/test';
 
 export const TEST_API_KEY = 'sk-e2e-test-admin-key';
 
+/** The request the mocked History (Loki) answers with: refused by the tenant's rate limit. */
+export const LOKI_REQUEST_ID = 'req_e2etrace01';
+
 const json = (body: unknown, status = 200) => ({
   status,
   contentType: 'application/json',
@@ -24,6 +27,56 @@ const MODELS_PAYLOAD = [
     aliases: [],
   },
 ];
+
+export const PANELS_WITH_LOKI = {
+  panels: [],
+  logsHistory: { configured: true, reachable: true, path: '/admin/api/logs/history', maxRangeDays: 60, maxLimit: 1000 },
+};
+
+/** What History (Loki) answers: the one request line for LOKI_REQUEST_ID, whatever was asked. */
+export function lokiHistoryBody(url: URL) {
+  const now = new Date().toISOString();
+  return {
+    lines: [
+      {
+        time: now,
+        level: 'info',
+        service: 'gateway',
+        container: '33pol-gateway-1',
+        text: `[12:00:00 INF] inference_request request_id=${LOKI_REQUEST_ID} tenant="default" key="e2e-key" model="local-mock" stream=False status=429 outcome=rate_limit_exceeded limit_decision=refused limit_scope=tenant upstream_status=none duration_ms=3`,
+        textTruncated: false,
+        request: {
+          requestId: LOKI_REQUEST_ID,
+          tenant: 'default',
+          key: 'e2e-key',
+          model: 'local-mock',
+          stream: false,
+          status: 429,
+          outcome: 'rate_limit_exceeded',
+          limitDecision: 'refused',
+          limitScope: 'tenant',
+          upstreamStatus: null,
+          durationMs: 3,
+        },
+      },
+    ],
+    logql: '{service="gateway"} |= "inference_request"',
+    from: url.searchParams.get('from') ?? new Date(Date.now() - 3600000).toISOString(),
+    to: url.searchParams.get('to') ?? now,
+    limit: 200,
+    truncated: false,
+    exploreUrl: '/admin/grafana/explore?schemaVersion=1',
+  };
+}
+
+/**
+ * Over a real gateway (which has no Loki in e2e): the panels answer says History is configured
+ * and the History route answers with lokiHistoryBody. Every other route is the gateway's own.
+ */
+export async function installLokiMocks(page: Page): Promise<void> {
+  await page.route(/\/admin\/api\/panels(\?|$)/, (route) => route.fulfill(json(PANELS_WITH_LOKI)));
+  await page.route(/\/admin\/api\/logs\/history/, (route) => route.fulfill(json(lokiHistoryBody(new URL(route.request().url())))));
+}
 
 export async function installAdminApiMocks(page: Page): Promise<void> {
   await page.route(/\/admin\/api\//, async (route) => {
@@ -151,6 +204,17 @@ export async function installAdminApiMocks(page: Page): Promise<void> {
         return;
       }
       await fulfillJson(route, { allowedOrigins: ['https://example.com'] });
+      return;
+    }
+
+    // Phase 5: the gateway has Loki, and History answers with one refused request.
+    if (pathname === '/admin/api/panels') {
+      await fulfillJson(route, PANELS_WITH_LOKI);
+      return;
+    }
+
+    if (pathname === '/admin/api/logs/history') {
+      await fulfillJson(route, lokiHistoryBody(url));
       return;
     }
 

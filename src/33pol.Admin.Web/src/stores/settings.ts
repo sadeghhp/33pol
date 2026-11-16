@@ -2,9 +2,6 @@ import { createSignal } from 'solid-js';
 import { createResource, RESOURCE_FRESH_MS } from '../realtime/resources';
 import { apiClient, handleApiError, pushToast } from './auth';
 
-export type SettingsSubTab = 'runtime' | 'cors' | 'observability';
-
-const [subTab, setSubTab] = createSignal<SettingsSubTab>('runtime');
 const [configStatus, setConfigStatus] = createSignal<Record<string, unknown> | null>(null);
 
 const resource = createResource<Record<string, unknown>>({
@@ -17,8 +14,6 @@ const resource = createResource<Record<string, unknown>>({
 
 export function useSettingsStore() {
   return {
-    subTab,
-    setSubTab,
     configStatus,
     phase: () => resource.snapshot().phase,
     load: (opts?: { force?: boolean }) => loadSettings(opts),

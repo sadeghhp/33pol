@@ -1,4 +1,5 @@
 import { For, Show } from 'solid-js';
+import { Chip } from '../../components/primitives';
 import { IconChevronRight } from '../../components/icons';
 import { formatEnforcingNow, scopeInfo } from '../../domain/rateLimitEdit';
 import { formatNum } from '../../domain/format';
@@ -155,7 +156,7 @@ export function RateLimitRulesTable(props: { rules: RateLimitRule[]; empty: stri
                   <td class="rl-col-now" title={enf().text}>
                     <span class="rl-enf-text">{enf().text}</span>
                     <For each={enf().tags}>
-                      {(tag) => <span class="tag accent">{tag}</span>}
+                      {(tag) => <Chip tone="accent">{tag}</Chip>}
                     </For>
                   </td>
                   <td class="rl-col-traffic">

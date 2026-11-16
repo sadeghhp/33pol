@@ -1,5 +1,5 @@
 import { For, Show, createMemo } from 'solid-js';
-import { Button } from '../../components/primitives';
+import { Button, Chip, Segmented } from '../../components/primitives';
 import { IconRefresh } from '../../components/icons';
 import { formatNum } from '../../domain/format';
 import { scopeInfo, sparkFill, sparkLine } from '../../domain/rateLimitEdit';
@@ -70,26 +70,18 @@ export function RateLimitActivitySection() {
     <div class="rl-section rl-activity" id="rate-limit-usage">
       <div class="rl-section-head">
         <div>
-          <h3>Activity <span class="tag muted">live · in memory</span></h3>
+          <h3>Activity <Chip tone="info" dot>live · in memory</Chip></h3>
           <p class="sub">
             Whether limits are being reached. Counters live in the gateway&apos;s memory and start again when it restarts.
           </p>
         </div>
         <div class="rl-activity-controls">
-          <div class="rl-seg" role="group" aria-label="Activity window">
-            <For each={WINDOW_OPTIONS}>
-              {(w) => (
-                <button
-                  type="button"
-                  class={activity.usageMinutes() === w.minutes ? 'active' : ''}
-                  aria-pressed={activity.usageMinutes() === w.minutes}
-                  onClick={() => activity.setUsageMinutes(w.minutes)}
-                >
-                  {w.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <Segmented
+            label="Activity window"
+            options={WINDOW_OPTIONS.map((w) => ({ value: String(w.minutes), label: w.label }))}
+            value={String(activity.usageMinutes())}
+            onChange={(v) => activity.setUsageMinutes(Number(v))}
+          />
           <Button variant="ghost" size="sm" onClick={() => void activity.loadUsage()} disabled={activity.usageLoading()}>
             <span class="icon"><IconRefresh /></span> Refresh
           </Button>
@@ -152,20 +144,12 @@ export function RateLimitActivitySection() {
                 <h4 class="rl-subhead">
                   Traffic by subject <span class="muted">{windowLabel()}</span>
                 </h4>
-                <div class="rl-seg" role="group" aria-label="Group traffic by">
-                  <For each={TAB_OPTIONS}>
-                    {(t) => (
-                      <button
-                        type="button"
-                        class={activity.usageTab() === t.id ? 'active' : ''}
-                        aria-pressed={activity.usageTab() === t.id}
-                        onClick={() => activity.setUsageTab(t.id)}
-                      >
-                        {t.label}
-                      </button>
-                    )}
-                  </For>
-                </div>
+                <Segmented
+                  label="Group traffic by"
+                  options={TAB_OPTIONS.map((t) => ({ value: t.id, label: t.label }))}
+                  value={activity.usageTab()}
+                  onChange={(v) => activity.setUsageTab(v)}
+                />
               </div>
 
               <Show when={subjectRows().length === 0}>
@@ -206,7 +190,7 @@ export function RateLimitActivitySection() {
 
               <div class="rl-cumulative">
                 <h4 class="rl-subhead">
-                  Refusals by limit — since restart <span class="tag muted">cumulative</span>
+                  Refusals by limit — since restart <Chip>cumulative</Chip>
                 </h4>
                 <p class="hint">Which limit refused requests since the gateway last started.</p>
                 <Show when={r().violations.length === 0}>
@@ -240,7 +224,7 @@ export function RateLimitActivitySection() {
 
               <Show when={r().trackerSaturated}>
                 <p class="notice warn rl-tracker-note" role="status">
-                  <span class="tag warn">incomplete</span> Some activity was not counted because tracker buckets were full.
+                  <Chip tone="warn">incomplete</Chip> Some activity was not counted because tracker buckets were full.
                 </p>
               </Show>
             </>

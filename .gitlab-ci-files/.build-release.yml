@@ -37,7 +37,7 @@ release_version:
 
 build_prod:
   stage: build
-  needs: ["release_version", "frontend", "build_test", "integration_tests", "coverage", "prometheus_rules", "install_scripts"]
+  needs: ["release_version", "frontend", "e2e", "build_test", "integration_tests", "coverage", "prometheus_rules", "install_scripts"]
   retry: 2
   tags:
     - afranet-shell-tradingsystemgroup

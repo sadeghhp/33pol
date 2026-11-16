@@ -86,6 +86,12 @@ describe('paid providers', () => {
     expect(describeKeyAccess(['a'], [], [], [{ ...openRouter, open: false }]))
       .toContain('OpenRouter stays closed for it');
   });
+
+  it('describeKeyAccess_namesTheKeyWhenToldWhichOne', () => {
+    expect(describeKeyAccess(['a', 'b', 'c', 'd'], [], [], null, 'bv-analytics'))
+      .toBe('After saving, bv-analytics can call 4 chosen models.');
+    expect(describeKeyAccess([], [], [], null, 'bv-analytics')).toContain('bv-analytics is refused');
+  });
 });
 
 describe('normalizeGrantModels', () => {

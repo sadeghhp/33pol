@@ -28,15 +28,21 @@ internal sealed class PanelUpstreamClient : IDisposable
         ConnectTimeout = TimeSpan.FromSeconds(5),
     });
 
-    public async Task<bool> IsReachableAsync(GatewayPanel panel, CancellationToken cancellationToken)
+    public Task<bool> IsReachableAsync(GatewayPanel panel, CancellationToken cancellationToken)
     {
         var root = panel.StripPrefix ? "/" : panel.PathPrefix + "/";
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
+        return IsReachableAsync(
             RequestUtilities.MakeDestinationAddress(
                 panel.Upstream.ToString(),
                 new PathString(root + panel.HealthPath),
-                QueryString.Empty));
+                QueryString.Empty),
+            cancellationToken);
+    }
+
+    /// <summary>Whether a GET of <paramref name="healthUrl"/> answers 2xx within the probe timeout.</summary>
+    public async Task<bool> IsReachableAsync(Uri healthUrl, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, healthUrl);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ProbeTimeout);
 

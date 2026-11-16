@@ -36,6 +36,9 @@ export function setActiveTab(tab: string): void {
   machine?.sync();
 }
 
+/** The tab name of the Logs and errors page. */
+const LOGS_TAB = 'logs-and-errors';
+
 export function setLogsAutoRefresh(on: boolean): void {
   logsAutoRefresh = on;
 }
@@ -74,8 +77,9 @@ export function initConnection(): ConnectionMachine {
       if (cadence.health) void verifyHealth();
     },
     pollOptions: {
-      logsAutoRefresh: () => logsAutoRefresh && currentTab === 'logs',
-      errorsAutoRefresh: () => errorsAutoRefresh && currentTab === 'errors',
+      // The Logs and errors page (phase 5) holds both panes; each sets its flag while open.
+      logsAutoRefresh: () => logsAutoRefresh && (currentTab === 'logs' || currentTab === LOGS_TAB),
+      errorsAutoRefresh: () => errorsAutoRefresh && (currentTab === 'errors' || currentTab === LOGS_TAB),
     },
   });
 
@@ -130,4 +134,23 @@ export function useConnectionLifecycle(): void {
     document.removeEventListener('visibilitychange', onVisibility);
     stopConnection();
   });
+}
+
+/**
+ * Keeps one auto-refresh flag on while a pane of the Logs and errors page is open. The Shell sets
+ * both flags from the tab name on every navigation, which for `logs-and-errors` turns them off;
+ * the pane's own setting is applied after that, on the next task, and dropped when it closes.
+ */
+export function holdAutoRefresh(which: 'logs' | 'errors', on: () => boolean): () => void {
+  const set = which === 'logs' ? setLogsAutoRefresh : setErrorsAutoRefresh;
+  let live = true;
+  const apply = () => {
+    if (live) set(on());
+  };
+  const timer = setTimeout(apply, 0);
+  return () => {
+    live = false;
+    clearTimeout(timer);
+    set(false);
+  };
 }

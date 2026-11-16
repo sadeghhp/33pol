@@ -63,10 +63,22 @@ export async function loadAccessMatrix(): Promise<void> {
 }
 
 /** Reloads one tenant's grid after its access was changed, leaving the others as they are. */
-export async function reloadTenant(tenantId: string): Promise<void> {
-  const current = tenants().find((t) => t.tenantId === tenantId);
-  if (!current) return;
-  const headers = isTenantAdmin() ? {} : tenantHeaders(tenantId);
-  const fresh = await fetchTenant({ id: current.tenantId, name: current.tenantName, slug: current.tenantSlug }, headers);
-  setTenants((all) => all.map((t) => (t.tenantId === tenantId ? fresh : t)));
+/**
+ * Loads one tenant's grid and puts it in place of the one held, or beside the others. The
+ * Tenants and keys page reads it for the models column of the tenant it shows, without loading
+ * every tenant's grid. A tenant's own admin key reads its own, with no header.
+ */
+export async function loadTenantMatrix(t: { id: string; name: string; slug: string }): Promise<void> {
+  const headers = isTenantAdmin() ? {} : tenantHeaders(t.id);
+  const fresh = await fetchTenant(t, headers);
+  setTenants((all) =>
+    all.some((x) => x.tenantId === t.id)
+      ? all.map((x) => (x.tenantId === t.id ? fresh : x))
+      : [...all, fresh].sort((a, b) => a.tenantName.localeCompare(b.tenantName)),
+  );
+}
+
+/** The grid held for one tenant, if it was loaded. */
+export function matrixOf(tenantId: string): TenantMatrix | undefined {
+  return tenants().find((t) => t.tenantId === tenantId);
 }
