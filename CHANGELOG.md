@@ -46,6 +46,16 @@ fewer, larger pages. See `docs/admin-ui.md` and `docs/console-redesign-plan-2026
   exports are deleted. A tenant's own admin key still sees only Tenants and keys, Limits and Usage
   and cost, for its own tenant.
 
+### Logs — who sent a request, and stopped models named as such
+
+- **The `inference_request` line ends with `client`, `forwarded_for` and `user_agent`**: the
+  address the request came from (the forwarded one when `Gateway:ForwardedHeaders` trusts the
+  proxy), and the `X-Forwarded-For` and `User-Agent` headers, quoted and cut. Two programs sharing
+  one key can now be told apart. The span carries `client.address` and `user_agent.original`.
+- **A request for a stopped model is logged as the gateway's refusal**, not as "Upstream returned
+  404", with a hint pointing at Routing → Models. Other requests refused before reaching a backend
+  no longer get a hint about the upstream.
+
 ### Providers — OpenRouter speech can be called
 
 - **`POST /v1/audio/transcriptions` and `POST /v1/audio/speech` are forwarded**, also under
