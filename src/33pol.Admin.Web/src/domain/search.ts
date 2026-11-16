@@ -7,6 +7,7 @@
  * its own tenant's keys, the pages it may open and the actions that work there, nothing else.
  */
 import { visibleSections } from '../app/sections';
+import { LOGS_PAGE } from './logsHistory';
 
 export type SearchKind = 'request' | 'action' | 'tenant' | 'key' | 'model' | 'provider' | 'gpu' | 'page';
 
@@ -311,9 +312,12 @@ export function requestIdShape(text: string): 'strong' | 'weak' | null {
   return null;
 }
 
-/** The address of the logs page searching one request, as the Logs and errors page reads it. */
+/**
+ * The address that opens one request's trace on the Logs and errors page (`trace=<id>` is what the
+ * page reads; the old `#/logs` address leads to the in-memory tail and would drop the id).
+ */
 export function requestLogsPath(id: string): string {
-  return `/logs${q({ requestId: id })}`;
+  return `${LOGS_PAGE}${q({ source: 'everything', trace: id })}`;
 }
 
 function normalize(s: string): string {

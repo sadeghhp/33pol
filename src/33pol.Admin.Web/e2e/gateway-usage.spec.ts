@@ -29,8 +29,8 @@ test('presets change the range and Custom flags From after To', async ({ page })
   await expect(panel.locator('.us-bar-col')).toHaveCount(7, { timeout: 20_000 });
 
   await range.getByRole('button', { name: 'Custom' }).click();
-  await panel.getByLabel('From').fill('2026-11-10');
-  await panel.getByLabel('To').fill('2026-11-01');
+  await panel.getByLabel('From', { exact: true }).fill('2026-11-10');
+  await panel.getByLabel('To', { exact: true }).fill('2026-11-01');
   await expect(panel.getByRole('alert')).toContainText('"From" must be on or before "To"');
   await expect(panel.getByRole('button', { name: 'Apply' })).toBeDisabled();
   await expect(page.getByRole('group', { name: 'Export daily rollups' }).getByRole('button', { name: 'CSV' })).toBeDisabled();

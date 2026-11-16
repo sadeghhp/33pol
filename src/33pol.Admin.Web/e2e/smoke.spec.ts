@@ -20,7 +20,7 @@ test('dialog closes on Escape after sign-in', async ({ page }) => {
 test('the shell shows its top bar and the grouped rail', async ({ page }) => {
   await signInThroughGate(page);
   const topbar = page.locator('.topbar');
-  await expect(topbar.getByRole('button', { name: /Search everything/ })).toBeDisabled();
+  await expect(topbar.getByRole('button', { name: 'Search the console' })).toBeEnabled();
   await expect(topbar.locator('.live-badge')).toBeVisible();
   await expect(topbar.locator('.key-tag')).toContainText('Operator');
   await expect(topbar.getByRole('group', { name: 'Theme' })).toBeVisible();

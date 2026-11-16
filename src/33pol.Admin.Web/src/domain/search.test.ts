@@ -276,7 +276,7 @@ describe('searchIndex', () => {
 
   it('trims the request id it searches', () => {
     const rs = searchIndex([], '  req_0123456789abcdef0123456789abcdef ', { canSearchLogs: true });
-    expect(rs[0].entry.path).toBe('/logs?requestId=req_0123456789abcdef0123456789abcdef');
+    expect(rs[0].entry.path).toBe('/logs-and-errors?source=everything&trace=req_0123456789abcdef0123456789abcdef');
   });
 });
 

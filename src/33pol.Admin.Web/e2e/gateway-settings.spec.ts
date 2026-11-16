@@ -25,7 +25,8 @@ test('has a health line each for Loki, Grafana, Prometheus and 40sotun', async (
 test('confirms config reload from disk and reloads at once', async ({ page }) => {
   await page.getByRole('button', { name: 'Reload config from disk' }).click();
   await expect(page.getByRole('heading', { name: 'Reload config from disk?' })).toBeVisible();
-  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  // The CORS card has a Reload button of its own; this is the confirmation's.
+  await page.getByRole('dialog').getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(page.locator('.toast.success')).toContainText(/reload/i, { timeout: 20_000 });
   // Reload is not a staged change.
   await expect(page.getByRole('dialog').filter({ hasText: 'Changes to review' })).toHaveCount(0);

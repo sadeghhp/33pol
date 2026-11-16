@@ -1,6 +1,6 @@
 import { createSignal } from 'solid-js';
 import { checkOrigin, corsDiff, corsDirty, corsEffect } from '../domain/settingsView';
-import { apiClient, handleApiError } from './auth';
+import { apiClient, handleApiError, pushToast } from './auth';
 import { stageChange, unstageChange } from './changes';
 
 /** The tray id of the CORS edit: one change, whatever was added or removed. */
@@ -102,6 +102,7 @@ async function applyCors(): Promise<void> {
     throw e;
   }
   await loadCors({ resetDraft: true });
+  pushToast('CORS origins saved.');
 }
 
 /** Keeps the tray in step with the draft: staged while it differs from the gateway, gone when not. */

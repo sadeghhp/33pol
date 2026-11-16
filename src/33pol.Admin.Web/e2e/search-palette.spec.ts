@@ -99,7 +99,8 @@ test('a request ID offers a logs search', async ({ page }) => {
   await input(page).fill(id);
   await expect(options(page).first()).toContainText(`Search logs for ${id}`);
   await options(page).first().click();
-  await expect(page).toHaveURL(new RegExp(`#/logs\\?requestId=${id}`));
+  await expect(page).toHaveURL(new RegExp(`#/logs-and-errors\\?.*trace=${id}`));
+  await expect(page.getByRole('dialog').filter({ hasText: 'Request trace' })).toBeVisible();
 });
 
 test('a settings section opens the Settings page', async ({ page }) => {
