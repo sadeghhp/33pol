@@ -1,0 +1,59 @@
+/* ================================================================
+   33pol console colour tokens: "Autumn" (light, the default) and
+   "Autumn Ember" (dark). `app/theme.ts` sets `data-theme` on <html>.
+
+   Every colour in the console comes from these names. The older
+   variables in app.css (--bg-surface, --text-primary, --live, ...)
+   are mapped onto them there, so pages not yet redesigned repaint too.
+
+   Contrast (WCAG, checked 2026-11-16): text and muted pass 4.5:1 on
+   bg, surface and surface2; accent, ok, warn, bad and info pass 4.5:1
+   on surface and on their own soft colour, in both themes.
+   ================================================================ */
+
+:root,
+[data-theme="light"] {
+  --bg: #FBF6EE;
+  --surface: #FFFFFF;
+  --surface2: #F4EADB;
+  --line: #E6D5BE;
+  --text: #2A1C13;
+  --muted: #6B5444;
+  --accent: #A9471A;
+  --accentSoft: #F7E2D2;
+  --onAccent: #FFFFFF;
+  --ok: #4F5B22;
+  --okSoft: #E6EAD0;
+  --warn: #74510A;
+  --warnSoft: #F6E8C6;
+  --bad: #972A23;
+  --badSoft: #F6DAD5;
+  --info: #1F5E5B;
+  --infoSoft: #D5E9E6;
+  --shadow: 0 12px 40px rgba(74, 40, 16, 0.18);
+  --overlay: rgba(42, 28, 19, 0.45);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #17110D;
+  --surface: #211913;
+  --surface2: #2C221A;
+  --line: #3E3127;
+  --text: #F4EADD;
+  --muted: #BBA592;
+  --accent: #EE8A4F;
+  --accentSoft: #47291A;
+  --onAccent: #1E120B;
+  --ok: #B5C273;
+  --okSoft: #2D321B;
+  --warn: #E8BA5C;
+  --warnSoft: #3C2E13;
+  --bad: #F28D80;
+  --badSoft: #4A221E;
+  --info: #80C6C0;
+  --infoSoft: #173230;
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --overlay: rgba(10, 7, 5, 0.6);
+  color-scheme: dark;
+}

@@ -1,12 +1,12 @@
 /* ================================================================
-   33pol admin — "Instrument / Telemetry" design system
-   Zero-build, vanilla CSS. Dark-first, full light theme.
+   33pol admin console styles.
+   Colours come from tokens.css (Autumn light, Autumn Ember dark).
    ================================================================ */
 
 [x-cloak] { display: none !important; }
 
 /* ================================================================
-   1. TOKENS  (:root = light theme defaults)
+   1. TOKENS  (type, spacing, radius, layout; colours from tokens.css)
    ================================================================ */
 
 :root {
@@ -53,55 +53,48 @@
   --r-xl:   16px;
   --r-full: 9999px;
 
-  /* Surfaces (light) */
-  --bg-app:      #f5f6f9;
-  --bg-surface:  #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-sunken:   #eceff4;
-  --bg-hover:    rgba(17, 21, 33, 0.035);
-  --bg-inset:    #f5f6f9;
+  /* Colours: the older names, mapped onto the Autumn tokens in tokens.css.
+     They resolve per theme because the tokens change under [data-theme]. */
+  --bg-app:      var(--bg);
+  --bg-surface:  var(--surface);
+  --bg-elevated: var(--surface);
+  --bg-sunken:   var(--surface2);
+  --bg-hover:    color-mix(in srgb, var(--text) 5%, transparent);
+  --bg-inset:    var(--bg);
 
-  /* Text (light) */
-  --text-primary:   #12151f;
-  --text-secondary: #55607a;
-  --text-tertiary:  #6e7687;
-  --text-on-accent: #ffffff;
+  --text-primary:   var(--text);
+  --text-secondary: var(--muted);
+  --text-tertiary:  var(--muted);
+  --text-on-accent: var(--onAccent);
 
-  /* Borders (light) */
-  --border:        #e4e7ee;
-  --border-strong: #d3d8e2;
+  --border:        var(--line);
+  --border-strong: color-mix(in srgb, var(--line) 65%, var(--muted));
 
-  /* Accent — indigo */
-  --accent:        #4f46e5;
-  --accent-hover:  #4338ca;
-  --accent-text:   #4338ca;
-  --accent-soft:   rgba(79, 70, 229, 0.09);
-  --accent-softer: rgba(79, 70, 229, 0.05);
-  --accent-border: rgba(79, 70, 229, 0.28);
+  /* --accent and --warn come straight from tokens.css. */
+  --accent-hover:  color-mix(in srgb, var(--accent) 85%, var(--text));
+  --accent-text:   var(--accent);
+  --accent-soft:   var(--accentSoft);
+  --accent-softer: color-mix(in srgb, var(--accentSoft) 55%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 35%, transparent);
 
-  /* Live / healthy — teal (instrument signal) */
-  --live:        #0d9488;
-  --live-text:   #0f766e;
-  --live-soft:   rgba(13, 148, 136, 0.10);
-  --live-border: rgba(13, 148, 136, 0.30);
+  --live:        var(--ok);
+  --live-text:   var(--ok);
+  --live-soft:   var(--okSoft);
+  --live-border: color-mix(in srgb, var(--ok) 35%, transparent);
 
-  /* Warning — amber */
-  --warn:        #b45309;
-  --warn-strong: #d97706;
-  --warn-soft:   rgba(217, 119, 6, 0.10);
-  --warn-border: rgba(217, 119, 6, 0.30);
+  --warn-strong: var(--warn);
+  --warn-soft:   var(--warnSoft);
+  --warn-border: color-mix(in srgb, var(--warn) 35%, transparent);
 
-  /* Error — rose */
-  --error:        #e11d48;
-  --error-text:   #be123c;
-  --error-soft:   rgba(225, 29, 72, 0.08);
-  --error-border: rgba(225, 29, 72, 0.28);
+  --error:        var(--bad);
+  --error-text:   var(--bad);
+  --error-soft:   var(--badSoft);
+  --error-border: color-mix(in srgb, var(--bad) 35%, transparent);
 
-  /* Shadows (light) */
-  --shadow-sm: 0 1px 2px rgba(16, 20, 40, 0.05);
-  --shadow-md: 0 4px 10px -2px rgba(16, 20, 40, 0.08), 0 2px 4px -2px rgba(16, 20, 40, 0.05);
-  --shadow-lg: 0 12px 28px -8px rgba(16, 20, 40, 0.16), 0 4px 8px -4px rgba(16, 20, 40, 0.08);
-  --shadow-xl: 0 24px 48px -12px rgba(16, 20, 40, 0.24);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+  --shadow-md: 0 4px 10px -2px color-mix(in srgb, var(--text) 12%, transparent), 0 2px 4px -2px color-mix(in srgb, var(--text) 8%, transparent);
+  --shadow-lg: var(--shadow);
+  --shadow-xl: var(--shadow);
 
   --rail-w: 15rem;
 
@@ -123,79 +116,11 @@
   --dur-fast: 130ms;
   --dur-norm: 220ms;
   --dur-slow: 340ms;
-
-  color-scheme: light;
 }
 
 /* ================================================================
-   2. DARK THEME
+   2. DARK THEME: see tokens.css ([data-theme="dark"], "Autumn Ember").
    ================================================================ */
-
-html.dark {
-  --bg-app:      #090b12;
-  --bg-surface:  #11141e;
-  --bg-elevated: #171b28;
-  --bg-sunken:   #0c0f18;
-  --bg-hover:    rgba(255, 255, 255, 0.04);
-  --bg-inset:    #0c0f18;
-
-  --text-primary:   #e7eaf2;
-  --text-secondary: #98a2b8;
-  --text-tertiary:  #737e9b;
-  --text-on-accent: #ffffff;
-
-  --border:        #232838;
-  --border-strong: #333a4e;
-
-  --accent:        #6366f1;
-  --accent-hover:  #7c7ff7;
-  --accent-text:   #a5b0ff;
-  --accent-soft:   rgba(99, 102, 241, 0.16);
-  --accent-softer: rgba(99, 102, 241, 0.09);
-  --accent-border: rgba(99, 102, 241, 0.38);
-
-  --live:        #2dd4bf;
-  --live-text:   #5eead4;
-  --live-soft:   rgba(45, 212, 191, 0.14);
-  --live-border: rgba(45, 212, 191, 0.36);
-
-  --warn:        #fbbf24;
-  --warn-strong: #fcd34d;
-  --warn-soft:   rgba(251, 191, 36, 0.13);
-  --warn-border: rgba(251, 191, 36, 0.34);
-
-  --error:        #fb7185;
-  --error-text:   #fda4af;
-  --error-soft:   rgba(251, 113, 133, 0.13);
-  --error-border: rgba(251, 113, 133, 0.34);
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 32px -10px rgba(0, 0, 0, 0.6), 0 4px 10px -4px rgba(0, 0, 0, 0.5);
-  --shadow-xl: 0 28px 56px -14px rgba(0, 0, 0, 0.72);
-
-  color-scheme: dark;
-}
-
-/* System preference when no explicit theme class is set */
-@media (prefers-color-scheme: dark) {
-  html:not(.light):not(.dark) {
-    --bg-app:#090b12; --bg-surface:#11141e; --bg-elevated:#171b28; --bg-sunken:#0c0f18;
-    --bg-hover:rgba(255,255,255,0.04); --bg-inset:#0c0f18;
-    --text-primary:#e7eaf2; --text-secondary:#98a2b8; --text-tertiary:#737e9b;
-    --border:#232838; --border-strong:#333a4e;
-    --accent:#6366f1; --accent-hover:#7c7ff7; --accent-text:#a5b0ff;
-    --accent-soft:rgba(99,102,241,0.16); --accent-softer:rgba(99,102,241,0.09); --accent-border:rgba(99,102,241,0.38);
-    --live:#2dd4bf; --live-text:#5eead4; --live-soft:rgba(45,212,191,0.14); --live-border:rgba(45,212,191,0.36);
-    --warn:#fbbf24; --warn-strong:#fcd34d; --warn-soft:rgba(251,191,36,0.13); --warn-border:rgba(251,191,36,0.34);
-    --error:#fb7185; --error-text:#fda4af; --error-soft:rgba(251,113,133,0.13); --error-border:rgba(251,113,133,0.34);
-    --shadow-sm:0 1px 2px rgba(0,0,0,0.4);
-    --shadow-md:0 4px 12px -2px rgba(0,0,0,0.5),0 2px 4px -2px rgba(0,0,0,0.4);
-    --shadow-lg:0 16px 32px -10px rgba(0,0,0,0.6),0 4px 10px -4px rgba(0,0,0,0.5);
-    --shadow-xl:0 28px 56px -14px rgba(0,0,0,0.72);
-    color-scheme: dark;
-  }
-}
 
 /* ================================================================
    3. RESET & BASE
@@ -302,8 +227,8 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
   place-items: center;
   width: 30px; height: 30px;
   border-radius: var(--r-md);
-  background: linear-gradient(135deg, var(--accent), #8b5cf6);
-  color: #fff;
+  background: var(--accent);
+  color: var(--onAccent);
   box-shadow: 0 2px 8px -2px var(--accent-border);
 }
 .brand-mark .icon svg { width: 17px; height: 17px; }
@@ -626,7 +551,7 @@ button.action.ghost, a.action.ghost {
 }
 button.action.ghost:hover, a.action.ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
 
-button.action.danger { background: var(--error); color: #fff; }
+button.action.danger { background: var(--error); color: var(--onAccent); }
 button.action.danger:hover { background: color-mix(in srgb, var(--error) 82%, #000); }
 
 button.action.sm, a.action.sm { padding: 0.34rem 0.6rem; font-size: var(--text-xs); }
@@ -923,8 +848,8 @@ code.inp-hint { font-family: var(--font-mono); font-size: 0.95em; padding: 0.05r
 .hbar { display: grid; grid-template-columns: minmax(6rem, 10rem) 1fr auto; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
 .hbar-label { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hbar-track { height: 8px; border-radius: var(--r-full); background: var(--bg-sunken); overflow: hidden; }
-.hbar-fill { height: 100%; border-radius: var(--r-full); background: linear-gradient(90deg, var(--accent), #8b5cf6); transition: width var(--dur-slow) var(--ease-out); }
-.hbar.is-error .hbar-fill { background: linear-gradient(90deg, var(--error), #f97316); }
+.hbar-fill { height: 100%; border-radius: var(--r-full); background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
+.hbar.is-error .hbar-fill { background: var(--error); }
 .hbar-value { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-primary); font-weight: var(--fw-medium); min-width: 2.5rem; text-align: right; }
 
 /* Column chart (usage over time) */
@@ -1423,7 +1348,7 @@ tr.request-detail-row td { background: var(--bg-inset); padding-top: 0.75rem; }
 
 .modal-backdrop, .drawer-backdrop {
   position: fixed; inset: 0; z-index: 100;
-  background: rgba(6, 8, 15, 0.55);
+  background: var(--overlay);
   backdrop-filter: blur(3px);
 }
 .modal-backdrop { display: flex; align-items: center; justify-content: center; padding: var(--space-4); }
@@ -2100,7 +2025,7 @@ html.wallboard .page-content { animation: wallboard-shift 900s steps(1) infinite
 .rl-switch { position: relative; display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; cursor: pointer; font-weight: var(--fw-normal); flex-shrink: 0; }
 .rl-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .rl-switch .rl-switch-track { position: relative; display: inline-block; width: 40px; height: 22px; border-radius: var(--r-full); background: var(--border-strong); transition: background var(--dur-fast); flex-shrink: 0; }
-.rl-switch .rl-switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: left var(--dur-fast); }
+.rl-switch .rl-switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: left var(--dur-fast); }
 .rl-switch input:checked + .rl-switch-track { background: var(--live); }
 .rl-switch input:checked + .rl-switch-track::after { left: 20px; }
 .rl-switch input:focus-visible + .rl-switch-track { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent); }

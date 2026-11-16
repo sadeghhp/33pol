@@ -1,7 +1,8 @@
 import { Show, lazy, type Component } from 'solid-js';
 import type { RouteDefinition } from '@solidjs/router';
-import { Navigate } from '@solidjs/router';
+import { Navigate, useLocation } from '@solidjs/router';
 import { TENANT_HOME, isTenantAdmin } from '../stores/session';
+import { SECTION_REDIRECTS, sectionRedirectTarget } from './hashRedirect';
 
 const OverviewPage = lazy(() => import('../pages/overview/OverviewPage'));
 const UsagePage = lazy(() => import('../pages/usage/UsagePage'));
@@ -30,6 +31,12 @@ function operatorOnly(Page: Component): Component {
   );
 }
 
+/** A section address (`#/home`, `#/logs-and-errors`, ...) leads to the section's current page. */
+function SectionRedirect() {
+  const location = useLocation();
+  return <Navigate href={sectionRedirectTarget(location.pathname, location.search, isTenantAdmin()) ?? '/dashboard'} />;
+}
+
 export const routes: RouteDefinition[] = [
   { path: '/', component: () => <Navigate href="/dashboard" /> },
   { path: '/dashboard', component: operatorOnly(OverviewPage) },
@@ -48,6 +55,7 @@ export const routes: RouteDefinition[] = [
   { path: '/settings', component: operatorOnly(SettingsPage) },
   { path: '/models', component: () => <Navigate href="/routing?sub=models" /> },
   { path: '/backends', component: () => <Navigate href="/routing?sub=backends" /> },
+  ...SECTION_REDIRECTS.map((s) => ({ path: s.hash, component: SectionRedirect })),
   { path: '/*', component: () => <Navigate href="/dashboard" /> },
 ];
 

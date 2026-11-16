@@ -1,5 +1,7 @@
 import { render } from 'solid-js/web';
+import './styles/tokens.css';
 import './styles/app.css';
+import './styles/shell.css';
 import { migrateLegacyHash } from './app/hashRedirect';
 import { initTheme } from './app/theme';
 import App from './App';
