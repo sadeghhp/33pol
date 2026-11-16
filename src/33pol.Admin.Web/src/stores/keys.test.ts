@@ -1,17 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  KEYS_RENDER_CAP,
   mergeTenantKeys,
   normalizeKeysListResponse,
   normalizeTenantsResponse,
   tenantHeaders,
 } from './keys';
-
-describe('keys store constants', () => {
-  it('renderCap_isFifty', () => {
-    expect(KEYS_RENDER_CAP).toBe(50);
-  });
-});
 
 describe('normalizeKeysListResponse', () => {
   it('acceptsBareArrayFromGateway', () => {
@@ -30,12 +23,22 @@ describe('normalizeKeysListResponse', () => {
   });
 });
 
-describe('keys render cap slice', () => {
-  it('capsFilteredListAtFifty', () => {
-    const filtered = Array.from({ length: 120 }, (_, i) => ({ id: String(i) }));
-    const capped = filtered.slice(0, KEYS_RENDER_CAP);
-    expect(capped).toHaveLength(50);
-    expect(filtered.length).toBe(120);
+// The Keys page used to render only the first 50 keys. Nothing between the API and the table may
+// drop rows again.
+describe('keys list size', () => {
+  const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}` }));
+
+  it('normalizeKeysListResponse_keepsEveryKeyPastFifty', () => {
+    expect(normalizeKeysListResponse(many(120, 'k'))).toHaveLength(120);
+    expect(normalizeKeysListResponse({ items: many(120, 'k') })).toHaveLength(120);
+  });
+
+  it('mergeTenantKeys_keepsEveryKeyAcrossTenants', () => {
+    const tenants = [
+      { id: 'a', slug: 'a', name: 'A' },
+      { id: 'b', slug: 'b', name: 'B' },
+    ];
+    expect(mergeTenantKeys(tenants, [many(40, 'a'), many(40, 'b')])).toHaveLength(80);
   });
 });
 

@@ -249,10 +249,6 @@ export default function KeysPage() {
         </Button>
       </div>
 
-      <Show when={store.totalMatches() > store.capped().length}>
-        <p class="field-hint">Showing first {store.capped().length} of {store.totalMatches()} matching keys — narrow your filter to find others.</p>
-      </Show>
-
       <div class="table-wrap">
         <table class="data-table t-keys" classList={{ 'has-tenant': multiTenant() }}>
           <colgroup>
@@ -280,7 +276,7 @@ export default function KeysPage() {
             </tr>
           </thead>
           <tbody>
-            <For each={store.capped()}>
+            <For each={store.filteredRows()}>
               {(row) => {
                 const id = () => keyId(row);
                 const active = () => row.active === true;

@@ -42,7 +42,6 @@ export const DEFAULT_NEW_KEY: NewKeyDraft = {
   costCenter: '',
 };
 
-export const KEYS_RENDER_CAP = 50;
 const [sortSpec, setSortSpec] = createSignal<SortSpec>({ key: 'createdAt', dir: -1 });
 const [selectedIds, setSelectedIds] = createSignal<Set<string>>(new Set());
 
@@ -159,8 +158,6 @@ export function useKeysStore() {
     filteredRows,
     allRows,
     keyById: (id: string): Record<string, unknown> | undefined => byId[id],
-    totalMatches,
-    capped,
     phase: () => resource.snapshot().phase,
     sortSpec,
     setSortSpec,
@@ -245,14 +242,6 @@ function filteredRows(): Record<string, unknown>[] {
   const tenant = tenantFilter();
   const rows = tenant ? allRows().filter((row) => row.tenantId === tenant) : allRows();
   return filterKeys(rows, statusFilter(), debouncedText(), sortSpec());
-}
-
-function totalMatches(): number {
-  return filteredRows().length;
-}
-
-function capped(): Record<string, unknown>[] {
-  return filteredRows().slice(0, KEYS_RENDER_CAP);
 }
 
 export async function revokeKey(id: string): Promise<void> {
