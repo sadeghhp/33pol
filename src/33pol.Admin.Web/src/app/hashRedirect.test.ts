@@ -44,14 +44,14 @@ describe('sectionRedirectTarget', () => {
   });
 
   it('leavesEveryOldHashToItsOwnRoute', () => {
-    for (const old of ['/dashboard', '/routing', '/keys', '/access', '/errors', '/providers', '/tenants', '/ratelimits', '/limits', '/logs', '/settings', '/usage', '/models', '/backends']) {
+    for (const old of ['/dashboard', '/routing', '/keys', '/access', '/errors', '/providers', '/tenants', '/ratelimits', '/limits', '/logs', '/settings', '/usage', '/models', '/backends', '/models-and-gpus']) {
       expect(sectionRedirectTarget(old, '', false)).toBeUndefined();
     }
   });
 
   it('coversEverySectionWithoutAPageOfItsOwn', () => {
     expect(SECTION_REDIRECTS.map((s) => s.hash).sort()).toEqual(
-      ['/all-limits', '/home', '/logs-and-errors', '/models-and-gpus', '/tenants-and-keys'],
+      ['/all-limits', '/home', '/logs-and-errors', '/tenants-and-keys'],
     );
   });
 });

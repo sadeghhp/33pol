@@ -5,7 +5,7 @@ import { openSection, openSectionTab, signInThroughGate } from './fixtures/gatew
 const RAIL = [
   { group: 'Watch', section: 'Home', pages: [{ tab: '', panel: '#panel-dashboard' }] },
   { group: 'Watch', section: 'Logs and errors', pages: [{ tab: 'Errors', panel: '#panel-errors' }, { tab: 'Logs', panel: '#panel-logs' }] },
-  { group: 'Configure', section: 'Models and GPUs', pages: [{ tab: 'Routing', panel: '#panel-routing' }, { tab: 'Providers', panel: '#panel-providers' }] },
+  { group: 'Configure', section: 'Models and GPUs', pages: [{ tab: '', panel: '#panel-models-and-gpus' }] },
   {
     group: 'Configure',
     section: 'Tenants and keys',
@@ -55,7 +55,7 @@ test('the new section addresses open the section, filters kept', async ({ page }
   await expect(page).toHaveURL(/#\/errors\?model=e2e-model/);
   await expect(page.locator('#panel-errors')).toBeVisible();
   await page.goto('./#/models-and-gpus');
-  await expect(page.locator('#panel-routing')).toBeVisible();
+  await expect(page.locator('#panel-models-and-gpus')).toBeVisible();
   await page.goto('./#/tenants-and-keys');
   await expect(page.locator('#panel-tenants')).toBeVisible();
   await page.goto('./#/all-limits');
@@ -69,11 +69,15 @@ test('old Settings links for rate limits and model access land on their new page
   await expect(page.locator('#panel-tenants')).toBeVisible();
 });
 
-test('preserves legacy hash redirects for routing sub-tabs', async ({ page }) => {
-  await page.goto('./#/models');
-  await expect(page.locator('#panel-routing')).toBeVisible();
-  await page.goto('./#/backends');
-  await expect(page.locator('#panel-routing')).toBeVisible();
+test('old Routing and Providers addresses open Models and GPUs', async ({ page }) => {
+  for (const hash of ['#/routing', '#/routing?sub=backends', '#/models', '#/backends']) {
+    await page.goto(`./${hash}`);
+    await expect(page, hash).toHaveURL(/#\/models-and-gpus(\?|$)/);
+    await expect(page.locator('#mg-panel-models'), hash).toBeVisible();
+  }
+  await page.goto('./#/providers');
+  await expect(page).toHaveURL(/#\/models-and-gpus\?tab=providers/);
+  await expect(page.locator('#mg-panel-providers')).toBeVisible();
 });
 
 test('every old page hash still opens its page', async ({ page }) => {
@@ -81,7 +85,8 @@ test('every old page hash still opens its page', async ({ page }) => {
     ['#/dashboard', '#panel-dashboard'],
     ['#/errors', '#panel-errors'],
     ['#/logs', '#panel-logs'],
-    ['#/routing', '#panel-routing'],
+    ['#/routing', '#panel-models-and-gpus'],
+    ['#/providers', '#panel-models-and-gpus'],
     ['#/tenants', '#panel-tenants'],
     ['#/keys', '#panel-keys'],
     ['#/access', '#panel-access'],

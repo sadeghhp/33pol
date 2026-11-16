@@ -18,8 +18,10 @@ export const OLD_PAGES: Record<string, { section: string; tab?: string }> = {
   Overview: { section: 'Home' },
   Errors: { section: 'Logs and errors', tab: 'Errors' },
   Logs: { section: 'Logs and errors', tab: 'Logs' },
-  Routing: { section: 'Models and GPUs', tab: 'Routing' },
-  Providers: { section: 'Models and GPUs', tab: 'Providers' },
+  // One page with its own tabs (Models, Paid providers, GPUs) since the redesign's phase 3.
+  Routing: { section: 'Models and GPUs' },
+  Providers: { section: 'Models and GPUs' },
+  'Models and GPUs': { section: 'Models and GPUs' },
   Tenants: { section: 'Tenants and keys', tab: 'Tenants' },
   Keys: { section: 'Tenants and keys', tab: 'API keys' },
   'API keys': { section: 'Tenants and keys', tab: 'API keys' },
