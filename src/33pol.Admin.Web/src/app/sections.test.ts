@@ -12,7 +12,7 @@ describe('sections', () => {
 
   it('operatorKeepsEveryPageOfTheOldMenu', () => {
     expect(pages(false).sort()).toEqual(
-      ['Logs and errors', 'Models and GPUs', 'Overview', 'Rate limits', 'Settings', 'Tenants and keys', 'Usage & cost'].sort(),
+      ['Home', 'Logs and errors', 'Models and GPUs', 'Rate limits', 'Settings', 'Tenants and keys', 'Usage & cost'].sort(),
     );
   });
 

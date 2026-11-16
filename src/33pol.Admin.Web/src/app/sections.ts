@@ -42,7 +42,7 @@ export const SECTIONS: Section[] = [
     label: 'Home',
     group: 'watch',
     hash: '/home',
-    pages: [{ key: 'dashboard', label: 'Overview', path: '/dashboard' }],
+    pages: [{ key: 'dashboard', label: 'Home', path: '/dashboard' }],
   },
   {
     id: 'logs',
