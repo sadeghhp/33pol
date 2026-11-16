@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, on, untrack } from 'solid-js';
-import { A } from '@solidjs/router';
+import { A, useSearchParams } from '@solidjs/router';
 import { Button, Chip, Dialog, Drawer, Field, Select, StatTile } from '../../components/primitives';
 import { IconEdit, IconKey, IconPlus, IconSearch, IconShieldOff } from '../../components/icons';
 import { formatCost, formatNum, formatTime } from '../../domain/format';
@@ -71,6 +71,7 @@ export interface TenantPanelProps {
  */
 export function TenantPanel(props: TenantPanelProps) {
   const tenants = useTenantsStore();
+  const [search, setSearch] = useSearchParams();
   const t = () => props.tenant;
   const [keyFilter, setKeyFilter] = createSignal('');
   const [keyStatus, setKeyStatus] = createSignal<KeyTableFilter>('active');
@@ -161,6 +162,13 @@ export function TenantPanel(props: TenantPanelProps) {
     setCreatedAck(false);
     setCreateOpen(true);
   };
+  // `?new=key` (the search palette's "New key") opens the create drawer for the tenant on screen, once.
+  createEffect(() => {
+    if (search.new !== 'key') return;
+    setSearch({ new: undefined }, { replace: true });
+    untrack(openCreateKey);
+  });
+
   const closeCreateKey = () => {
     if (createdSecret() && !createdAck()) return;
     setCreateOpen(false);

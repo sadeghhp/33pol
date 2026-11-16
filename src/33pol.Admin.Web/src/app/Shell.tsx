@@ -21,6 +21,14 @@ import {
 } from '../components/icons';
 import { ChangeTray } from '../components/ChangeTray';
 import { ChangeTrayButton } from '../components/ChangeTrayButton';
+import {
+  SearchPalette,
+  closeSearchPalette,
+  openSearchPalette,
+  otherModalOpen,
+  searchPaletteOpen,
+} from '../components/SearchPalette';
+import { isPaletteShortcut } from '../domain/search';
 import { tabFromPath } from './router';
 import { GROUP_LABELS, sectionOfTab, visibleSections, type Section, type SectionGroup } from './sections';
 import { applyTheme, getStoredTheme, type ThemeMode } from './theme';
@@ -116,6 +124,25 @@ export function Shell(props: { children: unknown }) {
 
   onCleanup(subscribeHealthPolling());
 
+  // Ctrl K (⌘K) anywhere, or `/` outside a text field, opens the search palette; a second Ctrl K closes it.
+  const onShortcut = (e: KeyboardEvent) => {
+    if (!signedIn() || !isPaletteShortcut(e, e.target as HTMLElement | null)) return;
+    if (searchPaletteOpen()) {
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        closeSearchPalette();
+      }
+      return;
+    }
+    if (otherModalOpen()) return;
+    e.preventDefault();
+    openSearchPalette();
+  };
+  onMount(() => {
+    document.addEventListener('keydown', onShortcut);
+    onCleanup(() => document.removeEventListener('keydown', onShortcut));
+  });
+
   // Re-read on every key change: whether the panels are offered depends on the key's role.
   createEffect(() => {
     if (apiKey()) {
@@ -156,6 +183,7 @@ export function Shell(props: { children: unknown }) {
       <ToastContainer toasts={toasts()} />
       <ChangeTray />
       <Show when={signedIn()}>
+        <SearchPalette />
         <div class="app-shell">
           <aside class="rail" role="navigation" aria-label="Main">
             <div class="rail-top">
@@ -237,9 +265,12 @@ export function Shell(props: { children: unknown }) {
               <button
                 type="button"
                 class="topbar-search"
-                disabled
-                title="Search arrives in a later release"
-                aria-label="Search everything (coming soon)"
+                id="topbar-search"
+                title="Search (Ctrl K or /)"
+                aria-label="Search the console"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Control+K /"
+                onClick={openSearchPalette}
               >
                 <span class="icon"><IconSearch /></span>
                 <span class="topbar-search-text">Find a key, tenant, model, setting or request ID</span>

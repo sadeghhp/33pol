@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
 import { ModelDrawer } from '../../components/ModelDrawer';
 import { Button, Chip, Dialog } from '../../components/primitives';
@@ -141,6 +141,13 @@ export default function ModelsAndGpusPage() {
     },
     add: () => openNewModelDrawer(),
   };
+
+  // `?new=model` (the search palette's "Add a model") opens the new model drawer once.
+  createEffect(() => {
+    if (params.new !== 'model') return;
+    setParams({ new: undefined }, { replace: true });
+    untrack(openNewModelDrawer);
+  });
 
   const runRemove = async () => {
     const id = removeTarget();
