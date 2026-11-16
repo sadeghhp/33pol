@@ -59,10 +59,7 @@ export const SECTIONS: Section[] = [
     label: 'Models and GPUs',
     group: 'configure',
     hash: '/models-and-gpus',
-    pages: [
-      { key: 'routing', label: 'Routing', path: '/routing' },
-      { key: 'providers', label: 'Providers', path: '/providers' },
-    ],
+    pages: [{ key: 'models-and-gpus', label: 'Models and GPUs', path: '/models-and-gpus' }],
   },
   {
     id: 'tenants',

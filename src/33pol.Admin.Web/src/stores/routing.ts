@@ -58,6 +58,8 @@ export function useRoutingStore() {
     },
     filteredModels,
     filteredBackends,
+    allModels,
+    allBackends,
     modelsPhase: () => modelsResource.snapshot().phase,
     backendsPhase: () => backendsResource.snapshot().phase,
     loadModels: (opts?: { force?: boolean }) => loadModels(opts),
@@ -70,6 +72,23 @@ export function useRoutingStore() {
 
 export function isModelStopped(m: Record<string, unknown>): boolean {
   return String(m.state ?? m.State ?? 'serving').toLowerCase() === 'stopped';
+}
+
+/** Every registered model as last loaded, unfiltered (the Models and GPUs page filters its own). */
+export function allModels(): Record<string, unknown>[] {
+  modelsVersion();
+  return normalizeList(modelsResource.snapshot().data);
+}
+
+/** Every backend as last loaded, unfiltered. */
+export function allBackends(): Record<string, unknown>[] {
+  backendsVersion();
+  return normalizeList(backendsResource.snapshot().data);
+}
+
+/** Reloads models and backends now, after a write. */
+export async function reloadRouting(): Promise<void> {
+  await Promise.all([loadModels({ force: true }), loadBackends({ force: true })]);
 }
 
 function filteredModels(): Record<string, unknown>[] {

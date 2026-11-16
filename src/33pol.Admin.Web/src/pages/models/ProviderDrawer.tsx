@@ -1,12 +1,12 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js';
-import { A, useParams } from '@solidjs/router';
 import { Sparkline } from '../../components/Sparkline';
-import { Button, Field, Tabs } from '../../components/primitives';
-import { IconArrowLeft, IconRefresh, IconSearch } from '../../components/icons';
+import { Button, Drawer, Field, Tabs } from '../../components/primitives';
+import { IconRefresh, IconSearch } from '../../components/icons';
 import { formatCost, formatNum, formatSharePct, formatTime } from '../../domain/format';
 import {
   capRatio,
   connectionOf,
+  creditText,
   describePeakPricing,
   describeReconciliation,
   describeTenantChange,
@@ -35,7 +35,6 @@ import {
   searchCatalog,
   useProvidersStore,
 } from '../../stores/providers';
-import { creditText } from './ProvidersPage';
 import '../../styles/providers.css';
 
 interface AddedModel {
@@ -46,73 +45,71 @@ interface AddedModel {
   context: number;
 }
 
-export default function ProviderDetailPage() {
-  const params = useParams();
+/**
+ * A paid provider in a drawer over the Models and GPUs page (it was the provider's own page):
+ * connection and credit, its models and catalogue, which tenants may spend, spend and
+ * reconciliation, and its company key and alerts. These writes save at once, as before.
+ */
+export function ProviderDrawer(props: { providerId: string; onClose: () => void; onOpenModel: (id: string) => void }) {
   const store = useProvidersStore();
-  const provider = createMemo(() => findProvider(params.id ?? ''));
+  const provider = createMemo(() => (props.providerId ? findProvider(props.providerId) : null));
 
-  onMount(() => void loadProviders());
+  onMount(() => {
+    if (!store.loaded()) void loadProviders();
+  });
   // The tabs belong to one provider: another one starts with none of them loaded.
   createEffect(() => {
-    void params.id;
+    void props.providerId;
     untrack(() => resetProviderDetail());
   });
   onCleanup(() => resetProviderDetail());
 
   return (
-    <section class="page" id="panel-provider">
-      <A class="pv-back" href="/providers">
-        <span class="icon"><IconArrowLeft /></span> Providers
-      </A>
+    <Drawer open={!!props.providerId} title={provider()?.displayName ?? props.providerId} onClose={props.onClose}>
+      <div class="pv-drawer" id="panel-provider">
+        <Show when={store.loadError()}>
+          <p class="notice error" role="alert">{store.loadError()}</p>
+        </Show>
+        <Show when={store.loading() && !store.loaded()}>
+          <p class="loading-hint">Loading provider…</p>
+        </Show>
+        <Show when={store.loaded() && !provider()}>
+          <p class="notice warn">The gateway manages no provider called "{props.providerId}".</p>
+        </Show>
 
-      <Show when={store.loadError()}>
-        <p class="notice error" role="alert">{store.loadError()}</p>
-      </Show>
-      <Show when={store.loading() && !store.loaded()}>
-        <p class="loading-hint">Loading provider…</p>
-      </Show>
-      <Show when={store.loaded() && !provider()}>
-        <p class="notice warn">The gateway manages no provider called "{params.id}".</p>
-      </Show>
-
-      <Show when={provider()}>
-        {(p) => (
-          <>
-            <header class="page-header">
-              <div class="titles">
-                <span class="eyebrow">Provider</span>
-                <h2 class="pv-title">
-                  {p().displayName}
-                  <span class="tag level-warning">Paid</span>
-                </h2>
-                <p class="page-sub"><code>{p().upstreamBaseUrl}</code></p>
-              </div>
-              <div class="page-actions">
+        <Show when={provider()}>
+          {(p) => (
+            <>
+              <div class="toolbar">
+                <span class="tag level-warning">Paid</span>
+                <code class="pv-sub">{p().upstreamBaseUrl}</code>
+                <span class="spacer" />
                 <Button
                   variant="secondary"
+                  size="sm"
                   disabled={store.busy()}
                   onClick={() => void (p().supportsBalance ? refreshProviderBalance(p().provider) : loadProviders())}
                 >
                   <span class="icon"><IconRefresh /></span> {p().supportsBalance ? 'Read balance now' : 'Refresh'}
                 </Button>
               </div>
-            </header>
 
-            <ProviderHeadline provider={p()} />
+              <ProviderHeadline provider={p()} />
 
-            <Tabs
-              tabs={[
-                { id: 'models', label: 'Models', content: () => <ModelsTab provider={p()} /> },
-                { id: 'access', label: 'Access', content: () => <AccessTab provider={p()} /> },
-                { id: 'spend', label: 'Spend', content: () => <SpendTab provider={p()} /> },
-                // Not 'settings': the shell's own Settings tab already has that element id.
-                { id: 'provider-settings', label: 'Settings', content: () => <SettingsTab provider={p()} /> },
-              ]}
-            />
-          </>
-        )}
-      </Show>
-    </section>
+              <Tabs
+                tabs={[
+                  { id: 'pv-models', label: 'Models', content: () => <ModelsTab provider={p()} onOpenModel={props.onOpenModel} /> },
+                  { id: 'pv-access', label: 'Access', content: () => <AccessTab provider={p()} /> },
+                  { id: 'pv-spend', label: 'Spend', content: () => <SpendTab provider={p()} /> },
+                  // Not 'settings': the shell's own Settings tab already has that element id.
+                  { id: 'provider-settings', label: 'Settings', content: () => <SettingsTab provider={p()} /> },
+                ]}
+              />
+            </>
+          )}
+        </Show>
+      </div>
+    </Drawer>
   );
 }
 
@@ -194,7 +191,7 @@ function PeakPricingNote(props: { provider: ProviderOverview }) {
   );
 }
 
-function ModelsTab(props: { provider: ProviderOverview }) {
+function ModelsTab(props: { provider: ProviderOverview; onOpenModel: (id: string) => void }) {
   const store = useProvidersStore();
   const [added, setAdded] = createSignal<AddedModel[] | null>(null);
   const [query, setQuery] = createSignal('');
@@ -272,7 +269,9 @@ function ModelsTab(props: { provider: ProviderOverview }) {
                     {(m) => (
                       <tr>
                         <td class="cell-code">
-                          <span class="cell-code-inner"><code title={m.id}>{m.id}</code></span>
+                          <span class="cell-code-inner">
+                            <button type="button" class="link-btn" onClick={() => props.onOpenModel(m.id)}><code title={m.id}>{m.id}</code></button>
+                          </span>
                         </td>
                         <td class="num">
                           {m.input == null
@@ -280,7 +279,7 @@ function ModelsTab(props: { provider: ProviderOverview }) {
                               <span class="pv-sub pv-low">
                                 {props.provider.reportsCost
                                   ? 'no price: a request the provider reports no cost for is recorded as free'
-                                  : 'no price: its requests are recorded as free, so no cap can stop them. Set one on Routing.'}
+                                  : 'no price: its requests are recorded as free, so no cap can stop them. Set one in the model\'s details.'}
                               </span>
                             )
                             : `${formatPerMillion(m.input)} / ${formatPerMillion(m.output)}`}
@@ -298,7 +297,7 @@ function ModelsTab(props: { provider: ProviderOverview }) {
               </table>
             </div>
             <PeakPricingNote provider={props.provider} />
-            <p class="hint">Stop, start, edit or remove a model on the <A class="rl-link" href="/routing">Routing</A> page.</p>
+            <p class="hint">Open a model to stop, start, edit or remove it.</p>
           </Show>
         </Show>
       </div>
@@ -309,8 +308,7 @@ function ModelsTab(props: { provider: ProviderOverview }) {
           when={props.provider.supportsCatalog}
           fallback={
             <p class="hint flush">
-              {props.provider.displayName} publishes no model list the gateway can read. Add its models by id on the{' '}
-              <A class="rl-link" href="/routing">Routing</A> page.
+              {props.provider.displayName} publishes no model list the gateway can read. Add its models by id with Add a model on the Models tab.
             </p>
           }
         >
@@ -746,7 +744,7 @@ function SettingsTab(props: { provider: ProviderOverview }) {
           <input type="checkbox" checked={startStopped()} onChange={(e) => setStartStopped(e.currentTarget.checked)} />
           <span>Models added from the catalogue start stopped</span>
         </label>
-        <p class="hint">A stopped model is registered and refused until it is started on the Routing page.</p>
+        <p class="hint">A stopped model is registered and refused until it is started on the Models tab.</p>
         <div class="card-foot-actions">
           <Button
             disabled={store.busy() || !!parsedLevel().error}

@@ -39,9 +39,9 @@ assets are self-hosted fonts only (Alpine is not published).
 4. The key is persisted in **`localStorage`** under `33pol-admin-key` — only after the gateway has accepted it. A candidate key from **Connect** / **Change key** is verified first (`GET /admin/api/config/status` with the candidate in the header); a rejected candidate is reported and the previous working key stays in place.
 5. **Invalid key** is set only by a `401`. A transient failure of the periodic session check (network blip, 5xx) marks the session *degraded* and keeps polling so the page recovers on its own.
 
-**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs is Routing and Providers; Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
+**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs has its own page (phase 3); Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
 
-**Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/models` and `#/backends` redirect to **Routing** (Models / Backends sub-tabs). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
+**Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` redirect to **Models and GPUs** (`#/models-and-gpus`, the provider's drawer for the last). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
 
 ## Information architecture
 
@@ -49,7 +49,7 @@ assets are self-hosted fonts only (Alpine is not published).
 |---------|------|---------|
 | Overview | `#/dashboard` | Attention list, windowed vitals (requests, errors, latency p95, TTFT p95, in flight) with server-side sparklines, control-plane strip, backends & health, policy pressure, FinOps, per-model table, recent activity, tenants & keys, live tail with filters/pause/pin — pushed over SSE, 2s poll as fallback, slow cards polled every 30s |
 | Usage | `#/usage` | Date presets, cost center / API key filters, rollups, enriched billing events, forecast, export |
-| Routing | `#/routing` | **Models** (registry, quick-add drawer) and **Backends** (health table) |
+| Models and GPUs | `#/models-and-gpus` | Three tabs: **Models** (every self-hosted and paid model in one table, with its model drawer), **Paid providers** (one card per provider, with its drawer) and **GPUs** (from 40sotun). See "Models and GPUs" below. `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` lead here, filters kept. Operator only |
 | API keys | `#/keys` | List (assignee, MTD usage, last used), create/edit metadata, per-key model access, revoke, archive/restore, permanently delete a never-used key, view usage. An Operator key sees every tenant's keys, with a Tenant column and filter (one `GET /admin/api/keys` per tenant, each with `X-33pol-Tenant`); any other admin key sees its own tenant's |
 | Access grid | `#/access` | Every key against every model in one grid, as the gateway would answer each pair now: ✓ allowed, or the first check that refused it (**P** provider closed, **T** not on the tenant's list, **K** not on the key's list, **S** model stopped). Each tenant has a summary row (how many of its keys may call each model). A cell opens the checks in the order the gateway runs them, the list entry that decided, and a link to where the answer is changed (the key's access drawer, the tenant's Model access tab, or Routing). Search a tenant, key, assignee or model (a model narrows the columns), filter by provider and by outcome, and show revoked and expired keys; the filters live in the hash (`#/access?q=gpt&only=refused&provider=openrouter&inactive=1`). An Operator key reads every active tenant (one `GET /admin/api/access/matrix` per tenant, with `X-33pol-Tenant`); any other admin key sees its own tenant |
 | Tenants | `#/tenants`, `#/tenants/<id>` | One row per tenant: active keys, the shared limit in force and where it comes from (default tier, plan, or the tenant's own rule), how many of its keys carry a rule of their own, and traffic and refusals from the live usage tracker. A tenant opens to three tabs: **Keys** (create, move to another tenant, limit one key, per-key model access), **Limits** (the shared limit, and every rule that names the tenant or one of its keys, edited in the same drawers as on Rate limits) and **Model access**. Operator only; any other admin key sees its own tenant's model access here |
@@ -264,8 +264,8 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 |---------|-----------|
 | Overview | `GET /admin/api/live?limit=25` (SSE; falls back to `GET /admin/api/summary` + `GET /admin/api/requests?limit=25`), `GET /health/live`, `GET /health/ready`; slow sections every 30s: `GET /admin/api/overview/finops`, `/policy`, `/control-plane`, `/activity?limit=20`, `/tenants`, `/rate-limits` (all Operator; `?refresh=true` bypasses the 15s server memo; `204` when the gateway has no such data — for `/rate-limits`, only when it has no usage tracker) |
 | Usage | `GET /admin/api/usage?costCenter=&modelId=`, `/usage/events?apiKeyId=&costCenter=&modelId=`, `/usage/keys?modelId=` (per-key share), `/usage/forecast`, `GET /usage/export` |
-| Routing — Models | `GET/POST/PATCH/DELETE /admin/api/models` (write body: `{ model, apiKey?, clearApiKey? }`; GET returns `{ model, hasUpstreamCredential }`), `POST /admin/api/models/{id}/stop` and `/start` (take a route out of service / put it back), `POST /admin/api/models/{id}/test` (type-specific health check) |
-| Routing — Backends | `GET /admin/api/backends` (one row per backend of each model, with `backend`, `maxContextLength`, `inFlight`), `POST /admin/api/models/{id}/backends/{name}/stop` and `/start`. See `docs/multi-backend-models.md` |
+| Models and GPUs — Models | `GET/POST/PATCH/DELETE /admin/api/models` (write body: `{ model, apiKey?, clearApiKey? }`; GET returns `{ model, hasUpstreamCredential }`), `POST /admin/api/models/{id}/stop` and `/start` (take a route out of service / put it back), `POST /admin/api/models/{id}/test` (type-specific health check) |
+| Models and GPUs — Backends | `GET /admin/api/backends` (one row per backend of each model, with `backend`, `priority`, `provider`, `maxContextLength`, `inFlight`), `POST /admin/api/models/{id}/backends/{name}/stop`, `/start` and `/test`; requests per model from `GET /admin/api/summary` (`windows[24h].perModel`); GPUs from 40sotun (`/admin/40sotun/api/nodes`, `/serving`, `/inventory`, read only). See `docs/multi-backend-models.md` |
 | API keys | `GET/POST /admin/api/keys` (`?includeArchived=true` to see filed-away keys), `PATCH …/keys/{id}`, `GET …/keys/{id}/usage`, `GET …/keys/{id}/lifecycle`, `POST …/revoke`, `POST …/keys/{id}/archive` and `/unarchive`, `DELETE …/keys/{id}` (body `{ confirmKeyPrefix }`), `GET/PUT …/keys/{id}/model-grants` |
 | Tenant model access | `GET/PUT /admin/api/tenant/model-grants` (optional ceiling; empty = all self-hosted models) |
 | Sign-in | `GET /admin/api/session` (Admin): `tenantId`, `tenantSlug`, `tenantName`, `operator`. Also the periodic session check |
@@ -303,11 +303,56 @@ Rate limit changes are written to the gateway database and applied without a res
 
 The Rate limits page carries its own **help**, in English and Persian: a guide drawer (the **Rate limits, explained** button in the status card, or the `?` in any rate-limit drawer, which opens the guide at the matching section) and collapsible explainers under every concept and next to every field in the tier, rule, window and new-rule forms, each with a worked example. The **EN / فا** switch appears in the guide header, the status card and at the foot of every explainer; the choice is remembered in `localStorage['33pol-admin-help-lang']`. Persian blocks render right-to-left. The words live in `wwwroot/admin/admin-rate-limit-help.js`; `node scripts/check-rate-limit-help.mjs` asserts the two languages carry the same keys, and `node scripts/render-rate-limit-help.mjs` renders the guide to [rate-limit-guide.en.md](./rate-limit-guide.en.md) and [rate-limit-guide.fa.md](./rate-limit-guide.fa.md).
 
-After adding or editing a model, verify **`GET /v1/models`** (link on Routing → Models).
+After adding or editing a model, verify **`GET /v1/models`** (link on Models and GPUs → Models).
+
+## Models and GPUs
+
+One page (`#/models-and-gpus`, operator only, console redesign phases 3 and 4) for what callers can
+ask for, where it runs and who pays for it. It replaced the Routing and Providers pages. The tab,
+the filters and the open drawer live in the hash: `?tab=providers|gpus`, `?q=`, `?source=self-hosted|paid`,
+`?state=serving|stopped|unhealthy`, `?model=<id>`, `?provider=<id>`.
+
+- **Models.** Self-hosted and paid models in one table: id, source (self-hosted, or the provider,
+  marked paid), kind (the model type), where it runs (per backend: the 40sotun host and GPUs, else
+  the URL's host; a paid backend names its provider, `(standby)` for a standby), health from the
+  backends (`1 of 2 healthy`; standbys count only when no primary serves), price, the tenants with
+  an active key the access grid allows, and requests in the last 24 h (the summary's `24h`
+  window). Filters for source and state, a search, **+ Add a model** (the model drawer from
+  before) and a link to `/v1/models`. A row's **Stop** / **Start** asks for confirmation, as
+  before.
+- **Model drawer** (click a row). Its facts (price, context, aliases, listing, credential), its
+  backends with **Stop**, **Start** and **Test** each (a test of a paid backend says it costs money
+  first), the GPU each self-hosted backend runs on with its load, memory and temperature (joined
+  with 40sotun through the drift report), who can call it (per tenant, how many of its active keys
+  are allowed, from `GET /admin/api/access/matrix`), and the model's own Stop, Start, Test, Edit
+  and Remove.
+- **Paid providers.** One card per provider: the connection (a key that works but may not read
+  billing, the 403 case, is a warning, "Key works · no credit", not a dead key), credit left,
+  spent this month, who can spend, the **monthly cap** (the open tenants' caps added up; one open
+  tenant without a cap leaves the provider uncapped) with a spend bar, the **standby** switch, and
+  its models' rates. The standby switch starts or stops every backend of that provider with
+  `priority: standby` (a paid fallback behind a self-hosted model); a provider with none says so.
+  **Caps, access and models** opens the provider's drawer, which is the old provider page: models
+  and catalogue, tenant access and caps, spend and reconciliation, company key and alerts.
+- **GPUs** (shown only when the 40sotun tab would be: hub deployed and an operator key). Per host,
+  one card per GPU: load, memory, temperature, the model servers on it and whether they answer,
+  inventory files that want it and do not run, other processes. Above them, one **Drift** banner
+  per model whose inventory, serving list and gateway backends disagree ("inventory wants 2, 1
+  answers, the gateway routes to 2"). Read every 15 s while the page is open. **Writes stay in
+  40sotun:** Model store, Downloads, Activity and **Open the fix as a merge request** open its
+  pages in a new tab.
+
+**Staged, not saved at once:** stopping or starting a model or a backend, the standby switch, and an
+edit of an existing model (price, aliases, URL, type, listing, credential) go to the change tray
+with one sentence on their effect; **Save all** there applies them. Adding a model, removing one,
+tests, and the provider drawer's writes (tenant access and caps, key, alerts, catalogue adds) save
+at once, as they did on the Providers page.
+
+`components/GpuStrip.tsx` ("GPUs right now", one bar per GPU) is ready for Home and not mounted yet.
 
 ## Quick-add model (name + URL + API key)
 
-1. **Routing → Add model** (or edit an existing row).
+1. **Models and GPUs → + Add a model** (or open a model and **Edit**; an edit is staged in the change tray).
 2. Enter **model name**, **upstream URL**, and optionally an **API key** (password field). Leave the key empty for local upstreams with no auth.
 3. **Save**. The gateway stores the key in an encrypted file (`config/upstream-secrets.enc` by default) and sets `upstreamAuth.secretRef` in the registry — **never** the raw key in `models.json`.
 4. On edit, **Credential stored** means a secret exists; enter a **new API key** to rotate, or check **Remove stored API key** to clear it.
@@ -317,15 +362,15 @@ After adding or editing a model, verify **`GET /v1/models`** (link on Routing �
 ## Stopping a model (taking a route out of service)
 
 Each route carries a **state** — `serving` or `stopped` (`state` in the registry) — shown in its own
-column on Routing → Models. The row's **Stop** button (pause icon, behind a confirm dialog) moves a
-route to `stopped`; **Start** (play-circle icon) puts it back.
+column on Models and GPUs → Models. The row's **Stop** button (behind a confirm dialog) stages moving
+a route to `stopped` in the change tray; **Start** puts it back. Either applies on **Save all**.
 
 While a route is stopped:
 
 - it is **absent from `GET /v1/models`** and from `GET /v1/models/{id}` (404), by id and by alias;
 - inference for it is **refused at admission** with `404 model_not_found` and a message naming the
   stop, so nothing reaches the upstream;
-- it is **not health-probed**, and its row in Routing → Backends reads **Stopped** rather than a
+- it is **not health-probed**, and its backends in the model drawer read **Stopped** rather than a
   frozen verdict from the last sweep;
 - everything else about it — aliases, upstream credential, pricing and per-key grants — is **kept**.
 
@@ -339,7 +384,7 @@ edit (a URL fix, a new alias) cannot quietly put a stopped route back into servi
 ### Model type and the Test button
 
 Each model carries a **model type** (`modelType` in the registry) that decides which health check the
-**Test** button runs. Set it in the model drawer; the Routing → Models table shows it per row.
+**Test** button runs. Set it in the model drawer; the Models table shows it per row (Kind).
 
 | Model type | Test probes | Passes when |
 |------------|-------------|-------------|
@@ -417,15 +462,15 @@ When the gateway runs in Docker, upstream URLs must use `http://host.docker.inte
 - [ ] Connect with admin API key → **Connected**; Overview metrics load automatically
 - [ ] Overview **Errors by model** appears when any model has errors since process start
 - [ ] Overview **Recent requests** shows Request ID and Error columns; **Errors only** filter works
-- [ ] `#/routing` — Models and Backends sub-tabs; legacy `#/models` / `#/backends` still work
+- [ ] `#/models-and-gpus` — Models, Paid providers and (with 40sotun) GPUs tabs; legacy `#/routing`, `#/models`, `#/backends`, `#/providers`, `#/providers/<id>` still work
 - [ ] **Usage:** presets → **Apply range** → rollups + events; export JSON/CSV
-- [ ] **Routing:** Add model (name + URL + API key) → save → `GET /v1/models` lists id
-- [ ] **Routing:** Edit → rotate API key → upstream still works
-- [ ] **Routing:** Edit → remove stored key → `hasUpstreamCredential` false
+- [ ] **Models:** Add model (name + URL + API key) → save → `GET /v1/models` lists id
+- [ ] **Models:** Edit → rotate API key → stage → Save all → upstream still works
+- [ ] **Models:** Edit → remove stored key → Save all → `hasUpstreamCredential` false
 - [ ] **Models:** remove uses confirm dialog (not `confirm()`)
-- [ ] **Routing:** Stop a model → State reads **Stopped**, `GET /v1/models` drops it, inference 404s
-- [ ] **Routing:** Start it again → State reads **Serving** and both come back
-- [ ] **Backends:** unhealthy first; **Edit model** jumps to Models
+- [ ] **Models:** Stop a model → Save all in the tray → health reads **Stopped**, `GET /v1/models` drops it, inference 404s
+- [ ] **Models:** Start it again → Save all → it serves and both come back
+- [ ] **Model drawer:** backend Stop / Start stage in the tray; Test runs at once (paid asks first)
 - [ ] **API keys:** create drawer → copy → acknowledge saved; revoke modal
 - [ ] **API keys:** revoke a key that has served traffic → **Archive** appears, **Delete** does not;
       archive it → it leaves the default list and returns under **Show → Archived** with its MTD

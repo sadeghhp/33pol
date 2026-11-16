@@ -5,10 +5,16 @@ import {
   useRoutingModelsStore,
   saveModel,
   closeModelDrawer,
+  stageModelDraft,
 } from '../stores/routingModels';
 
 export interface ModelDrawerProps {
   onSaved?: () => void;
+  /**
+   * When set, an edit of an existing model goes to the change tray through this instead of being
+   * saved at once. Adding a model still saves at once.
+   */
+  stageEdit?: (draft: ModelEditDraft) => void;
 }
 
 export function ModelDrawer(props: ModelDrawerProps) {
@@ -16,6 +22,11 @@ export function ModelDrawer(props: ModelDrawerProps) {
 
   const updateDraft = (patch: Partial<ModelEditDraft>) => {
     store.setDraft({ ...store.draft(), ...patch });
+  };
+  const staging = () => !!props.stageEdit && store.draft()._existing;
+  const save = () => {
+    if (staging()) stageModelDraft(props.stageEdit!);
+    else void saveModel(props.onSaved);
   };
 
   return (
@@ -41,7 +52,7 @@ export function ModelDrawer(props: ModelDrawerProps) {
         fallback={
           <Field
             label="Backends"
-            hint="This model is served by several backends. Their URL, context length and credential are changed one backend at a time, through the admin API; stop and start them under Backends & health."
+            hint="This model is served by several backends. Their URL, context length and credential are changed one backend at a time, through the admin API; stop, start and test them in the model's details."
           >
             <ul class="backend-list">
               <For each={store.draft()._backends}>
@@ -145,9 +156,9 @@ export function ModelDrawer(props: ModelDrawerProps) {
         <Button
           variant="primary"
           disabled={store.saving()}
-          onClick={() => void saveModel(props.onSaved)}
+          onClick={save}
         >
-          {store.saving() ? 'Saving…' : 'Save'}
+          {store.saving() ? 'Saving…' : staging() ? 'Stage the edit' : 'Save'}
         </Button>
       </div>
     </Drawer>
