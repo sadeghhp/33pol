@@ -79,6 +79,13 @@ fewer, larger pages. See `docs/admin-ui.md` and `docs/console-redesign-plan-2026
   address the request came from (the forwarded one when `Gateway:ForwardedHeaders` trusts the
   proxy), and the `X-Forwarded-For` and `User-Agent` headers, quoted and cut. Two programs sharing
   one key can now be told apart. The span carries `client.address` and `user_agent.original`.
+  `forwarded_for` is the header as it arrived, read before `Gateway:ForwardedHeaders` consumes
+  it; the first build logged `X-Original-For` there, which is the edge proxy with a port.
+- **The probe skips a named model the gateway does not list.** A model in `PROBE_MODELS` that
+  `GET /v1/models` leaves out (stopped, removed, not granted) is sent nothing and reported as
+  `gateway_probe_listed` 0 with no success series, so it no longer 404s once a minute into the
+  error log or fires `GatewayProbeFailing`. The probe logs once when a model drops out and once
+  when it is back.
 - **A request for a stopped model is logged as the gateway's refusal**, not as "Upstream returned
   404", with a hint pointing at Routing → Models. Other requests refused before reaching a backend
   no longer get a hint about the upstream.

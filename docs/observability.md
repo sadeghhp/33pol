@@ -428,7 +428,7 @@ Every inference request writes one line when it ends, whoever answered it: the r
 | `upstream_status` | What the model server answered; `none` when it never did. |
 | `duration_ms` | Whole request, as the client saw it. |
 | `client` | The address the request came from: the connection's peer, or the forwarded address when `Gateway:ForwardedHeaders` trusts the proxy in front. Behind a NAT or an egress proxy this is that hop, not the pod. `unknown` when there is none. |
-| `forwarded_for`, `user_agent` | The `X-Forwarded-For` and `User-Agent` headers as sent, quoted, with quotes and control characters replaced and cut to 120 and 160 characters. `none` when absent. With `client`, they tell apart two programs that share one key. |
+| `forwarded_for`, `user_agent` | The `X-Forwarded-For` and `User-Agent` headers as they reached the gateway, quoted, with quotes and control characters replaced and cut to 120 and 160 characters. `X-Forwarded-For` is read before `Gateway:ForwardedHeaders` consumes it, so it is the chain as sent, never the edge proxy itself. `none` when absent. With `client`, they tell apart two programs that share one key. |
 
 In Grafana, `{service="gateway"} |= "inference_request" |= "tenant=\"easy\""` finds one tenant's requests, and a request id finds one request with every other line it produced. To send these lines to Splunk, copy [splunk.alloy.example](../deploy/alloy/splunk.alloy.example): see [deploy/docker/README.md](../deploy/docker/README.md#request-lines-to-splunk).
 
@@ -446,7 +446,7 @@ Tracing is off until `Gateway:Tracing:OtlpEndpoint` is set. With it set, each `/
 | `Gateway:Tracing:SampleRatio` | `1` | Share of requests traced when the caller sent no `traceparent`. Compose: `GATEWAY_TRACING_SAMPLE_RATIO`. |
 | `Gateway:Tracing:ServiceName` | `33pol-gateway` | The `service.name` on the spans. |
 
-A request that carries a W3C `traceparent` header joins the caller's trace and follows the caller's sampling decision. The gateway writes its own `traceparent` on the forwarded request, so a model server that reads the header continues the same trace. The server span carries `gateway.request_id`, `gateway.tenant`, `gateway.key`, `gateway.model`, `gateway.outcome`, `gateway.limit_decision` and `gateway.limit_scope`. The admin API, `/metrics`, the health endpoints and the gateway's own health probes are not traced.
+A request that carries a W3C `traceparent` header joins the caller's trace and follows the caller's sampling decision. The gateway writes its own `traceparent` on the forwarded request, so a model server that reads the header continues the same trace. The server span carries `gateway.request_id`, `gateway.tenant`, `gateway.key`, `gateway.model`, `gateway.outcome`, `gateway.limit_decision`, `gateway.limit_scope`, `client.address` and `user_agent.original`. The admin API, `/metrics`, the health endpoints and the gateway's own health probes are not traced.
 
 The compose `tracing` profile runs Tempo to keep the traces, and Grafana has it as the **Tempo** datasource: open **Explore**, pick Tempo and search by service or paste a trace id. See [deploy/docker/README.md](../deploy/docker/README.md#request-traces). For a collector of your own there is a sample config in [deploy/otel-collector/config.yaml](../deploy/otel-collector/config.yaml).
 
@@ -460,6 +460,7 @@ The compose `tracing` profile runs Tempo to keep the traces, and Grafana has it 
 | `gateway_probe_rate_limited` | `model`, `kind`, `origin` | 1 when the last request was refused with 429. |
 | `gateway_probe_http_status` | `model`, `kind`, `origin` | Status of the last request; 0 when there was no answer. |
 | `gateway_probe_duration_seconds` | `model`, `kind`, `origin` | Time the last request took. |
+| `gateway_probe_listed` | `model`, `kind`, `origin` | 1 when `GET /v1/models` listed the model. 0 for a model named in `PROBE_MODELS` that the listing leaves out (stopped, removed, or not granted to the probe's key): it is skipped, sent nothing, and has no success, status or duration series, so a stopped model does not page. |
 | `gateway_probe_models_listed` | `origin` | 1 when the last round could read `GET /v1/models`. |
 | `gateway_probe_last_round_timestamp_seconds` | `origin` | When the last round finished. |
 

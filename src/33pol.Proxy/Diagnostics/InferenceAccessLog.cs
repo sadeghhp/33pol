@@ -28,6 +28,21 @@ public static class InferenceAccessLog
 
     internal const string LimitScopeKey = "GatewayAccessLogLimitScope";
 
+    internal const string ForwardedForKey = "GatewayAccessLogForwardedFor";
+
+    /// <summary>
+    /// Keeps the <c>X-Forwarded-For</c> header as it arrived. Must run before the forwarded-headers
+    /// middleware, which consumes the entries it trusts: by the time the request line is written the
+    /// header may be gone, and <c>X-Original-For</c> then names the proxy in front, not the chain.
+    /// </summary>
+    public static void CaptureForwardedFor(HttpContext context)
+    {
+        if (context.Request.Headers.TryGetValue("X-Forwarded-For", out var values) && values.Count > 0)
+        {
+            context.Items[ForwardedForKey] = values.ToString();
+        }
+    }
+
     /// <summary>The canonical model id, once the registry has resolved it.</summary>
     public static void SetModel(HttpContext context, string modelId) =>
         context.Items[ModelKey] = modelId;

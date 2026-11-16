@@ -78,10 +78,17 @@ public sealed partial class InferenceAccessLogMiddleware(
             ? id?.ToString() ?? InferenceAccessLog.Unknown
             : InferenceAccessLog.Unknown;
         var client = ResolveClientAddress(context);
-        var forwardedFor = HeaderValue(context, "X-Forwarded-For", MaxForwardedForLength)
-            ?? HeaderValue(context, "X-Original-For", MaxForwardedForLength)
+        // The header as it arrived, captured before the forwarded-headers middleware consumed it;
+        // the live header when that middleware is off. Never X-Original-For: that is the proxy
+        // directly in front (the edge, with a port), which says nothing about the caller.
+        var forwardedFor = Safe(
+                context.Items.TryGetValue(InferenceAccessLog.ForwardedForKey, out var captured)
+                    ? captured as string
+                    : context.Request.Headers["X-Forwarded-For"].ToString(),
+                MaxForwardedForLength)
             ?? InferenceAccessLog.None;
-        var userAgent = HeaderValue(context, "User-Agent", MaxUserAgentLength) ?? InferenceAccessLog.None;
+        var userAgent = Safe(context.Request.Headers.UserAgent.ToString(), MaxUserAgentLength)
+            ?? InferenceAccessLog.None;
 
         // The same facts on the request's span, when one is being recorded.
         if (Activity.Current is { IsAllDataRequested: true } activity)
@@ -138,18 +145,13 @@ public sealed partial class InferenceAccessLogMiddleware(
     }
 
     /// <summary>
-    /// A header as one safe quoted value: control characters and double quotes replaced, cut to
-    /// <paramref name="maxLength"/>. Null when the header is absent or blank. These values come from
-    /// the caller, so nothing in them may start a new line or end the quoted value early.
+    /// A header value as one safe quoted value: control characters and double quotes replaced, cut
+    /// to <paramref name="maxLength"/>. Null when absent or blank. These values come from the
+    /// caller, so nothing in them may start a new line or end the quoted value early.
     /// </summary>
-    private static string? HeaderValue(HttpContext context, string name, int maxLength)
+    private static string? Safe(string? value, int maxLength)
     {
-        if (!context.Request.Headers.TryGetValue(name, out var values))
-        {
-            return null;
-        }
-
-        var raw = values.ToString().Trim();
+        var raw = value?.Trim() ?? string.Empty;
         if (raw.Length == 0)
         {
             return null;

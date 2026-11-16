@@ -24,7 +24,9 @@ to learn that the gateway cannot be reached at all, which nothing on its own hos
 `--webhook-after` rounds in a row, and again when one works.
 
 Models come from `GET /v1/models` on every round, so a model added to the gateway is probed without
-a change here; `--models` names them instead. The listing does not say what a model is for, so the
+a change here; `--models` names them instead. A named model the listing leaves out (stopped, removed,
+or not granted to the probe's key) is skipped as `not_listed`: no request, no success series, and
+`gateway_probe_listed` 0, so stopping a model neither fills the gateway's error log nor pages. The listing does not say what a model is for, so the
 kind is guessed from the id (`embed`, `bge`, `e5` are embeddings; `rerank` is rerank; `ocr` is OCR;
 the rest are chat) and `--kind id=chat|embeddings|rerank|ocr` corrects a guess. A 429 is the probe's own key being
 rate limited, not the model failing: it is reported as `rate_limited` and does not count as a
@@ -101,6 +103,11 @@ RATE_LIMITED = "rate_limited"
 HTTP_ERROR = "http_error"
 BAD_BODY = "bad_body"
 UNREACHABLE = "unreachable"
+# A model named with --models that GET /v1/models does not list for the probe's key: stopped by an
+# operator, removed, or not granted to the key. Nothing is sent, because the gateway would answer
+# 404 or 403 and every such request is a line in its error log. Not a failure: an operator took
+# it out of service, and the alert is for models that should answer.
+NOT_LISTED = "not_listed"
 
 
 def guess_kind(model_id: str) -> str:
@@ -228,7 +235,11 @@ class Result:
 
     @property
     def failed(self) -> bool:
-        return self.outcome not in (OK, RATE_LIMITED)
+        return self.outcome not in (OK, RATE_LIMITED, NOT_LISTED)
+
+    @property
+    def probed(self) -> bool:
+        return self.outcome != NOT_LISTED
 
 
 def probe_model(gateway: Gateway, model_id: str, kind: str, clock=time.monotonic) -> Result:
@@ -250,18 +261,34 @@ class Round:
         """Nothing worked: the listing failed, or every model that was probed failed."""
         if not self.listed:
             return True
-        return bool(self.results) and all(result.failed for result in self.results)
+        probed = [result for result in self.results if result.probed]
+        return bool(probed) and all(result.failed for result in probed)
 
 
 def run_round(gateway: Gateway, models: list[str] | None, kinds: dict[str, str], now=time.time) -> Round:
+    """Probe every listed model, or the named ones.
+
+    Named models are checked against the listing too: one the gateway does not list is skipped as
+    `not_listed` instead of being sent a request the gateway refuses. When the listing itself
+    fails, every named model is probed, since there is nothing to tell them apart by.
+    """
+    listing = gateway.list_models()
     listed = True
-    ids = models
-    if ids is None:
-        ids = gateway.list_models()
-        if ids is None:
+    if models is None:
+        if listing is None:
             listed = False
-            ids = []
-    results = [probe_model(gateway, model, kinds.get(model) or guess_kind(model)) for model in ids]
+        ids = listing or []
+        serving = set(ids)
+    else:
+        ids = models
+        serving = set(listing) if listing is not None else set(models)
+    results = []
+    for model in ids:
+        kind = kinds.get(model) or guess_kind(model)
+        if model not in serving:
+            results.append(Result(model, kind, NOT_LISTED, None, 0.0))
+            continue
+        results.append(probe_model(gateway, model, kind))
     return Round(listed, results, now())
 
 
@@ -276,7 +303,10 @@ def render_metrics(last: Round | None, origin: str) -> str:
         "# TYPE gateway_probe_success gauge",
     ]
     origin_label = escape_label(origin)
-    results = last.results if last else []
+    every = last.results if last else []
+    # A model that was not listed was not asked, so it has no success, status or duration: a 0 there
+    # would page for a model an operator stopped on purpose. gateway_probe_listed says it was skipped.
+    results = [result for result in every if result.probed]
 
     def labels(result: Result) -> str:
         return f'model="{escape_label(result.model)}",kind="{result.kind}",origin="{origin_label}"'
@@ -301,6 +331,12 @@ def render_metrics(last: Round | None, origin: str) -> str:
     ]
     for result in results:
         lines.append(f"gateway_probe_duration_seconds{{{labels(result)}}} {result.seconds:.3f}")
+    lines += [
+        "# HELP gateway_probe_listed 1 when GET /v1/models listed the model; 0 when it was skipped as not served.",
+        "# TYPE gateway_probe_listed gauge",
+    ]
+    for result in every:
+        lines.append(f"gateway_probe_listed{{{labels(result)}}} {0 if result.outcome == NOT_LISTED else 1}")
     lines += [
         "# HELP gateway_probe_models_listed 1 when the last round could read the model listing.",
         "# TYPE gateway_probe_models_listed gauge",
@@ -426,10 +462,19 @@ def main(argv: list[str] | None = None) -> int:
     serve(args.listen, state, args.origin)
     notifier = Notifier(args.failure_webhook, args.webhook_after, args.origin)
     print(f"probe: {args.gateway} every {args.interval:.0f}s, metrics on {args.listen}", flush=True)
+    skipped: set[str] = set()
     while True:
         started = time.monotonic()
         last = run_round(gateway, models, kinds)
         state["last"] = last
+        # Said once when a named model drops out of the listing and once when it is back, not
+        # every round.
+        now_skipped = {result.model for result in last.results if not result.probed}
+        for model in sorted(now_skipped - skipped):
+            print(f"probe: model={model} is not listed by GET /v1/models; skipped until it is", flush=True)
+        for model in sorted(skipped - now_skipped):
+            print(f"probe: model={model} is listed again; probing it", flush=True)
+        skipped = now_skipped
         for result in last.results:
             if result.failed:
                 print(f"probe: model={result.model} kind={result.kind} outcome={result.outcome} "
