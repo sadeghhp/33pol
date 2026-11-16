@@ -19,6 +19,8 @@ const [saving, setSaving] = createSignal(false);
 const [modelTypes, setModelTypes] = createSignal<ModelTypeDescriptor[]>([]);
 const [testDialog, setTestDialog] = createSignal<{
   modelId: string;
+  /** Set when one backend of the model is tested rather than the model's routing. */
+  backend?: string;
   loading: boolean;
   result: ModelTestResult | null;
   error: string;
@@ -156,7 +158,44 @@ export async function testModel(modelId: string): Promise<void> {
 
 export function rerunModelTest(): void {
   const dialog = testDialog();
-  if (dialog?.modelId) void testModel(dialog.modelId);
+  if (!dialog?.modelId) return;
+  if (dialog.backend) void testBackend(dialog.modelId, dialog.backend);
+  else void testModel(dialog.modelId);
+}
+
+/** Sends one test request to a single backend of a model, whatever its state or priority. */
+export async function testBackend(modelId: string, backend: string): Promise<void> {
+  if (!modelId || !backend) return;
+  setTestDialog({ modelId, backend, loading: true, result: null, error: '' });
+  try {
+    const result = await apiClient.apiJson<ModelTestResult>(
+      `/admin/api/models/${encodeURIComponent(modelId)}/backends/${encodeURIComponent(backend)}/test`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    setTestDialog({ modelId, backend, loading: false, result, error: '' });
+    if (result?.ok) pushToast('Backend test succeeded.');
+    else if (result?.supported === false) pushToast('No health check for this model type.', 'error');
+    else if (result) pushToast(result.detail || 'Backend test failed.', 'error');
+  } catch (e) {
+    const err = e as { message?: string };
+    setTestDialog({ modelId, backend, loading: false, result: null, error: err.message || String(e) });
+  }
+}
+
+/**
+ * For an existing model: checks the draft and hands it to `stage` (the change tray) instead of
+ * saving it. Returns false and shows the error in the drawer when the draft is not valid.
+ */
+export function stageModelDraft(stage: (draft: ModelEditDraft) => void): boolean {
+  const current = draft();
+  const err = validateModelDraft(current);
+  if (err) {
+    setFieldError(err);
+    return false;
+  }
+  stage({ ...current });
+  closeModelDrawer();
+  return true;
 }
 
 export function closeTestDialog(): void {

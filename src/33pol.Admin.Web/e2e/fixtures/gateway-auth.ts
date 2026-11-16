@@ -18,8 +18,10 @@ export const OLD_PAGES: Record<string, { section: string; tab?: string }> = {
   Overview: { section: 'Home' },
   Errors: { section: 'Logs and errors', tab: 'Errors' },
   Logs: { section: 'Logs and errors', tab: 'Logs' },
-  Routing: { section: 'Models and GPUs', tab: 'Routing' },
-  Providers: { section: 'Models and GPUs', tab: 'Providers' },
+  // One page with its own tabs (Models, Paid providers, GPUs) since the redesign's phase 3.
+  Routing: { section: 'Models and GPUs' },
+  Providers: { section: 'Models and GPUs' },
+  'Models and GPUs': { section: 'Models and GPUs' },
   // One page since phase 2; the access grid is its view toggle (e2e/fixtures/tenants-keys.ts).
   Tenants: { section: 'Tenants and keys' },
   Keys: { section: 'Tenants and keys' },

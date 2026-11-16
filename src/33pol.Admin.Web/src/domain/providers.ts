@@ -1,3 +1,5 @@
+import { formatCost } from './format';
+
 /** A paid provider as `GET /admin/api/providers` describes it. */
 export interface ProviderOverview {
   provider: string;
@@ -252,4 +254,68 @@ export function describeReconciliation(
         tone: 'warn',
         text: `The gateway charged ${gap}${share} more than ${displayName} took. A model's price is likely too high, or has no cached-input price; fix it, then reprice the stored usage.`,
       };
+}
+
+/** Remaining credit as one figure, or why there is none to show. */
+export function creditText(p: ProviderOverview): string {
+  if (!p.supportsBalance) return 'Not reported';
+  if (!p.keyConfigured) return '—';
+  const remaining = p.balance?.remaining;
+  if (remaining == null) return p.balance?.keyWorks ? 'Not readable' : '—';
+  return formatCost(remaining, p.balance?.currency);
+}
+
+/**
+ * The provider's monthly cap as the card shows it: the tenants' caps added up. A provider is
+ * capped only when every tenant it is open for has a cap; one open tenant without a cap leaves it
+ * uncapped. Spend is this month's, in UTC, as the caps count it.
+ */
+export type ProviderCap =
+  | { kind: 'closed' }
+  | { kind: 'uncapped'; openTenants: number; uncappedTenants: number }
+  | { kind: 'capped'; totalUsd: number; ratio: number; openTenants: number };
+
+export function providerCap(rows: ProviderTenantRow[] | null | undefined, spentThisMonthUsd: number): ProviderCap | null {
+  if (!rows) return null;
+  const open = rows.filter((r) => r.open);
+  if (open.length === 0) return { kind: 'closed' };
+  const uncapped = open.filter((r) => r.monthlyCapUsd == null).length;
+  if (uncapped > 0) return { kind: 'uncapped', openTenants: open.length, uncappedTenants: uncapped };
+  const totalUsd = Math.round(open.reduce((sum, r) => sum + (r.monthlyCapUsd ?? 0), 0) * 100) / 100;
+  return { kind: 'capped', totalUsd, ratio: capRatio(spentThisMonthUsd, totalUsd) ?? 0, openTenants: open.length };
+}
+
+/** Bar tone for a share of a cap: calm below 80 %, a warning to 100 %, then over. */
+export function capTone(ratio: number): 'ok' | 'warn' | 'bad' {
+  if (ratio >= 1) return 'bad';
+  if (ratio >= 0.8) return 'warn';
+  return 'ok';
+}
+
+/** A backend of a self-hosted model that falls back to a paid provider (`priority: standby`). */
+export interface StandbyBackend {
+  modelId: string;
+  backend: string;
+  stopped: boolean;
+}
+
+/** The provider's standby backends, and whether the switch reads on (any of them serving). */
+export function providerStandby(
+  provider: string,
+  backends: Array<{ modelId: string; backend: string; provider: string; priority: string; state: string }>,
+): { backends: StandbyBackend[]; on: boolean } {
+  const list = backends
+    .filter((b) => b.provider === provider && b.priority === 'standby')
+    .map((b) => ({ modelId: b.modelId, backend: b.backend, stopped: b.state === 'stopped' }))
+    .sort((a, b) => `${a.modelId}/${a.backend}`.localeCompare(`${b.modelId}/${b.backend}`));
+  return { backends: list, on: list.some((b) => !b.stopped) };
+}
+
+/** What turning a provider's standby on or off does, in one sentence. */
+export function describeStandbyChange(displayName: string, list: StandbyBackend[], on: boolean): string {
+  const models = [...new Set(list.map((b) => b.modelId))];
+  const named = models.length <= 3 ? models.join(', ') : `${models.slice(0, 3).join(', ')} and ${models.length - 3} more`;
+  return on
+    ? `When the self-hosted backends of ${named} cannot answer, their requests go to ${displayName}, billed to the company key.`
+    : `${displayName} no longer stands in for ${named}: when their self-hosted backends cannot answer, those requests fail.`;
 }

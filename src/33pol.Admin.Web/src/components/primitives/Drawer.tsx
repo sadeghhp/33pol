@@ -17,6 +17,9 @@ export function Drawer(props: DrawerProps) {
   let previousFocus: HTMLElement | null = null;
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (!local.open) return;
+    // A dialog opened over the drawer (a confirmation) takes the keys until it closes.
+    if (panelRef && document.querySelector('.modal-backdrop')) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       local.onClose();

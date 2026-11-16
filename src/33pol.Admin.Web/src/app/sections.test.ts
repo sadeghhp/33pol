@@ -12,7 +12,7 @@ describe('sections', () => {
 
   it('operatorKeepsEveryPageOfTheOldMenu', () => {
     expect(pages(false).sort()).toEqual(
-      ['Errors', 'Logs', 'Overview', 'Providers', 'Rate limits', 'Routing', 'Settings', 'Tenants and keys', 'Usage & cost'].sort(),
+      ['Errors', 'Logs', 'Models and GPUs', 'Overview', 'Rate limits', 'Settings', 'Tenants and keys', 'Usage & cost'].sort(),
     );
   });
 
@@ -23,7 +23,7 @@ describe('sections', () => {
   });
 
   it('everyRoutedPageBelongsToOneSection', () => {
-    for (const path of ['/dashboard', '/errors', '/logs', '/routing', '/models', '/backends', '/providers/abc', '/tenants/t1', '/keys', '/access', '/ratelimits', '/limits', '/usage', '/settings']) {
+    for (const path of ['/dashboard', '/errors', '/logs', '/models-and-gpus', '/routing', '/models', '/backends', '/providers', '/providers/abc', '/tenants/t1', '/keys', '/access', '/ratelimits', '/limits', '/usage', '/settings']) {
       expect(sectionOfTab(tabFromPath(path)), path).toBeDefined();
     }
     const keys = SECTIONS.flatMap((s) => s.pages.map((p) => p.key));

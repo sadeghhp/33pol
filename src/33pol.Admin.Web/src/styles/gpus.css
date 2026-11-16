@@ -1,0 +1,49 @@
+/* GPU cards (Models and GPUs, GPUs tab) and the Home strip. Readings come from 40sotun. */
+
+.bar { height: 8px; border-radius: var(--r-full); background: var(--surface2); overflow: hidden; flex: 1 1 auto; }
+.bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.bar.bar-ok > span { background: var(--ok); }
+.bar.bar-warn > span { background: var(--warn); }
+.bar.bar-bad > span { background: var(--bad); }
+.bar.bar-info > span { background: var(--info); }
+
+.gpu-host { padding: var(--space-4); margin-bottom: var(--space-4); }
+.gpu-host-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.gpu-host-head h3 { margin: 0; }
+
+.gpu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: var(--space-3); }
+
+.gpu-card {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  min-width: 0;
+}
+.gpu-card.is-idle { background: var(--surface2); }
+.gpu-card.is-bad { border-color: var(--bad); }
+.gpu-card.is-stale { opacity: 0.7; }
+.gpu-card-head { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); min-width: 0; }
+.gpu-card-name { color: var(--muted); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.gpu-meter { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-2xs); color: var(--muted); }
+.gpu-meter-label { width: 3.5rem; flex: none; }
+.gpu-meter-value { width: 2.5rem; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.gpu-card-servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.gpu-card-servers li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
+.gpu-card-servers code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.gpu-card-free, .gpu-card-note { margin: 0; font-size: var(--text-2xs); color: var(--muted); }
+.gpu-card-foot { margin-top: auto; }
+
+.gpu-strip { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.gpu-strip-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.gpu-strip-head h2 { margin: 0; font-size: var(--text-base, 1rem); }
+.gpu-strip-host { display: flex; align-items: center; gap: var(--space-3); }
+.gpu-strip-name { width: 3.5rem; flex: none; font-family: var(--font-mono); font-size: var(--text-xs); }
+.gpu-strip-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(1.25rem, 1fr); gap: var(--space-1); flex: 1; }
+.gpu-strip-bar {
+  position: relative; display: block; height: 2.125rem; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--surface2); overflow: hidden;
+}
+.gpu-strip-bar > span { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); }
+.gpu-strip-bar.is-bad { border-color: var(--bad); }
+.gpu-strip-bar.is-bad > span { background: var(--bad); }
+.gpu-strip-bar.is-idle > span { background: var(--muted); opacity: 0.4; }
+.gpu-strip-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

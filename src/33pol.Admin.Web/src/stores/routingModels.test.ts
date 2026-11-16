@@ -11,7 +11,10 @@ import {
   closeModelDrawer,
   openNewModelDrawer,
   removeModel,
+  rerunModelTest,
   saveModel,
+  stageModelDraft,
+  testBackend,
   testModel,
   useRoutingModelsStore,
 } from './routingModels';
@@ -81,6 +84,37 @@ describe('routingModels store', () => {
     const dialog = useRoutingModelsStore().testDialog();
     expect(dialog?.result?.ok).toBe(true);
     expect(pushToast).toHaveBeenCalledWith('Model test succeeded.');
+  });
+
+  it('testBackend_testsOneBackendAndRerunsIt', async () => {
+    vi.mocked(apiClient.apiJson).mockResolvedValue({ ok: true, modelId: 'm1' });
+    await testBackend('m1', 'gpu 0');
+    expect(apiClient.apiJson).toHaveBeenCalledWith('/admin/api/models/m1/backends/gpu%200/test', expect.objectContaining({ method: 'POST' }));
+    expect(useRoutingModelsStore().testDialog()?.backend).toBe('gpu 0');
+    expect(pushToast).toHaveBeenCalledWith('Backend test succeeded.');
+    rerunModelTest();
+    expect(vi.mocked(apiClient.apiJson).mock.calls[1][0]).toBe('/admin/api/models/m1/backends/gpu%200/test');
+  });
+
+  it('stageModelDraft_handsAValidDraftOverAndSavesNothing', () => {
+    openNewModelDrawer();
+    const store = useRoutingModelsStore();
+    store.setDraft({ ...store.draft(), id: 'm1', url: 'http://host.docker.internal:1', _existing: true, _originalId: 'm1', _backends: [] });
+    const stage = vi.fn();
+    expect(stageModelDraft(stage)).toBe(true);
+    expect(stage).toHaveBeenCalledWith(expect.objectContaining({ id: 'm1' }));
+    expect(store.drawerOpen()).toBe(false);
+    expect(apiClient.apiJson).not.toHaveBeenCalledWith('/admin/api/models/m1', expect.anything());
+  });
+
+  it('stageModelDraft_keepsTheDrawerOpenOnAnInvalidDraft', () => {
+    openNewModelDrawer();
+    const store = useRoutingModelsStore();
+    store.setDraft({ ...store.draft(), id: '', _existing: true, _backends: [] });
+    const stage = vi.fn();
+    expect(stageModelDraft(stage)).toBe(false);
+    expect(stage).not.toHaveBeenCalled();
+    expect(store.fieldError()).toContain('required');
   });
 
   it('removeModel_returnsFalseOnFailure', async () => {
