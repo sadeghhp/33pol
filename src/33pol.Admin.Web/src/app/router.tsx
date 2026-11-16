@@ -5,7 +5,7 @@ import { TENANT_HOME, isTenantAdmin } from '../stores/session';
 import { SECTION_REDIRECTS, accessRedirectTarget, keysRedirectTarget, sectionRedirectTarget } from './hashRedirect';
 import { MODELS_PAGE, OLD_MODEL_PATHS, modelsRedirectTarget } from './modelsRedirect';
 
-const OverviewPage = lazy(() => import('../pages/overview/OverviewPage'));
+const HomePage = lazy(() => import('../pages/home/HomePage'));
 const UsagePage = lazy(() => import('../pages/usage/UsagePage'));
 const ModelsAndGpusPage = lazy(() => import('../pages/models/ModelsAndGpusPage'));
 const TenantsKeysPage = lazy(() => import('../pages/tenants/TenantsKeysPage'));
@@ -52,7 +52,8 @@ function ModelsRedirect() {
 
 export const routes: RouteDefinition[] = [
   { path: '/', component: () => <Navigate href="/dashboard" /> },
-  { path: '/dashboard', component: operatorOnly(OverviewPage) },
+  // Home (phase 6). `#/home` is the section's address and leads here with its query kept.
+  { path: '/dashboard', component: operatorOnly(HomePage) },
   { path: '/usage', component: UsagePage },
   { path: MODELS_PAGE, component: operatorOnly(ModelsAndGpusPage) },
   ...OLD_MODEL_PATHS.map((path) => ({ path, component: operatorOnly(ModelsRedirect) })),

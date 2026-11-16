@@ -1,41 +1,29 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
+import { GpuStrip } from '../../components/GpuStrip';
 import { OverviewDetail } from '../../components/overview/OverviewDetail';
 import { Button } from '../../components/primitives';
 import { Sparkline } from '../../components/Sparkline';
 import {
   IconAlertTriangle,
-  IconCopy,
   IconMaximize,
   IconMinimize,
   IconPause,
-  IconPin,
   IconPlay,
   IconRefresh,
-  IconSearch,
   IconZap,
 } from '../../components/icons';
-import { DurationCell } from '../../components/DurationCell';
 import { liveBadgeView } from '../../app/liveBadge';
 import { useWallboard } from '../../app/useWallboard';
-import { attentionRows, hasCriticalAttention } from '../../domain/attention';
-import { formatDurationMs, formatMsParts, formatMsShort, formatNum, formatTime } from '../../domain/format';
-import {
-  formatClock,
-  formatRequestCost,
-  hasTokens,
-  pricingStatusLabel,
-  requestCostClass,
-  requestCostText,
-  requestRowClass,
-  requestTokensText,
-  requestTokensTitle,
-  shortRequestId,
-  tokenSourceLabel,
-  tokensPerSecText,
-  type RequestRowFields,
-} from '../../domain/requestRow';
+import { hasCriticalAttention, homeAttention } from '../../domain/attention';
+import { formatMsParts, formatMsShort, formatNum } from '../../domain/format';
 import { useConnectionSnapshot, syncConnection } from '../../stores/connection';
+import { loadProviders, useProvidersStore } from '../../stores/providers';
+import { sotun40PageUrl, useSotun40 } from '../../stores/sotun40Feed';
+import { HomeAttention } from './HomeAttention';
+import { LiveTail } from './LiveTail';
+import { RefusalCheck } from './RefusalCheck';
+import '../../styles/home.css';
 import {
   activateOverviewSections,
   disposeOverviewSections,
@@ -88,11 +76,17 @@ function onboardingCurl(model: string): string {
     `curl -s ${origin}/v1/chat/completions \\\n` +
     "  -H 'Authorization: Bearer <inference-key>' \\\n" +
     "  -H 'Content-Type: application/json' \\\n" +
-    `  -d '{"model":"${model}","messages":[{"role":"user","content":"Hello"}}]}'`
+    `  -d '{"model":"${model}","messages":[{"role":"user","content":"Hello"}]}'`
   );
 }
 
-export default function OverviewPage() {
+/**
+ * Home (console redesign, phase 6), at `#/dashboard` (`#/home` leads here). Top to bottom: what needs
+ * the operator, the vitals with their sparklines, the GPUs from 40sotun, the live tail, the access
+ * check, and the slower cards of the old Overview under "More". Hash state: `window` (1m, 5m, 1h,
+ * 24h), `wall=1` (wallboard), `more=1` (More open). Operator only (router.tsx).
+ */
+export default function HomePage() {
   const { summary, updatedAt } = useSummary();
   const req = useRequestsStore();
   const conn = useConnectionSnapshot();
@@ -107,14 +101,23 @@ export default function OverviewPage() {
   };
   const [window, setWindow] = createSignal(initialWindow());
   const [dismissed, setDismissed] = createSignal<string[]>(loadDismissed());
-  const [attentionCollapsed, setAttentionCollapsed] = createSignal(false);
 
   const wallboard = createMemo(() => params.wall === '1');
   const s = () => summary();
   const rows = () => req.visibleOrder();
+  const providers = useProvidersStore();
+  const sotun = useSotun40({ drift: true });
   const attention = createMemo(() =>
-    attentionRows(s()?.attention, dismissed(), wallboard()),
+    homeAttention({
+      items: s()?.attention,
+      drift: sotun.shown() ? sotun.drift() : null,
+      providers: providers.providers(),
+      dismissed: dismissed(),
+      wallboard: wallboard(),
+      sotun40Url: sotun40PageUrl('gpus'),
+    }),
   );
+  const moreOpen = createMemo(() => params.more === '1' || wallboard());
   const criticalAttention = createMemo(() => hasCriticalAttention(attention()));
   const live = createMemo(() => liveBadgeView(conn()));
   const stats = createMemo(() => windowStats(s(), window(), vitals()));
@@ -146,6 +149,10 @@ export default function OverviewPage() {
   onMount(() => {
     syncConnection();
     activateOverviewSections(wallboard());
+    void loadProviders();
+    // Provider credit is read by the gateway every few minutes; Home asks again on the same beat.
+    const timer = setInterval(() => void loadProviders(), 5 * 60_000);
+    onCleanup(() => clearInterval(timer));
   });
 
   onCleanup(() => {
@@ -188,15 +195,6 @@ export default function OverviewPage() {
     try {
       await navigator.clipboard.writeText(text);
       pushToast('curl command copied.');
-    } catch {
-      pushToast('Could not access clipboard.', 'error');
-    }
-  };
-
-  const copyRequestId = async (id: string) => {
-    try {
-      await navigator.clipboard.writeText(id);
-      pushToast('Request ID copied.');
     } catch {
       pushToast('Could not access clipboard.', 'error');
     }
@@ -283,8 +281,8 @@ export default function OverviewPage() {
 
       <header class="page-header">
         <div class="titles">
-          <span class="eyebrow">Telemetry</span>
-          <h2>Overview</h2>
+          <span class="eyebrow">Watch</span>
+          <h2>Home</h2>
           <p class="page-sub wb-hide">Gateway-wide across all tenants — for per-tenant spend see <strong>Usage &amp; cost</strong>.</p>
         </div>
         <div class="page-actions wb-hide">
@@ -329,8 +327,8 @@ export default function OverviewPage() {
           <pre class="onboarding-snippet mono">{onboardingCurl(onboardingModelId(s()))}</pre>
           <div class="onboarding-actions">
             <Button onClick={copyOnboardingCurl}>Copy curl</Button>
-            <Button variant="secondary" onClick={() => navigate('/routing?sub=models')}>Add a model</Button>
-            <Button variant="secondary" onClick={() => navigate('/keys')}>Create an inference key</Button>
+            <Button variant="secondary" onClick={() => navigate('/models-and-gpus?tab=models')}>Add a model</Button>
+            <Button variant="secondary" onClick={() => navigate('/tenants')}>Create an inference key</Button>
           </div>
         </div>
       </Show>
@@ -344,37 +342,8 @@ export default function OverviewPage() {
         </p>
       </Show>
 
-      <Show when={attention().length > 0}>
-        <section class="attention wb-hide" classList={{ 'is-critical': hasCriticalAttention(attention()) }} aria-label="Attention">
-          <header class="attention-head">
-            <h2>Needs attention</h2>
-            <button type="button" class="link-btn" onClick={() => setAttentionCollapsed((v) => !v)}>
-              {attentionCollapsed() ? 'Show' : 'Hide'}
-            </button>
-          </header>
-          <Show when={!attentionCollapsed() || wallboard()}>
-            <ul class="attention-list">
-              <For each={attention()}>
-                {(row) => (
-                  <li class={row.cls}>
-                    <div class="attention-body">
-                      <strong>{String(row.title ?? row.code ?? 'Notice')}</strong>
-                      <span class="attention-detail">{String(row.message ?? row.detail ?? '')}</span>
-                    </div>
-                    <div class="attention-actions">
-                      <Show when={row.hasLink && row.linkPath && !wallboard()}>
-                        <Button variant="secondary" size="sm" onClick={() => navigate(row.linkPath!)}>Open</Button>
-                      </Show>
-                      <Show when={!wallboard()}>
-                        <button type="button" class="link-btn" onClick={() => dismissAttention(row.key)}>Dismiss</button>
-                      </Show>
-                    </div>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-        </section>
+      <Show when={!!s()}>
+        <HomeAttention rows={attention()} wallboard={wallboard()} navigate={navigate} onDismiss={dismissAttention} />
       </Show>
 
       <Show when={showOverviewBody()}>
@@ -459,181 +428,51 @@ export default function OverviewPage() {
         </div>
       </Show>
 
-      <Show when={showOverviewBody()}>
-        <OverviewDetail
-          summary={s()}
-          window={hasTrailingWindows(s()) ? window() : ''}
-          windowLabel={windowLabel()}
-          finops={sections.finops() as Record<string, unknown> | null}
-          policy={sections.policy() as Record<string, unknown> | null}
-          controlPlane={sections.controlPlane() as Record<string, unknown> | null}
-          activity={sections.activity() as Record<string, unknown> | null}
-          tenants={sections.tenants() as Record<string, unknown> | null}
-          rateLimits={sections.rateLimits() as Record<string, unknown> | null}
-          errors={sections.sectionErrors}
-          navigate={navigate}
-        />
+      {/* Renders nothing when 40sotun is not deployed or the key is not an operator's. */}
+      <GpuStrip />
 
-        <div class="section-header">
-          <div><span class="eyebrow">Live tail</span><h3>Recent requests</h3></div>
-          <div class="tail-filters wb-hide">
-            <label class="filter-field narrow">
-              <span class="icon"><IconSearch /></span>
-              <input placeholder="model" aria-label="Filter by model" value={req.modelFilter()} onInput={(e) => req.setModelFilter(e.currentTarget.value)} />
-            </label>
-            <label class="filter-field narrow">
-              <span class="icon"><IconSearch /></span>
-              <input placeholder="tenant" aria-label="Filter by tenant" value={req.tenantFilter()} onInput={(e) => req.setTenantFilter(e.currentTarget.value)} />
-            </label>
-            <label class="filter-field narrow">
-              <span class="icon"><IconSearch /></span>
-              <input placeholder="status code" aria-label="Filter by status code" value={req.statusFilter()} onInput={(e) => req.setStatusFilter(e.currentTarget.value)} />
-            </label>
-            <label class="checkbox field-inline" title="Slower than 5 s">
-              <input type="checkbox" checked={req.slowOnly()} onChange={(e) => req.setSlowOnly(e.currentTarget.checked)} /> Slow
-            </label>
-          </div>
-        </div>
-        <div>
-          <div class="table-wrap">
-            <table class="data-table t-requests">
-              {/* Column shares drive the fixed table layout: the wide free-text columns (route,
-                  model) absorb the space, the rest stay at their natural size. The wallboard
-                  hides columns by position, so the order here is part of that contract. */}
-              <colgroup>
-                <col /><col /><col /><col />
-                <col /><col /><col />
-                <col /><col /><col /><col /><col />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th aria-label="Pin" />
-                  <th>Time</th>
-                  <th>Request ID</th>
-                  <th>Route</th>
-                  <th>Model</th>
-                  <th>Cost center</th>
-                  <th>Status</th>
-                  <th class="num" title="Prompt → completion tokens">Tokens</th>
-                  <th class="num" title="Input + output cost from the model's rate card">Cost</th>
-                  <th class="num" title="Time to first token (streaming)">TTFT</th>
-                  <th class="num" title="Completion tokens per second">tok/s</th>
-                  <th class="num">Duration</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={rows()}>
-                  {(id) => {
-                    const row = () => (req.byId[id] ?? {}) as RequestRowFields;
-                    const expanded = () => req.expandedId() === id;
-                    const pinned = () => req.pinnedIds().includes(id);
-                    const inFlight = () => row().isInFlight === true;
-                    const priced = () => row().pricingStatus === 'priced';
-                    const toggle = () => req.setExpandedId(expanded() ? null : id);
-                    return (
-                      <>
-                        <tr
-                          class={`request-row ${requestRowClass(row())}`}
-                          classList={{ 'row-enter': req.isNewRow(id), expanded: expanded(), 'is-pinned': pinned() }}
-                          role="button"
-                          tabIndex={0}
-                          aria-expanded={expanded()}
-                          onClick={toggle}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              toggle();
-                            }
-                          }}
-                        >
-                          <td class="cell-pin" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              class="icon-btn"
-                              classList={{ 'is-on': pinned() }}
-                              title={pinned() ? 'Unpin' : 'Pin to the top of the feed'}
-                              aria-label="Pin request"
-                              onClick={() => req.togglePin(id)}
-                            >
-                              <span class="icon"><IconPin /></span>
-                            </button>
-                          </td>
-                          <td class="cell-time" title={formatTime(row().timestampUtc)}>{formatClock(row().timestampUtc)}</td>
-                          <td class="cell-code" onClick={(e) => e.stopPropagation()}>
-                            <span class="cell-code-inner">
-                              <code title={String(row().requestId ?? id)}>{shortRequestId(row().requestId ?? id)}</code>
-                              <button type="button" class="icon-btn" title="Copy request ID" aria-label="Copy request ID" onClick={() => void copyRequestId(String(row().requestId ?? id))}>
-                                <span class="icon"><IconCopy /></span>
-                              </button>
-                            </span>
-                          </td>
-                          <td class="cell-route" title={row().path ?? ''}>
-                            <span class="tag">{row().method ?? '—'}</span>
-                            <span class="route-path">{row().path ?? ''}</span>
-                          </td>
-                          <td class="col-truncate" title={row().modelId ?? ''}>{row().modelId ?? '—'}</td>
-                          <td class="col-truncate">
-                            <span class="cc-tag" classList={{ 'is-empty': !row().costCenter }}>{row().costCenter || '—'}</span>
-                          </td>
-                          <td class="cell-status">
-                            <span class="status-line">
-                              <Show when={inFlight()}><span class="pulse-dot live" aria-hidden="true" /></Show>
-                              <span class="status-code">{inFlight() ? '···' : String(row().statusCode ?? '—')}</span>
-                            </span>
-                            <Show when={inFlight() || row().errorCode}>
-                              <span class="status-error" classList={{ live: inFlight(), error: !inFlight() }} title={inFlight() ? 'running' : String(row().errorCode)}>
-                                {inFlight() ? 'running' : String(row().errorCode)}
-                              </span>
-                            </Show>
-                          </td>
-                          <td class="num" title={requestTokensTitle(row())}>{requestTokensText(row())}</td>
-                          <td class={`num cost-cell ${requestCostClass(row())}`} title={pricingStatusLabel(row())}>{requestCostText(row())}</td>
-                          <td class="num" title={row().isStreaming ? 'Time to first token' : 'Buffered response'}>
-                            {row().timeToFirstTokenMs != null ? formatDurationMs(row().timeToFirstTokenMs) : inFlight() ? '…' : '—'}
-                          </td>
-                          <td class="num" title="Completion tokens per second">{tokensPerSecText(row())}</td>
-                          <td class="num">
-                            <DurationCell startedAt={row().timestampUtc} durationMs={row().durationMs} inFlight={inFlight()} />
-                          </td>
-                        </tr>
-                        <Show when={expanded()}>
-                          <tr class="request-detail-row">
-                            <td colspan="12">
-                              <dl class="request-detail-list">
-                                <div><dt>Request ID</dt><dd><code>{String(row().requestId ?? id)}</code></dd></div>
-                                <div><dt>Started</dt><dd>{formatTime(row().timestampUtc)}</dd></div>
-                                <div><dt>Status</dt><dd>{inFlight() ? 'In progress' : String(row().statusCode ?? '—')}</dd></div>
-                                <div><dt>Error code</dt><dd>{inFlight() ? 'running' : (row().errorCode ?? '—')}</dd></div>
-                                <div><dt>Duration</dt><dd>{formatDurationMs(row().durationMs)}{inFlight() ? ' so far' : ''}</dd></div>
-                                <div><dt>Tenant</dt><dd>{row().tenantId ?? '—'}</dd></div>
-                                <div><dt>Cost center</dt><dd>{row().costCenter || '—'}</dd></div>
-                                <div><dt>Streaming</dt><dd>{row().isStreaming ? 'Yes' : 'No'}</dd></div>
-                              </dl>
-                              <dl class="request-detail-list request-detail-usage">
-                                <div><dt>Prompt tokens</dt><dd>{hasTokens(row()) ? formatNum(row().promptTokens ?? 0) : '—'}</dd></div>
-                                <div><dt>Completion tokens</dt><dd>{hasTokens(row()) ? formatNum(row().completionTokens ?? 0) : '—'}</dd></div>
-                                <div><dt>Total tokens</dt><dd>{hasTokens(row()) ? formatNum(row().totalTokens ?? 0) : '—'}</dd></div>
-                                <div><dt>Output speed</dt><dd>{tokensPerSecText(row()) === '—' || inFlight() ? '—' : `${tokensPerSecText(row())} tok/s`}</dd></div>
-                                <div><dt>Input cost</dt><dd class="cost-detail">{priced() ? formatRequestCost(row().inputCost, row().currency) : requestCostText(row())}</dd></div>
-                                <div><dt>Output cost</dt><dd class="cost-detail">{priced() ? formatRequestCost(row().outputCost, row().currency) : requestCostText(row())}</dd></div>
-                                <div><dt>Total cost</dt><dd class="cost-detail is-total">{priced() ? formatRequestCost(row().totalCost, row().currency) : requestCostText(row())}</dd></div>
-                                <div><dt>Token source</dt><dd>{hasTokens(row()) ? tokenSourceLabel(row().tokenSource) : '—'}</dd></div>
-                                <div class="span-2"><dt>Pricing</dt><dd>{pricingStatusLabel(row())}</dd></div>
-                              </dl>
-                            </td>
-                          </tr>
-                        </Show>
-                      </>
-                    );
-                  }}
-                </For>
-              </tbody>
-            </table>
-          </div>
-          <Show when={rows().length === 0}>
-            <p class="hint">No requests match — traffic appears here as it arrives.</p>
+      <Show when={showOverviewBody()}>
+        <LiveTail />
+      </Show>
+
+      <div class="wb-hide">
+        <RefusalCheck navigate={navigate} />
+      </div>
+
+      <Show when={showOverviewBody()}>
+        {/* The slower cards of the old Overview. Each should move to the page that owns its
+            subject (docs/admin-ui.md, "Home"); until then they live here, closed by default. */}
+        <section class="home-more" classList={{ 'is-open': moreOpen() }} aria-labelledby="home-more-title">
+          <header class="home-more-head wb-hide">
+            <button
+              type="button"
+              class="home-more-toggle"
+              aria-expanded={moreOpen()}
+              aria-controls="home-more-body"
+              onClick={() => setParams({ more: moreOpen() ? undefined : '1' })}
+            >
+              <span id="home-more-title">More</span>
+              <span class="muted">Backends, traffic by model, errors by model, policy, rate limits, spend, gateway, recent activity, tenants and keys</span>
+            </button>
+          </header>
+          <Show when={moreOpen()}>
+            <div id="home-more-body" class="home-more-body">
+              <OverviewDetail
+                summary={s()}
+                window={hasTrailingWindows(s()) ? window() : ''}
+                windowLabel={windowLabel()}
+                finops={sections.finops() as Record<string, unknown> | null}
+                policy={sections.policy() as Record<string, unknown> | null}
+                controlPlane={sections.controlPlane() as Record<string, unknown> | null}
+                activity={sections.activity() as Record<string, unknown> | null}
+                tenants={sections.tenants() as Record<string, unknown> | null}
+                rateLimits={sections.rateLimits() as Record<string, unknown> | null}
+                errors={sections.sectionErrors}
+                navigate={navigate}
+              />
+            </div>
           </Show>
-        </div>
+        </section>
       </Show>
     </section>
   );
