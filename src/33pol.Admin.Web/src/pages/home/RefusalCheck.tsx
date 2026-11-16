@@ -29,7 +29,12 @@ export function RefusalCheck(props: { navigate: (path: string) => void }) {
     void models.load();
   });
 
-  const keyOptions = createMemo(() => [{ value: '', label: 'Pick a key' }, ...keyPickerOptions(keys.allRows())]);
+  // Admin-only keys cannot call a model, and the gateway's check refuses to answer for them
+  // (RequireInferenceKeyAsync), so they are not offered.
+  const keyOptions = createMemo(() => [
+    { value: '', label: 'Pick a key' },
+    ...keyPickerOptions(keys.allRows().filter((r) => r.role !== 'Admin')),
+  ]);
   const providerNames = createMemo(() =>
     Object.fromEntries(providers.providers().map((p) => [p.provider, p.displayName])),
   );

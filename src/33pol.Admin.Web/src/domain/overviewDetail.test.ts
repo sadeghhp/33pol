@@ -134,7 +134,7 @@ describe('policy pressure', () => {
 
   it('namesTenantsBySlugInsteadOfId', () => {
     const view = policyView(summary, policyBody, tenantSlugs(policyBody, null));
-    expect(view.tenantBars.map((r) => r.label)).toEqual(['personal-keys', 'authfail:172.18.0.3']);
+    expect(view.tenantBars.map((r) => r.label)).toEqual(['personal-keys', 'failed sign-ins from 172.18.0.3']);
     expect(view.grantDenialBars[0].label).toBe('personal-keys → Gemma-4-31B-IT');
     expect(view.reasonBars.map((r) => r.label)).toEqual(['model not granted', 'rate limit']);
   });
