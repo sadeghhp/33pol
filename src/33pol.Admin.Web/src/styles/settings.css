@@ -1,0 +1,35 @@
+/* Settings page (console redesign, phase 8). st-prefixed; cards and chips come from app.css and shell.css. */
+
+.st-page .page-header { margin-bottom: var(--space-4); }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-4); align-items: start; }
+.st-grid > .card + .card { margin-top: 0; }
+.st-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
+.st-card > h3 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semi); }
+.st-card .hint, .st-card .notice { margin: 0; }
+.st-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.st-card-head h3 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semi); }
+
+.st-facts { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
+.st-facts > div { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+.st-facts dt { color: var(--muted); }
+.st-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+.st-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.st-actions .spacer { flex: 1 1 auto; }
+
+.st-origins { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.st-chip-remove {
+  margin-left: 0.35rem; padding: 0 0.2rem; border: 0; background: none; color: inherit; cursor: pointer;
+  font: inherit; line-height: 1; border-radius: 3px; opacity: 0.7;
+}
+.st-chip-remove:hover { opacity: 1; color: var(--bad); }
+.st-chip-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
+.st-removed { color: var(--warn); }
+.st-add-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.st-add-row input { flex: 1 1 14rem; min-width: 0; }
+
+.st-tools { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.st-tools li { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); }
+.st-tool-name { min-width: 0; }
+.st-tool-detail { display: block; font-size: var(--text-xs); color: var(--muted); }
+.st-endpoints a { color: inherit; }
