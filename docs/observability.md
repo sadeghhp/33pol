@@ -373,6 +373,42 @@ If the shipper or Loki is down, lines are not lost as long as Docker still holds
 50 MB per container by default): Alloy remembers how far it read and resumes from there. Loki
 refuses lines older than a week.
 
+### Log history through the gateway
+
+`GET /admin/api/logs/history` searches Loki for the admin console (Operator keys only: the lines
+are every tenant's traffic). Loki stays unpublished; the gateway reaches it at
+`Gateway:Panels:LokiUrl` (compose `GATEWAY_PANELS_LOKI_URL`, default `http://loki:3100` in compose,
+unset elsewhere). Unset, the route answers `404` with `code: logs_history_not_configured`, and
+`GET /admin/api/panels` reports `logsHistory.configured: false`.
+
+The console sends filters, never LogQL. The gateway turns them into one query:
+
+| Parameter | Becomes | Default |
+|-----------|---------|---------|
+| `from`, `to` | The range, ISO 8601 or Unix milliseconds | the last hour |
+| `service` | `{service="…"}`; `*` for every service | `gateway` |
+| `level` | `level="…"`, or `level=~"a\|b"` for a comma list | every level |
+| `tenant`, `key`, `model` | `\|= "inference_request" \|= "tenant=\"…\""` and so on, matching the request line | |
+| `requestId` | `\|= "…"`: every line with that id, not only the request line | |
+| `search` | `\|= "…"`, case-sensitive | |
+| `limit` | Lines returned, newest first | 100, at most 1000 |
+
+For example `tenant=easy&level=warn` runs
+`{service="gateway", level="warn"} |= "inference_request" |= "tenant=\"easy\""`. Values are written
+inside LogQL string literals with quotes, backslashes and control characters escaped; `service` and
+`level` must be plain names. Text filters are at most 200 characters.
+
+Limits: the range may not span more than `Gateway:Panels:LokiRetention` (compose passes
+`MONITORING_RETENTION`, 60 days), and Loki gets `Gateway:Panels:LokiTimeoutSeconds` (15) to answer.
+A line longer than 16 KB is cut and marked `textTruncated`.
+
+The answer has `lines` (each with `time`, `level`, `service`, `container`, `text`, and `request`
+holding the parsed fields of an `inference_request` line, or null), the `logql` it ran, the range,
+`truncated` (true when the limit was reached, so older lines may exist) and `exploreUrl`, the same
+query in Grafana Explore under `/admin/grafana/` when Grafana is configured
+(`Gateway:Panels:LokiDatasourceUid`, default `loki`). Loki refusing or failing the query is `502`
+(`loki_error`, with Loki's reason, or `loki_unreachable`); no answer in time is `504` (`loki_timeout`).
+
 ### One line per request
 
 Every inference request writes one line when it ends, whoever answered it: the rate limiter, the router, the model server or authentication.
@@ -437,6 +473,7 @@ Run one copy beside the gateway (the compose `probe` profile) to watch the model
 | `GET /admin/api/requests?limit=` | Recent requests ring buffer |
 | `GET /admin/api/logs?limit=&level=&search=` | In-memory diagnostic tail (warning and above) |
 | `DELETE /admin/api/logs` | Empty the diagnostic tail (audited) |
+| `GET /admin/api/logs/history` | Search Loki's history (Operator; see [Log history through the gateway](#log-history-through-the-gateway)) |
 | `GET /admin/api/errors/groups` | Persisted failures grouped by fingerprint, with occurrence counts |
 | `GET /admin/api/errors` | Individual occurrences; filter by `fingerprint` or `requestId` |
 | `GET /admin/api/errors/{id}` | One occurrence in full, including its stack trace |

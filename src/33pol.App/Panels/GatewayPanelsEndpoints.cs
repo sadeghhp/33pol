@@ -17,9 +17,16 @@ public static class GatewayPanelsEndpoints
             .Bind(configuration.GetSection(GatewayPanelsOptions.SectionName))
             .Validate(
                 o => GatewayPanelsOptions.IsUsableUpstream(o.GrafanaUrl) &&
-                     GatewayPanelsOptions.IsUsableUpstream(o.PrometheusUrl),
-                "Gateway:Panels:GrafanaUrl and Gateway:Panels:PrometheusUrl must be absolute http(s) URLs, or empty to disable the panel.")
+                     GatewayPanelsOptions.IsUsableUpstream(o.PrometheusUrl) &&
+                     GatewayPanelsOptions.IsUsableUpstream(o.LokiUrl),
+                "Gateway:Panels:GrafanaUrl, Gateway:Panels:PrometheusUrl and Gateway:Panels:LokiUrl must be absolute http(s) URLs, or empty to disable them.")
             .Validate(o => o.SessionMinutes > 0, "Gateway:Panels:SessionMinutes must be greater than zero.")
+            .Validate(
+                o => LogDuration.TryParse(o.LokiRetention, out var retention) && retention > TimeSpan.Zero,
+                "Gateway:Panels:LokiRetention must be a duration such as 60d, 8w or 1440h.")
+            .Validate(
+                o => o.LokiTimeoutSeconds is > 0 and <= 300,
+                "Gateway:Panels:LokiTimeoutSeconds must be between 1 and 300.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<GatewayPanelCatalog>();
@@ -38,6 +45,10 @@ public static class GatewayPanelsEndpoints
         api.MapPost("/session", OpenSession);
         api.MapDelete("/session", CloseSession);
 
+        // Operator for the same reason: the lines are every tenant's traffic.
+        endpoints.MapGet(LogsHistoryEndpoint.Route, LogsHistoryEndpoint.SearchAsync)
+            .RequireAuthorization(GatewayAuthPolicies.Operator);
+
         foreach (var prefix in GatewayPanelCatalog.PathPrefixes)
         {
             // The catch-all also matches the bare prefix, which ProxyAsync redirects.
@@ -54,12 +65,22 @@ public static class GatewayPanelsEndpoints
         IOptions<GatewayPanelsOptions> options,
         CancellationToken cancellationToken)
     {
+        var loki = LogsHistoryEndpoint.LokiUpstream(options.Value);
+        var lokiProbe = loki is null
+            ? Task.FromResult(false)
+            : upstream.IsReachableAsync(new Uri(loki, "ready"), cancellationToken);
         var answers = await Task.WhenAll(catalog.Panels.Select(async panel => new PanelLink(
             panel.Id,
             panel.Label,
             panel.PathPrefix + "/",
             await upstream.IsReachableAsync(panel, cancellationToken).ConfigureAwait(false)))).ConfigureAwait(false);
         var panels = answers.ToList();
+        var logsHistory = new LogsHistoryStatus(
+            Configured: loki is not null,
+            Reachable: await lokiProbe.ConfigureAwait(false),
+            Path: LogsHistoryEndpoint.Route,
+            MaxRangeDays: (int)Math.Floor(LogsHistoryEndpoint.MaxRange(options.Value).TotalDays),
+            MaxLimit: LogsHistoryQuery.MaxLimit);
 
         // Logs is a page inside Grafana, not a panel of its own: it shares Grafana's route, session
         // cookie and health.
@@ -70,10 +91,16 @@ public static class GatewayPanelsEndpoints
             panels.Add(new PanelLink("logs", "Logs", grafana.Path + logsDashboard, grafana.Reachable));
         }
 
-        return Results.Json(new { panels });
+        return Results.Json(new { panels, logsHistory });
     }
 
     private sealed record PanelLink(string Id, string Label, string Path, bool Reachable);
+
+    /// <summary>
+    /// Whether the console can offer the History (Loki) source. Not a panel: there is nothing to
+    /// open, only the search route.
+    /// </summary>
+    private sealed record LogsHistoryStatus(bool Configured, bool Reachable, string Path, int MaxRangeDays, int MaxLimit);
 
     private static IResult OpenSession(
         HttpContext httpContext,
