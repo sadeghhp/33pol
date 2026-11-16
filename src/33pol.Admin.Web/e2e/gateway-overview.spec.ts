@@ -41,7 +41,7 @@ test('asks the gateway why a key is refused a model', async ({ page }) => {
   await expect(card.getByRole('button', { name: 'Open Models and GPUs' })).toBeVisible();
 });
 
-test('More opens the old Overview cards and keeps it in the address', async ({ page }) => {
+test('More opens the live-summary cards and keeps it in the address', async ({ page }) => {
   const vitals = page.getByText('Requests', { exact: true });
   test.skip(!(await vitals.isVisible().catch(() => false)), 'No traffic on this gateway: More is not shown.');
   const toggle = page.locator('.home-more-toggle');
@@ -49,4 +49,6 @@ test('More opens the old Overview cards and keeps it in the address', async ({ p
   await toggle.click();
   await expect(page).toHaveURL(/more=1/);
   await expect(page.locator('#home-more-body')).toBeVisible();
+  await expect(page.locator('#home-more-body .backends-card')).toBeVisible();
+  await expect(page.locator('#home-more-body .finops-card')).toHaveCount(0);
 });

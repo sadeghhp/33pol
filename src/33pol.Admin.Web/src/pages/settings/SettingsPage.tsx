@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useSearchParams } from '@solidjs/router';
+import { GatewayHealth } from '../../components/overview/OverviewCards';
 import { Button, Chip, Dialog } from '../../components/primitives';
 import { IconLogOut, IconRefresh } from '../../components/icons';
 import { connectedToolLines } from '../../domain/settingsView';
@@ -271,6 +272,9 @@ export default function SettingsPage() {
             <a href="/health/ready" target="_blank" rel="noopener">/health/ready</a>
           </p>
         </div>
+
+        {/* Gateway health and the audit trail, from the old Overview. */}
+        <GatewayHealth />
 
         <div class="card st-card" id="st-session">
           <h3>Your session</h3>

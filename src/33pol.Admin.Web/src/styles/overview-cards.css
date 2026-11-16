@@ -1,0 +1,8 @@
+/* The old Overview's cards on the pages that own their subjects (components/overview/OverviewCards.tsx).
+   The cards' own rules (hbars, backend rows, policy sections, FinOps tiles, …) are in app.css. */
+.ov-owned { display: grid; gap: var(--space-4); margin: var(--space-4) 0; }
+.ov-owned > .card + .card { margin-top: 0; }
+.ov-owned:empty { display: none; }
+#panel-logs-and-errors .policy-card { margin-bottom: var(--space-4); }
+#panel-tenants .key-hygiene-card { margin-top: var(--space-4); }
+.st-grid > .activity-card { grid-column: 1 / -1; }

@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { useNavigate, useParams, useSearchParams } from '@solidjs/router';
+import { KeyHygiene } from '../../components/overview/OverviewCards';
 import { Button, Chip, Drawer, Field, Segmented, Select } from '../../components/primitives';
 import { IconPlus, IconRefresh, IconSearch, IconUsers } from '../../components/icons';
 import { formatNum } from '../../domain/format';
@@ -427,6 +428,10 @@ export default function TenantsKeysPage() {
             </Show>
           </div>
         </div>
+        {/* Expiring and idle keys across every tenant, from the old Overview. */}
+        <Show when={operator()}>
+          <KeyHygiene navigate={navigate} />
+        </Show>
       </Show>
 
       <KeyDrawer
