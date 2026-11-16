@@ -15,6 +15,13 @@ const SOURCE_LABEL: Record<HomeAttentionRow['source'], string> = {
   balance: 'provider credit',
 };
 
+/** What the source chip means, on hover: a bare "gateway" chip read as a category nobody explained. */
+const SOURCE_TITLE: Record<HomeAttentionRow['source'], string> = {
+  gateway: "Raised by the gateway's own checks",
+  drift: 'Found by comparing the gateway with 40sotun, the GPU and model console',
+  balance: "Read from a paid provider's balance",
+};
+
 /**
  * "N things need you" at the top of Home (console redesign, phase 6). Each row has one primary
  * and one secondary action (domain/attention.ts): open a page or drawer, open 40sotun in a new
@@ -73,7 +80,10 @@ export function HomeAttention(props: {
                   <strong>{String(row.title ?? row.code ?? 'Notice')}</strong>
                   <span class="attention-detail">{String(row.message ?? row.detail ?? '')}</span>
                 </div>
-                <Chip tone={row.severity === 'critical' ? 'bad' : row.severity === 'warning' ? 'warn' : 'info'}>
+                <Chip
+                  tone={row.severity === 'critical' ? 'bad' : row.severity === 'warning' ? 'warn' : 'info'}
+                  title={SOURCE_TITLE[row.source]}
+                >
                   {SOURCE_LABEL[row.source]}
                 </Chip>
                 <Show when={!props.wallboard}>

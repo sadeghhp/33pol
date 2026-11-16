@@ -333,6 +333,8 @@ export default function TenantsKeysPage() {
                 {listRows().length === tenants.tenants().length
                   ? plural(listRows().length, 'tenant')
                   : `${formatNum(listRows().length)} of ${plural(tenants.tenants().length, 'tenant')}`}
+                {/* The badges' window, said once: "39 req" alone did not say over what. */}
+                <Show when={usageWindow()}>{(w) => <> · requests in the last {formatNum(w())} min</>}</Show>
               </p>
               <Show when={tenants.loading() && !tenants.loaded()}>
                 <p class="loading-hint">Loading tenants…</p>

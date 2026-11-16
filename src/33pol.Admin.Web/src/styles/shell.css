@@ -226,14 +226,45 @@
 .stat-tile-trend.tone-bad { color: var(--bad); }
 .stat-tile-trend.tone-info { color: var(--info); }
 
+/* --- Page skeleton (while a page's chunk loads) ------------------ */
+
+.page-skeleton { display: flex; flex-direction: column; gap: var(--space-3); }
+.page-skeleton .sk { display: block; border-radius: var(--r-md); background: var(--surface2); animation: sk-pulse 1.4s ease-in-out infinite; }
+.sk-eyebrow { width: 4rem; height: 0.7rem; }
+.sk-title { width: 14rem; height: 1.8rem; margin-bottom: var(--space-3); }
+.sk-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-3); }
+.page-skeleton .sk-tile { height: 5.5rem; border-radius: var(--r-lg); }
+.page-skeleton .sk-block { height: 18rem; border-radius: var(--r-lg); }
+@keyframes sk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .page-skeleton .sk { animation: none; } }
+
 /* --- Narrow screens ---------------------------------------------- */
 
 @media (max-width: 860px) {
-  .rail-group { margin-top: 0; flex-direction: row; flex-wrap: wrap; }
+  /* One row of sections that scrolls sideways, each named under its icon: a wrapped grid of bare
+     icons gave no way to tell Usage from Limits. The "Open in" links are desktop extras. */
+  .rail { flex-wrap: nowrap; }
+  .rail-top { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .rail-top::-webkit-scrollbar { display: none; }
+  .rail .brand-sub { display: none; }
+  .rail-group { margin-top: 0; flex-direction: row; flex-wrap: nowrap; flex: none; }
   .rail-group .rail-group-label { display: none; }
-  .rail-panels { margin-top: 0; padding-top: 0; border-top: none; }
-  .rail-nav .rail-link { width: auto; padding: 0 0.6rem; }
-  .rail-nav .rail-link span:not(.icon) { display: none; }
+  .rail-panels { display: none; }
+  .rail-nav .rail-link {
+    width: auto; min-height: 44px; padding: 2px 0.55rem;
+    flex-direction: column; justify-content: center; gap: 1px;
+    font-size: var(--text-2xs); white-space: nowrap;
+  }
+  .rail-nav .rail-link span:not(.icon) { display: inline; }
   .topbar-search-text { display: none; }
   .topbar-search { flex: 0 0 auto; }
+}
+
+@media (max-width: 560px) {
+  /* The top bar keeps search, the status chip, the counts, the tray and sign-out; the theme switch
+     and the key chip are on Settings → Your session. */
+  .topbar { gap: var(--space-2); }
+  .topbar .theme-switch,
+  .topbar .key-tag,
+  .topbar .hide-narrow { display: none; }
 }

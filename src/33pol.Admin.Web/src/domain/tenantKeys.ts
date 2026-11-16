@@ -18,6 +18,44 @@ export function keyDisplayName(row: Record<string, unknown>): string {
   return String(row.label || row.keyPrefix || row.id || '');
 }
 
+/** The part of a key's prefix that tells it apart: `sk-33pol-b25b7f1d02c` reads `b25b7f1d`. */
+export function shortKeyPrefix(prefix: unknown): string {
+  return String(prefix ?? '').replace(/^sk-33pol-/, '').replace(/^sk-/, '').slice(0, 8);
+}
+
+export interface KeyPickerOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * A key picker's options: name · tenant · prefix, active keys first and then by name, revoked ones
+ * at the end and marked. Three keys all labelled "Funds · funds" (and two "SRE · sre") could not be
+ * told apart; the prefix is what the Keys table shows beside the name too. Archived keys are left
+ * out unless `includeArchived`.
+ */
+export function keyPickerOptions(
+  rows: readonly Record<string, unknown>[],
+  opts: { withTenant?: boolean; includeArchived?: boolean } = {},
+): KeyPickerOption[] {
+  const withTenant = opts.withTenant ?? true;
+  return rows
+    .filter((r) => opts.includeArchived || keyStatusOf(r) !== 'archived')
+    .map((r) => {
+      const status = keyStatusOf(r);
+      const tenant = withTenant ? String(r.tenantSlug || r.tenantName || '') : '';
+      const prefix = r.label ? shortKeyPrefix(r.keyPrefix) : '';
+      const parts = [keyDisplayName(r), tenant, prefix].filter(Boolean);
+      return {
+        value: String(r.id ?? ''),
+        label: `${parts.join(' · ')}${status !== 'active' ? ` (${status})` : ''}`,
+        rank: status === 'active' ? 0 : 1,
+      };
+    })
+    .sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label))
+    .map(({ value, label }) => ({ value, label }));
+}
+
 export type KeyTableFilter = 'active' | 'revoked' | 'archived' | 'all';
 
 /**

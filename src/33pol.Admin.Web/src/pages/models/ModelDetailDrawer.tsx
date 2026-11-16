@@ -14,7 +14,7 @@ import {
   type BackendRow,
   type CatalogRow,
 } from '../../domain/modelsCatalog';
-import { formatModelPrice, isPaidProvider, providerName } from '../../domain/routingModels';
+import { isPaidProvider, providerName } from '../../domain/routingModels';
 import { useAccessMatrixStore } from '../../stores/accessMatrix';
 import {
   backendStateChangeId,
@@ -94,7 +94,7 @@ function Body(props: { row: CatalogRow; allBackends: BackendRow[]; feed: Feed; a
       </div>
 
       <dl class="mg-facts">
-        <div><dt>Price in/out (1M tokens)</dt><dd>{m().pricing ? formatModelPrice(m().pricing) : props.row.paid ? 'no price: recorded as free' : 'no price'}</dd></div>
+        <div><dt>Price</dt><dd>{m().pricing ? `${props.row.price}${props.row.price.includes(' / 1M ') ? '' : ' per 1M tokens in/out'}` : props.row.paid ? 'no price: recorded as free' : 'no price'}</dd></div>
         <div><dt>Context</dt><dd>{m().maxContextLength ? `${formatNum(m().maxContextLength)} tokens` : '—'}</dd></div>
         <div><dt>Aliases</dt><dd>{m().aliases.join(', ') || '—'}</dd></div>
         <div><dt>Listed</dt><dd>{m().publicAccess ? 'Public in /v1/models' : 'Key required'}</dd></div>

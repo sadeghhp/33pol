@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOrigin, connectedToolLines, corsDiff, corsDirty, corsEffect, normalizeLogsHistory } from './settingsView';
+import { checkOrigin, connectedToolLines, corsDiff, corsDirty, corsEffect, normalizeLogsHistory, originRisk } from './settingsView';
 
 describe('checkOrigin', () => {
   it('accepts scheme, host and port and cleans them', () => {
@@ -81,5 +81,19 @@ describe('connectedToolLines', () => {
     expect(byId(connectedToolLines({ ...base, sotun40: { deployed: true, access: 'refused' } })).sotun40.tone).toBe('warn');
     const err = byId(connectedToolLines({ ...base, sotun40: { deployed: true, access: 'error', lastError: 'boom' } })).sotun40;
     expect(err).toMatchObject({ state: 'error', detail: 'boom' });
+  });
+});
+
+describe('originRisk', () => {
+  it('flagsWildcardsLocalhostAndPlainHttp', () => {
+    expect(originRisk('https://*.github.io')).toContain('github.io');
+    expect(originRisk('http://localhost:5173')).toContain('developer machine');
+    expect(originRisk('http://127.0.0.1:3000')).toContain('developer machine');
+    expect(originRisk('http://app.example.com')).toContain('Plain http');
+  });
+
+  it('passesAnOrdinaryHttpsOrigin', () => {
+    expect(originRisk('https://sadeghhp.github.io')).toBe('');
+    expect(originRisk('https://app.example.com:8443')).toBe('');
   });
 });

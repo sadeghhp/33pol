@@ -109,10 +109,15 @@ export function connectionOf(p: ProviderOverview): { state: ConnectionState; lab
     };
   }
   if (!p.keyConfigured) {
+    // A provider nobody uses yet has simply not been set up: a red banner on it (OpenAI on gpu1)
+    // read as an outage. It turns red once a model or a tenant depends on it.
+    const inUse = p.modelCount > 0 || p.openTenantCount > 0;
     return {
-      state: 'fail',
-      label: 'No key',
-      detail: `Set ${p.envVar} on the gateway, or store a key under Settings.`,
+      state: inUse ? 'fail' : 'muted',
+      label: inUse ? 'No key' : 'No key · not set up',
+      detail: inUse
+        ? `Set ${p.envVar} on the gateway, or store a key under Settings.`
+        : `Not set up. To use it, set ${p.envVar} on the gateway or store a key under Settings.`,
     };
   }
   if (!p.supportsBalance) {

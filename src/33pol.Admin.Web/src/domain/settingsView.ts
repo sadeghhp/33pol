@@ -29,6 +29,23 @@ export function checkOrigin(raw: string): { origin: string } | { error: string }
   return { origin: url.origin };
 }
 
+/**
+ * Why an allowed origin is risky in Production, or '' when it is not. A host wildcard lets any site
+ * under it call `/v1/*` from a visitor's browser (`*.github.io` is every GitHub Pages site, anyone's);
+ * a plain-http or localhost origin is a developer's machine, not an app users reach.
+ */
+export function originRisk(origin: string): string {
+  const host = origin.replace(/^[a-z]+:\/\//i, '').replace(/:\d+$/, '').toLowerCase();
+  if (host.includes('*')) {
+    return `Any site under ${host.replace(/^\*\./, '')} can call the API from a browser, including sites you do not control.`;
+  }
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost')) {
+    return 'A developer machine: whatever runs on this port on any visitor\'s computer may call the API.';
+  }
+  if (/^http:\/\//i.test(origin)) return 'Plain http: the page and the key it sends can be read and changed on the way.';
+  return '';
+}
+
 export interface CorsDiff {
   added: string[];
   removed: string[];

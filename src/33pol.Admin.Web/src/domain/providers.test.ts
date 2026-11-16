@@ -96,8 +96,15 @@ describe('connectionOf', () => {
     expect(connectionOf(provider()).state).toBe('ok');
   });
 
-  it('names the variable to set when there is no key', () => {
+  it('is quiet about a provider nobody uses yet and has no key for', () => {
     const c = connectionOf(provider({ keyConfigured: false, keySource: 'none', balance: null }));
+    expect(c.state).toBe('muted');
+    expect(c.label).toBe('No key · not set up');
+    expect(c.detail).toContain('OPENROUTER_API_KEY');
+  });
+
+  it('names the variable to set when a model or tenant needs the missing key', () => {
+    const c = connectionOf(provider({ keyConfigured: false, keySource: 'none', balance: null, modelCount: 2 }));
     expect(c.state).toBe('fail');
     expect(c.detail).toContain('OPENROUTER_API_KEY');
   });

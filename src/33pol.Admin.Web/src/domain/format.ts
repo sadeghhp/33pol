@@ -4,19 +4,29 @@ export function formatNum(n: unknown): string {
   return x.toLocaleString();
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * A moment in the browser's time zone as `2026-11-16 16:33:43`: 24-hour and year-first, the same
+ * on every page and in every locale. `toLocaleString()` gave `11/16/2026, 4:33:43 PM` on Logs while
+ * the live tail read `16:33:48`, and it wrapped onto two lines in a table cell.
+ */
 export function formatTime(iso: unknown): string {
   if (!iso) return '—';
-  try {
-    return new Date(String(iso)).toLocaleString();
-  } catch {
-    return String(iso);
-  }
+  const d = new Date(String(iso));
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return (
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ` +
+    `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+  );
 }
 
 /**
- * Money on the Usage page. null/undefined is "not priced" and renders as a dash — it must not
- * collapse into $0.00, which is what a free request costs. Sub-cent amounts keep three
- * significant digits so a $0.0000014 event is distinguishable from zero.
+ * Money. null/undefined is "not priced" and renders as a dash — it must not collapse into $0.00,
+ * which is what a free request costs. Sub-cent amounts keep three significant digits so a
+ * $0.0000014 event is distinguishable from zero. A dollar or more is shown in cents ($725.80, not
+ * $725.8016): a balance or a total is read, not reconciled to a hundredth of a cent. Under a dollar
+ * keeps up to four places, which one request's cost needs.
  */
 export function formatCost(value: unknown, currency?: string): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -25,6 +35,9 @@ export function formatCost(value: unknown, currency?: string): string {
   const opts: Intl.NumberFormatOptions = { style: 'currency', currency: currency || 'USD' };
   if (n !== 0 && Math.abs(n) < 0.01) {
     opts.maximumSignificantDigits = 3;
+  } else if (Math.abs(n) >= 1) {
+    opts.minimumFractionDigits = 2;
+    opts.maximumFractionDigits = 2;
   } else {
     opts.minimumFractionDigits = 2;
     opts.maximumFractionDigits = 4;

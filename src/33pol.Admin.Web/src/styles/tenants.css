@@ -26,11 +26,20 @@ td.num .tn-sub { display: inline; }
 .tn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem var(--space-3); }
 .tn-meta code { font-family: var(--font-mono); font-size: 0.95em; padding: 0.05rem 0.35rem; border-radius: var(--r-xs); background: var(--surface2); color: var(--text); }
 
-.t-tenant-keys { table-layout: fixed; min-width: 56rem; }
+.t-tenant-keys { table-layout: fixed; min-width: 52rem; }
 .t-tenant-keys td { vertical-align: middle; }
 .t-tenant-keys .cell-select { width: 2.5rem; }
-.tn-col-key { width: 26%; }
-.tn-col-own { width: 24%; } .tn-col-used { width: 13.5rem; }
+/* Every column has a share (TenantPanel's colgroup); the table scrolls inside its frame below
+   52rem rather than crushing a column, and a header never breaks inside a word. */
+.t-tenant-keys .tn-c-select { width: 2.5rem; }
+.t-tenant-keys .tn-c-key { width: 23%; }
+.t-tenant-keys .tn-c-who { width: 17%; }
+.t-tenant-keys .tn-c-models { width: 13%; }
+.t-tenant-keys .tn-c-own { width: 17%; }
+.t-tenant-keys .tn-c-month { width: 11%; }
+.t-tenant-keys .tn-c-used { width: 10.5rem; }
+.t-tenant-keys th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-tenant-keys td.tn-col-own { overflow: hidden; text-overflow: ellipsis; }
 .t-tenant-keys .cell-actions { width: 7rem; }
 .t-tenant-keys tr.off .tn-name { color: var(--muted); font-weight: var(--fw-normal); }
 
@@ -71,11 +80,13 @@ td.num .tn-sub { display: inline; }
    ================================================================ */
 
 .tk-layout {
-  display: grid; grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
-  gap: var(--space-5); align-items: start;
+  display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+  gap: var(--space-4); align-items: start;
 }
 .tk-layout.is-single { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 960px) { .tk-layout { grid-template-columns: minmax(0, 1fr); } }
+/* Below this the keys table no longer fits beside the tenant list, so the list goes on top. */
+@media (max-width: 1180px) { .tk-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1180px) { .tk-list { position: static; max-height: 18rem; } }
 
 .tk-list { position: sticky; top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); max-height: calc(100vh - 8rem); overflow: auto; }
 .tk-list .filter-field { width: 100%; }

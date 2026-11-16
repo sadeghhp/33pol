@@ -46,6 +46,33 @@ fewer, larger pages. See `docs/admin-ui.md` and `docs/console-redesign-plan-2026
   exports are deleted. A tenant's own admin key still sees only Tenants and keys, Limits and Usage
   and cost, for its own tenant.
 
+### Admin console — fixes from a walk through the redesign on gpu1
+
+- **Usage and cost** splits the range's cost into what paid providers bill and what self-hosted
+  models cost at their internal rate card, so the total no longer reads as a bill. An empty chart
+  is not drawn while a report loads, and pages show a skeleton while their code loads.
+- **Tables**: the Keys, Models, live tail and error tables give the free-text columns room, a
+  header never breaks inside a word, and timestamps read `2026-11-16 16:33:43` on every page.
+  Amounts of a dollar or more show cents only; a reply of fewer than 5 tokens shows no tok/s.
+- **Models**: speech prices read per million audio seconds or characters; a paid model's action
+  reads Disable/Enable; "Requests, 24 h" says "since restart" when the gateway has been up less
+  than a day (the window is in memory).
+- **Key pickers** show the key's prefix beside its name, active keys first. The Keys heading counts
+  active and revoked keys apart.
+- **Logs and errors**: the refusals card says which numbers are running totals and which cover the
+  last hour, names `authfail:` and `anon:` buckets as failed sign-ins and keyless callers, and its
+  text no longer says model refusals are missing from the error groups. ASP.NET request-log lines
+  read `POST /v1/chat/completions → 500 in 33 ms`.
+- **Settings** marks wildcard, localhost and plain-http CORS origins as risky in Production.
+- **Quieter controls**: Clear and Clear all are grey until hovered (they still ask first), Reload
+  config from disk is no longer the primary button, Revoke selected is red only once a key is ticked,
+  and an unused provider with no key is "not set up" rather than a red error.
+- **Small screens**: the rail is one scrolling row with labels, the top bar drops the theme switch
+  and key chip, and Home's alerts and toolbar wrap instead of widening the page.
+- The top bar's error count says it is a running total; the sign-in field fills its card again
+  (it shared a class name with a grid row); the GPU strip says how many GPUs are busy, not only
+  loaded.
+
 ### Logs — who sent a request, and stopped models named as such
 
 - **The `inference_request` line ends with `client`, `forwarded_for` and `user_agent`**: the

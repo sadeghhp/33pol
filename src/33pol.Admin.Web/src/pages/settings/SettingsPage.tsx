@@ -3,8 +3,8 @@ import { useNavigate, useSearchParams } from '@solidjs/router';
 import { GatewayHealth } from '../../components/overview/OverviewCards';
 import { Button, Chip, Dialog } from '../../components/primitives';
 import { IconLogOut, IconRefresh } from '../../components/icons';
-import { connectedToolLines } from '../../domain/settingsView';
-import { formatTime } from '../../domain/format';
+import { connectedToolLines, originRisk } from '../../domain/settingsView';
+import { formatTime, plural } from '../../domain/format';
 import { clearSession, keyPrefix, verifyConnection } from '../../stores/auth';
 import { useChangesStore } from '../../stores/changes';
 import { useConnectedTools } from '../../stores/connectedTools';
@@ -172,11 +172,13 @@ export default function SettingsPage() {
             registry changes made through the API are kept.
           </p>
           <div class="st-actions">
-            <Button size="sm" onClick={() => setReloadConfirm(true)} disabled={store.phase() === 'loading'}>
-              <span class="icon"><IconRefresh /></span> Reload config from disk
-            </Button>
+            {/* The safe action first and as the primary look; reloading changes routing at once, so it is
+                the secondary button and asks before it acts. */}
             <Button variant="secondary" size="sm" onClick={() => void store.load({ force: true })} disabled={store.phase() === 'loading'}>
               Refresh status
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setReloadConfirm(true)} disabled={store.phase() === 'loading'}>
+              <span class="icon"><IconRefresh /></span> Reload config from disk…
             </Button>
           </div>
         </div>
@@ -199,9 +201,14 @@ export default function SettingsPage() {
                 <For each={cors.origins() ?? []}>
                   {(origin) => {
                     const added = () => !(cors.saved() ?? []).includes(origin);
+                    const risk = originRisk(origin);
                     return (
                       <li>
-                        <Chip mono tone={added() ? 'accent' : 'neutral'} title={added() ? 'Added; waits in the change tray' : undefined}>
+                        <Chip
+                          mono
+                          tone={risk ? 'warn' : added() ? 'accent' : 'neutral'}
+                          title={[risk, added() ? 'Added; waits in the change tray' : ''].filter(Boolean).join(' ') || undefined}
+                        >
                           {origin}
                           <button
                             type="button"
@@ -217,6 +224,16 @@ export default function SettingsPage() {
                   }}
                 </For>
               </ul>
+            </Show>
+            {/* Production allowed https://*.github.io and five localhost ports; nothing on the page said
+                what that opens up. */}
+            <Show when={(cors.origins() ?? []).some((o) => originRisk(o))}>
+              <p class="notice warn st-cors-risk" role="status">
+                {plural((cors.origins() ?? []).filter((o) => originRisk(o)).length, 'origin')} in amber{' '}
+                {(cors.origins() ?? []).filter((o) => originRisk(o)).length === 1 ? 'is' : 'are'} risky in Production: a
+                wildcard lets any site under that domain call the API from a browser, and localhost or plain-http
+                origins belong to a developer's machine. Hover an origin for why; remove the ones no live app needs.
+              </p>
             </Show>
             <Show when={(cors.saved() ?? []).some((o) => !(cors.origins() ?? []).includes(o))}>
               <p class="hint st-removed">

@@ -256,7 +256,14 @@ export function TenantPanel(props: TenantPanelProps) {
 
       <section id="tk-section-keys" class="tk-section" aria-labelledby="tk-keys-title">
         <div class="tk-section-head">
-          <h3 id="tk-keys-title">Keys <span class="tn-sub">{formatNum(props.keys.length)}</span></h3>
+          {/* The tenant list counts active keys; saying "17" here beside its "13 keys" read as a bug. */}
+          <h3 id="tk-keys-title">
+            Keys{' '}
+            <span class="tn-sub">
+              {formatNum(activeKeys())} active
+              <Show when={props.keys.length > activeKeys()}> · {formatNum(props.keys.length - activeKeys())} revoked or archived</Show>
+            </span>
+          </h3>
           <span class="spacer" />
           <Button onClick={openCreateKey}>
             <span class="icon"><IconPlus /></span> New key
@@ -281,7 +288,12 @@ export function TenantPanel(props: TenantPanelProps) {
             />
           </label>
           <span class="spacer" />
-          <Button variant="danger" onClick={() => setRevokeOpen(true)} disabled={selected().size === 0}>
+          {/* Red only once something is ticked: a disabled red button was the loudest thing on the page. */}
+          <Button
+            variant={selected().size > 0 ? 'danger' : 'secondary'}
+            onClick={() => setRevokeOpen(true)}
+            disabled={selected().size === 0}
+          >
             <span class="icon"><IconShieldOff /></span> Revoke selected ({selected().size})
           </Button>
           <Show when={props.operator}>
@@ -297,6 +309,12 @@ export function TenantPanel(props: TenantPanelProps) {
 
         <div class="table-wrap">
           <table class="data-table t-tenant-keys">
+            {/* Shares for every column: with only Key and Own limit sized, the rest were squeezed until
+                "Assignee · cost center" broke into four lines and "Models" into "MODE LS". */}
+            <colgroup>
+              <col class="tn-c-select" /><col class="tn-c-key" /><col class="tn-c-who" /><col class="tn-c-models" />
+              <col class="tn-c-own" /><col class="tn-c-month" /><col class="tn-c-used" />
+            </colgroup>
             <thead>
               <tr>
                 <th class="cell-select"><span class="sr-only">Select</span></th>

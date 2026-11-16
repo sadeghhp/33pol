@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activityRows,
+  nameSubject,
   ago,
   backendRows,
   backendsHealth,
@@ -133,7 +134,7 @@ describe('policy pressure', () => {
 
   it('namesTenantsBySlugInsteadOfId', () => {
     const view = policyView(summary, policyBody, tenantSlugs(policyBody, null));
-    expect(view.tenantBars.map((r) => r.label)).toEqual(['personal-keys', 'authfail:172.18.0.3']);
+    expect(view.tenantBars.map((r) => r.label)).toEqual(['personal-keys', 'failed sign-ins from 172.18.0.3']);
     expect(view.grantDenialBars[0].label).toBe('personal-keys → Gemma-4-31B-IT');
     expect(view.reasonBars.map((r) => r.label)).toEqual(['model not granted', 'rate limit']);
   });
@@ -290,5 +291,14 @@ describe('activity, tenants, control plane', () => {
 
     const failed = controlPlaneStats({ lastBackup: { attemptedAtUtc: '2026-10-10T02:15:02Z', succeeded: false, error: 'disk full' } }, null, NOW);
     expect(failed.find((s) => s.key === 'backup')).toMatchObject({ value: 'failed', cls: 'is-error', title: 'disk full' });
+  });
+});
+
+describe('nameSubject', () => {
+  it('namesTheLimiterBucketsThatAreNotTenants', () => {
+    const slugs = new Map([['t1', 'easy']]);
+    expect(nameSubject('authfail:172.18.0.7', slugs)).toBe('failed sign-ins from 172.18.0.7');
+    expect(nameSubject('anon:10.0.0.0/24', slugs)).toBe('no key, from 10.0.0.0/24');
+    expect(nameSubject('t1|model-a', slugs)).toBe('easy → model-a');
   });
 });

@@ -44,10 +44,11 @@ export function AuthGate(props: AuthGateProps) {
           </div>
         </div>
         <p class="lede">
-          Sign in with an Admin API key. It's stored in this browser only (localStorage) — use a private window on shared machines.
+          Sign in with an Admin API key: an operator key, or your tenant's own admin key. It is saved in this browser only, so
+          use a private window on a shared computer.
         </p>
         <label for="gate-apiKey">Admin API key</label>
-        <div class="key-row">
+        <div class="key-input-row">
           <input
             id="gate-apiKey"
             type={showKey() ? 'text' : 'password'}

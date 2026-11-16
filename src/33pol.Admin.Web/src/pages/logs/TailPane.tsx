@@ -3,6 +3,7 @@ import { holdAutoRefresh, setLogsAutoRefresh } from '../../stores/connection';
 import { Button, Chip, Dialog, levelTone } from '../../components/primitives';
 import { IconCopy, IconFileText, IconHistory, IconLightbulb, IconRefresh, IconTrash } from '../../components/icons';
 import { formatNum, formatTime } from '../../domain/format';
+import { logLineView } from '../../domain/logLine';
 import { pushToast } from '../../stores/auth';
 import { activateLogsPage, clearLogs, disposeLogsPage, useLogsStore, type LogRow } from '../../stores/logs';
 
@@ -100,7 +101,8 @@ export function TailPane(props: { onTrace: (requestId: string) => void; historyO
         <Button variant="secondary" onClick={() => store.load({ force: true })} disabled={loading()}>
           <span class="icon"><IconRefresh /></span> Refresh
         </Button>
-        <Button variant="danger" onClick={() => setConfirmClear(true)} disabled={loading() || !hasLogs()}>
+        <span class="toolbar-sep" aria-hidden="true" />
+        <Button variant="ghost" class="is-destructive" onClick={() => setConfirmClear(true)} disabled={loading() || !hasLogs()}>
           <span class="icon"><IconTrash /></span> Clear
         </Button>
       </div>
@@ -147,15 +149,15 @@ export function TailPane(props: { onTrace: (requestId: string) => void; historyO
                         }
                       }}
                     >
-                      <td>{formatTime(row().lastTimestampUtc || row().timestampUtc)}</td>
+                      <td class="cell-time">{formatTime(row().lastTimestampUtc || row().timestampUtc)}</td>
                       <td>
                         <Chip tone={levelTone(String(row().level ?? ''))}>{String(row().level ?? '')}</Chip>
                         <Show when={Number(row().repeats) > 1}>
                           <Chip title="Identical events collapsed into this row">×{row().repeats}</Chip>
                         </Show>
                       </td>
-                      <td class="col-truncate" title={String(row().category ?? '')}>{String(row().category ?? '')}</td>
-                      <td class="col-truncate" title={String(row().message ?? '')}>{String(row().message ?? '')}</td>
+                      <td class="col-truncate" title={String(row().category ?? '')}>{logLineView(row().category, row().message).source}</td>
+                      <td class="col-truncate" title={String(row().message ?? '')}>{logLineView(row().category, row().message).message}</td>
                       <td class="col-truncate" title={row().modelId ?? ''}>{row().modelId ?? '—'}</td>
                     </tr>
                     <Show when={expanded()}>
