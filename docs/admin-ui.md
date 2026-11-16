@@ -39,17 +39,17 @@ assets are self-hosted fonts only (Alpine is not published).
 4. The key is persisted in **`localStorage`** under `33pol-admin-key` — only after the gateway has accepted it. A candidate key from **Connect** / **Change key** is verified first (`GET /admin/api/config/status` with the candidate in the header); a rejected candidate is reported and the previous working key stays in place.
 5. **Invalid key** is set only by a `401`. A transient failure of the periodic session check (network blip, 5xx) marks the session *degraded* and keeps polling so the page recovers on its own.
 
-**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home is Overview; Logs and errors is Errors and Logs; Models and GPUs has its own page (phase 3); Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
+**Rail and top bar (console redesign, phase 0, 2026-11-16).** The rail groups seven sections: **Watch** (Home, Logs and errors), **Configure** (Models and GPUs, Tenants and keys, Limits), **Money** (Usage and cost), **Gateway** (Settings), then **Open in** (Grafana, Prometheus, Logs dashboard, 40sotun, each shown under the rules below). Until a section's own page is built it opens today's pages, and a row of tabs over the page lists them when there is more than one: Home has its own page (phase 6); Logs and errors is Errors and Logs; Models and GPUs has its own page (phase 3); Tenants and keys is Tenants, API keys and Access grid; Limits is Rate limits (a tenant's own admin key gets its read-only Limits instead). Each section also has an address that leads there, query kept: `#/home`, `#/logs-and-errors`, `#/models-and-gpus`, `#/tenants-and-keys`, `#/all-limits` (`#/usage` and `#/settings` are already the section's page). Every older hash below still opens its page. The top bar holds a search button (not wired yet), the change tray's place, the live badge and vitals, the theme switch (Light, the default; Dark; Match system) and a key chip with the key prefix and "Operator" or the tenant's name. Colours come from `src/styles/tokens.css` (Autumn and Autumn Ember); the older CSS variables are mapped onto them.
 
 **Tenants and keys (console redesign, phase 2, 2026-11-16).** The section is now one page, for an operator and for a tenant's own admin key alike (see the table below); it has no tabs over it. `#/tenants-and-keys` opens it. The old addresses redirect into it with their filters kept: `#/keys` → `#/tenants`, `#/keys?tenant=<id>` → `#/tenants/<id>`, `#/access?…` → `#/tenants?view=grid&…`.
 
-**Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` redirect to **Models and GPUs** (`#/models-and-gpus`, the provider's drawer for the last). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. The Overview carries its own state in the hash too — `#/dashboard?window=5m&wall=1` (trailing window, wallboard mode) — so a view can be bookmarked and survives back/forward.
+**Navigation:** Sidebar sections use URL hash (`#/dashboard`, `#/usage`, `#/routing`, `#/keys`, `#/access`, `#/logs`, `#/errors`, `#/settings`) and `sessionStorage` for the last tab. Legacy hashes `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` redirect to **Models and GPUs** (`#/models-and-gpus`, the provider's drawer for the last). The Errors tab also accepts filters in the hash — `#/errors?model=gpt-4o&status=502&code=upstream_error&range=24h` — which is how the Overview tile and the errors-by-model bars deep-link into it. Home carries its own state in the hash too — `#/dashboard?window=5m&wall=1&more=1` (trailing window, wallboard mode, More open; `#/home` leads there with the query kept) — so a view can be bookmarked and survives back/forward.
 
 ## Information architecture
 
 | Section | Hash | Content |
 |---------|------|---------|
-| Overview | `#/dashboard` | Attention list, windowed vitals (requests, errors, latency p95, TTFT p95, in flight) with server-side sparklines, control-plane strip, backends & health, policy pressure, FinOps, per-model table, recent activity, tenants & keys, live tail with filters/pause/pin — pushed over SSE, 2s poll as fallback, slow cards polled every 30s |
+| Home | `#/dashboard` (`#/home`) | "N things need you" (the gateway's attention items, 40sotun drift, low provider credit), each with a primary and a secondary action; windowed vitals (requests, errors, latency p95, TTFT p95, in flight) with server-side sparklines; GPU strip from 40sotun; live tail with filters/pause/pin, in-flight rows and request detail — pushed over SSE, 2s poll as fallback; "Why was a request refused?"; the old Overview cards under **More**, slow cards polled every 30s |
 | Usage | `#/usage` | Date presets, cost center / API key filters, rollups, enriched billing events, forecast, export |
 | Models and GPUs | `#/models-and-gpus` | Three tabs: **Models** (every self-hosted and paid model in one table, with its model drawer), **Paid providers** (one card per provider, with its drawer) and **GPUs** (from 40sotun). See "Models and GPUs" below. `#/routing`, `#/models`, `#/backends`, `#/providers` and `#/providers/<id>` lead here, filters kept. Operator only |
 | Tenants and keys | `#/tenants`, `#/tenants/<id>`, `?key=<id>`, `?view=grid` | One page since the redesign's phase 2 (2026-11-16); the old **Tenants**, **API keys** and **Access grid** pages are gone and their addresses lead here (see below). **By tenant** (the default view): the tenant list on the left (search by name, slug, plan or cost center; the operator tenant first; a badge per tenant with its requests and refusals in the live usage window; **New tenant**), and the tenant on the right. The tenant shows a summary (the shared limit and where it comes from, current use with a bar of the busiest minute against the shared rate, month to date requests and cost added up over its keys, refusals by a limit), its **keys** (label and prefix, assignee and cost center, how many models each may call from the access grid, its own limit, this month, last used; show Active, Revoked, Archived or All; search; tick keys to **Revoke selected** or **Move to another tenant**; **New key**), its **model list** (all self-hosted models or chosen ones, and the paid providers opened for it) and its **limits** (the shared limit, **Give this tenant its own limit**, **Add a limit** for the tenant or one key, and every rule naming the tenant or its keys, edited in the Rate limits drawers; a link to Rate limits). Old links with `?tab=keys`, `?tab=limits` or `?tab=access` scroll to that part. A key opens in the **key drawer**: its details (label, assignee, cost center, description), model access and provider switches with caps, a check of one model, its own limit, **View usage**, **Rotate** (operator only), **Revoke**, **Archive** / **Restore**, and **Delete permanently** for a key that never served a request. Edits to the details and the access are staged in the change tray as they are typed, each with a sentence of what saving does ("After saving, bv-analytics can call 4 chosen models."); the drawer says how many of the key's changes wait in the tray. Revoke and delete happen at once, behind a confirmation in the drawer (delete asks for the key's prefix). The open key is in the address as `?key=<id>`. **Access grid** (`?view=grid`): every key against every model, as the gateway would answer each pair now: ✓ allowed, or the first check that refused it (**P** provider closed, **T** not on the tenant's list, **K** not on the key's list, **S** model stopped), with a summary row per tenant. A cell opens the key drawer at that pair: the checks in the order the gateway runs them, the list entry that decided, and the part of the drawer that changes the answer (the key's providers or models, highlighted), or a button to the tenant's model list or Routing. Search a tenant, key, assignee or model (a model narrows the columns), filter by provider and outcome, show revoked and expired keys; the filters live in the hash (`#/tenants?view=grid&q=gpt&only=refused&provider=openrouter&inactive=1`). An Operator key sees every tenant: one `GET /admin/api/keys` and one `GET /admin/api/access/matrix` per tenant, each with `X-33pol-Tenant` |
@@ -266,7 +266,7 @@ GET requests retry once on network failure. Usage export uses `downloadBlob` wit
 
 | Section | Endpoints |
 |---------|-----------|
-| Overview | `GET /admin/api/live?limit=25` (SSE; falls back to `GET /admin/api/summary` + `GET /admin/api/requests?limit=25`), `GET /health/live`, `GET /health/ready`; slow sections every 30s: `GET /admin/api/overview/finops`, `/policy`, `/control-plane`, `/activity?limit=20`, `/tenants`, `/rate-limits` (all Operator; `?refresh=true` bypasses the 15s server memo; `204` when the gateway has no such data — for `/rate-limits`, only when it has no usage tracker) |
+| Home | `GET /admin/api/live?limit=25` (SSE; falls back to `GET /admin/api/summary` + `GET /admin/api/requests?limit=25`), `GET /health/live`, `GET /health/ready`; slow sections every 30s: `GET /admin/api/overview/finops`, `/policy`, `/control-plane`, `/activity?limit=20`, `/tenants`, `/rate-limits` (all Operator; `?refresh=true` bypasses the 15s server memo; `204` when the gateway has no such data — for `/rate-limits`, only when it has no usage tracker); `GET /admin/api/providers` (low credit, every 5 min); `GET /admin/api/access/check?keyId=&model=` with `X-33pol-Tenant` (the refusal check); 40sotun `nodes`, `serving`, `inventory` and `GET /admin/api/backends` (GPU strip and drift, only when 40sotun is shown) |
 | Usage | `GET /admin/api/usage?costCenter=&modelId=`, `/usage/events?apiKeyId=&costCenter=&modelId=`, `/usage/keys?modelId=` (per-key share), `/usage/forecast`, `GET /usage/export` |
 | Models and GPUs — Models | `GET/POST/PATCH/DELETE /admin/api/models` (write body: `{ model, apiKey?, clearApiKey? }`; GET returns `{ model, hasUpstreamCredential }`), `POST /admin/api/models/{id}/stop` and `/start` (take a route out of service / put it back), `POST /admin/api/models/{id}/test` (type-specific health check) |
 | Models and GPUs — Backends | `GET /admin/api/backends` (one row per backend of each model, with `backend`, `priority`, `provider`, `maxContextLength`, `inFlight`), `POST /admin/api/models/{id}/backends/{name}/stop`, `/start` and `/test`; requests per model from `GET /admin/api/summary` (`windows[24h].perModel`); GPUs from 40sotun (`/admin/40sotun/api/nodes`, `/serving`, `/inventory`, read only). See `docs/multi-backend-models.md` |
@@ -572,9 +572,18 @@ When the gateway runs in Docker, upstream URLs must use `http://host.docker.inte
       no phantom spike on the error-rate sparkline, and the counts stay zero after a gateway restart
 - [ ] Sign out clears session; Escape closes drawer/modal
 
-## Overview
+## Home
 
-The Overview is the operator's first stop, so it answers "is something wrong *now*?" before "how much has happened?". Everything on it is tolerant of an older gateway: a summary without the new sections falls back to the lifetime counters, labelled **lifetime**, and hides the cards it cannot fill.
+Home (console redesign, phase 6; `src/pages/home/HomePage.tsx`, replacing the Overview page) is the operator's first stop, so it answers "is something wrong *now*?" before "how much has happened?". Its address is `#/dashboard`; `#/home` leads there with its query kept. Operator only: a tenant's own admin key is sent to Usage and cost. Top to bottom:
+
+1. **"N things need you"** (below).
+2. The **vitals** with their sparklines and the window picker.
+3. **GPUs right now**, one bar per GPU from 40sotun, coloured by health; any bar opens **Models and GPUs › GPUs**. Hidden when 40sotun is not deployed, or the key is not an operator's, or the hub refused it.
+4. The **live tail** (below), unchanged.
+5. **Why was a request refused?** (below).
+6. **More**: every card of the old Overview, closed by default (`?more=1` opens it; the wallboard always shows it). See *Cards* for where each should end up.
+
+Everything on it is tolerant of an older gateway: a summary without the new sections falls back to the lifetime counters, labelled **lifetime**, and hides the cards it cannot fill.
 
 ### Time windows
 
@@ -582,24 +591,39 @@ The picker in the page header selects a trailing window (`1m`, `5m`, `1h`, `24h`
 
 Latency is shown as **p95** (p50/p99 in the foot) rather than the lifetime mean, and **TTFT p95** (time to first token, streaming responses only) has its own tile.
 
-### Attention
+### Attention ("N things need you")
 
-The banner under the header lists conditions the gateway itself judges worth an operator, ranked critical → warning → info, each with an **Open** link to the page that fixes it and a per-session **Dismiss**. The rules and thresholds mirror the Prometheus rules in `deploy/prometheus/alerts/` (see [observability.md](observability.md#alerts)) and are configured under `Gateway:Overview:Attention`. A condition is listed only after it has held for the rule's `for` duration, and `since` is the first observation. Items derived from the slow sections (budgets, reconciliation, keys) can lag by the 15s memo.
+The card under the header lists what needs the operator, ranked critical → warning → info, with a per-session **Dismiss** (`sessionStorage`). It joins three lists (`homeAttention` in `src/domain/attention.ts`):
+
+- **The gateway's own items** (`summary.attention`). Each gets a primary and a secondary action: the backend items open the model's drawer and the model's errors; budgets and quotas open Usage and the tenant; unpriced models open Models and GPUs and Usage; an item with no link offers Dismiss and Errors. Old links to Routing and Keys open Models and GPUs and Tenants and keys.
+- **Drift** between 40sotun and the gateway's routing (`domain/drift.ts`), only while 40sotun is shown: a model whose inventory, servers and routes disagree (critical when a route reaches nothing), a host that did not answer the hub, inventory files the hub could not read. Primary: the model's drawer (or the GPUs tab). Secondary: **Stage start** when the gateway's backend is stopped (staged in the change tray, saved from there), else the GPUs tab or 40sotun in a new tab. "Routes elsewhere" is information and is not listed.
+- **Low provider credit**: a paid provider whose remaining balance is under its warning level (`lowBalanceUsd`); critical at zero. Primary: the provider's drawer. Secondary: Usage and cost. Read from `GET /admin/api/providers` on load and every 5 minutes.
+
+On the wallboard every row is shown, dismissed or not, with no buttons.
+
+The gateway's rules and thresholds mirror the Prometheus rules in `deploy/prometheus/alerts/` (see [observability.md](observability.md#alerts)) and are configured under `Gateway:Overview:Attention`. A condition is listed only after it has held for the rule's `for` duration, and `since` is the first observation. Items derived from the slow sections (budgets, reconciliation, keys) can lag by the 15s memo.
 
 ### Cards
 
-| Card | Source | What it answers |
-|---|---|---|
-| Control-plane strip | summary `controlPlane` + `/overview/control-plane` | uptime, config last reload, secret verification, last backup, DB size, process memory, usage-writer backlog |
-| Backends & health | summary `backends` | probe result and *since when*, circuit state (closed / half-open / OPEN), bulkhead occupancy, 5-minute error rate and p95 per model |
-| Policy pressure | summary `policy` + `/overview/policy` | rejections by reason / tenant / model (last hour), unknown model names clients asked for, keys denied a model, monthly token quota per tenant |
-| FinOps | `/overview/finops` | today / month-to-date / projected spend, tokens today, spend by model and cost centre, budgets with breach projection, rate-card coverage, reconciliation and pipeline health |
-| Models | summary `windows[].perModel` | requests, share, error rate, p95, TTFT p95 and priced cost per model in the selected window |
-| Recent activity | `/overview/activity` | the audit trail's last admin actions (who, what, when) |
-| Tenants & keys | `/overview/tenants` | top consumers this month, keys expiring soon, idle keys, anonymous share |
-| Rate limits | `/overview/rate-limits` | whether limits are enforced, refusals in the last hour (and last 5 minutes), the limits that refused or ran near their rate, refused tenants and keys, protective budgets, adaptive load shedding, partition-table fill, tracker completeness, windows in force and the next scheduled change |
+All of these sit under **More** on Home for now (`components/overview/OverviewDetail.tsx`, unchanged). The last column is the page each should move to; those pages belong to other phases, so the move is theirs.
+
+| Card | Source | What it answers | Should end up on |
+|---|---|---|---|
+| Control-plane strip | summary `controlPlane` + `/overview/control-plane` | uptime, config last reload, secret verification, last backup, DB size, process memory, usage-writer backlog | Settings (health of the gateway) |
+| Backends & health | summary `backends` | probe result and *since when*, circuit state (closed / half-open / OPEN), bulkhead occupancy, 5-minute error rate and p95 per model | Models and GPUs (Models tab; unhealthy ones already surface in Attention) |
+| Policy pressure | summary `policy` + `/overview/policy` | rejections by reason / tenant / model (last hour), unknown model names clients asked for, keys denied a model, monthly token quota per tenant | Logs and errors (refusals), quota part to Limits |
+| FinOps | `/overview/finops` | today / month-to-date / projected spend, tokens today, spend by model and cost centre, budgets with breach projection, rate-card coverage, reconciliation and pipeline health | Usage and cost |
+| Models | summary `windows[].perModel` | requests, share, error rate, p95, TTFT p95 and priced cost per model in the selected window | Models and GPUs (per-model figures beside each model) |
+| Errors by model | summary | errors per model since start | Logs and errors |
+| Recent activity | `/overview/activity` | the audit trail's last admin actions (who, what, when) | Settings (audit) or Logs and errors |
+| Tenants & keys | `/overview/tenants` | top consumers this month, keys expiring soon, idle keys, anonymous share | Tenants and keys (expiring and idle keys); top consumers to Usage and cost |
+| Rate limits | `/overview/rate-limits` | whether limits are enforced, refusals in the last hour (and last 5 minutes), the limits that refused or ran near their rate, refused tenants and keys, protective budgets, adaptive load shedding, partition-table fill, tracker completeness, windows in force and the next scheduled change | Limits (Rate limits page) |
 
 FinOps and tenant figures are **gateway-wide** (every tenant, anonymous included); the Usage page stays tenant-scoped.
+
+### Why was a request refused?
+
+Pick a key (every tenant's keys, archived ones left out) and type or pick a model, then **Check**. The console asks `GET /admin/api/access/check?keyId=&model=` with the key's tenant in `X-33pol-Tenant` and lays out every check in the gateway's order (`domain/refusalCheck.ts`): the key is active (from the key's own row; the check endpoint does not look at revocation, inference does), the model is registered, for a paid model its provider is open for the tenant and then for the key, the model is on the tenant's list, it is on the key's list, it is serving. Each says **Passed**, the gateway's own sentence where it refused, or **Not reached**. Every step has a button to where it is changed: the key drawer (`#/tenants/<tenant>?key=<key>`), the tenant's access (`#/tenants/<tenant>?tab=access`), the model's drawer, or Models and GPUs for an unknown name. Nothing is changed from Home. A reason this console does not know yet is shown as one more refused step with the gateway's message.
 
 ### Rate limits
 
@@ -623,7 +647,7 @@ Filters (model, tenant, status class, slow, errors only) compose. **Pause** free
 
 `#/dashboard?wall=1`, or the **Wallboard** button. Meant for a NOC panel: read from three to eight metres, unattended, for weeks.
 
-**What it shows.** The attention banner, the five vitals, "running now", backends & health, policy pressure (totals and rejections by reason), the rate-limits headline (title, refused in the last hour, windows active, next change — no lists, labels or tenant/key names), the per-model table (top eight) and ten rows of the live tail. Its own header bar carries the gateway, backend health, the trailing window, the live badge and a clock.
+**What it shows.** The attention list, the five vitals, the GPU strip (when 40sotun is shown), "running now", backends & health, policy pressure (totals and rejections by reason), the rate-limits headline (title, refused in the last hour, windows active, next change — no lists, labels or tenant/key names), the per-model table (top eight) and ten rows of the live tail. Its own header bar carries the gateway, backend health, the trailing window, the live badge and a clock.
 
 **What it drops.** Everything that can only be acted on at a keyboard: the rail, the page header and its actions, tail filters, per-row actions and pins, request detail, and anything destructive (**Clear errors**). The FinOps, recent-activity and tenants cards go too — they move on a scale of days. The policy card keeps its totals and reason bars and drops the per-tenant, quota and unknown-model detail. The live tail keeps six of twelve columns: time, model, status, tokens, cost, duration.
 
@@ -643,11 +667,11 @@ Filters (model, tenant, status class, slow, errors only) compose. **Pause** free
 
 A gateway that has never routed a request shows a curl snippet (with **Copy curl**) and links to add a model or create an inference key instead of empty cards.
 
-### Overview checklist
+### Home checklist
 
 - Window picker `1m`/`5m`/`1h`/`24h` changes the tile numbers but not the sparkline shape; the selection survives a reload and is in the hash.
 - Against an older gateway (no `windows` in the summary) the tiles show lifetime totals labelled **lifetime** and the picker is disabled.
-- Stop the upstream: the backend row flips to unhealthy with a "since", the circuit shows **OPEN** after enough failures, and an Attention item appears once its `for` window has elapsed; **Open** lands on Routing → Backends filtered to that model; **Dismiss** hides it for the session and "Show them" restores it.
+- Stop the upstream: the backend row flips to unhealthy with a "since", the circuit shows **OPEN** after enough failures, and an Attention item appears once its `for` window has elapsed; **Open model** opens that model's drawer in Models and GPUs, **Errors for this model** opens Errors filtered to it; **Dismiss** hides it for the session and "Show them" restores it.
 - FinOps tiles agree with Usage & cost → month to date / projected for the same day; a model with no rate card is listed under "no rate card".
 - Hammer a key past its RPM: the Policy card's "Rate limit" bar rises and the tenant appears under "By tenant"; asking for an unknown model lists it under "Unknown models requested".
 - `POST /admin/api/maintenance/backup`: the **Backup** chip updates; `POST /admin/api/config/reload`: the **Config** chip shows "loaded just now"; both appear in Recent activity.
@@ -664,6 +688,13 @@ A gateway that has never routed a request shows a curl snippet (with **Copy curl
 - Switch enforcement off with rules configured: the card title reads "Not enforced — N rules configured" and, after 60s, `rate_limit_not_enforced` is listed. Switch it back on and both clear.
 - Restart the gateway: the Rate limits card starts from zero, with "Counted in this gateway process since …" showing the new start time.
 - On a wallboard the Rate limits card shows only its title and three head figures.
+- `#/home?window=1h` lands on `#/dashboard?window=1h`; a tenant admin key opening either lands on Usage and cost.
+- With nothing wrong the attention card reads **Nothing needs you**; with items it reads **N things need you** and each row has two buttons.
+- Set a provider's low-balance level above its balance: within 5 minutes (or on reload) "*Provider* credit is low" appears; **Open provider** opens its drawer.
+- With 40sotun shown, stop a gateway backend of a self-hosted model that answers on a GPU: a drift row appears with **Stage start**; pressing it puts "Start model …" in the change tray, and saving it clears the row on the next poll.
+- With 40sotun hidden (not deployed, or a non-operator key) the GPU strip and the drift rows are absent.
+- Refusal check: a revoked key fails at "The key … is active"; an unknown model at "A model named … is registered"; a paid model on a key not opened for its provider at "… is open for the key", and **Open the key's providers** opens the key drawer.
+- **More** opens the old cards and puts `more=1` in the address; a reload keeps it open.
 - Every changed asset URL carries a bumped `?v=`.
 
 ## E2E tests (Playwright)
