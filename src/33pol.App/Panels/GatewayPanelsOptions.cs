@@ -35,6 +35,26 @@ public sealed class GatewayPanelsOptions
     /// </summary>
     public int SessionMinutes { get; set; } = 480;
 
+    /// <summary>
+    /// Where the gateway reaches Loki, e.g. <c>http://loki:3100</c>, for
+    /// <c>GET /admin/api/logs/history</c>. Empty turns the route off. Loki has no authentication
+    /// of its own and is never forwarded as a panel: the gateway only sends it queries it built.
+    /// </summary>
+    public string? LokiUrl { get; set; }
+
+    /// <summary>
+    /// How far back Loki keeps logs, in Prometheus/Loki duration syntax (<c>60d</c>, <c>8w</c>,
+    /// <c>1440h</c>). A history search may not span more than this. The compose stack passes
+    /// <c>MONITORING_RETENTION</c>, the value Loki itself is configured with.
+    /// </summary>
+    public string LokiRetention { get; set; } = "60d";
+
+    /// <summary>How long one history search may wait for Loki.</summary>
+    public int LokiTimeoutSeconds { get; set; } = 15;
+
+    /// <summary>The uid of the Loki datasource in Grafana, for the Explore link a search returns.</summary>
+    public string LokiDatasourceUid { get; set; } = "loki";
+
     internal static bool IsUsableUpstream(string? value) =>
         string.IsNullOrWhiteSpace(value) ||
         (Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) &&
