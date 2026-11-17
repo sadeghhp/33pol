@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Job: deploy_gpu1. Runs on the GPU1 HOST, as the runner's user.
+# Job: deploy_gateway_gpu1. Runs on the GPU1 HOST, as the runner's user.
 #
 # The runner's own clone is only where the commit comes from. The deployment lives
 # in a fixed checkout (GPU1_DEPLOY_DIR) that also holds what git does not: .env,
@@ -22,6 +22,11 @@ fi
 # have to match the image. A tracked file edited on the host would be overwritten
 # by the checkout; stop and show it instead.
 dirty="$(git -C "${deploy_dir}" status --porcelain --untracked-files=no)"
+# The first independent UI deploy installs the routing before this checkout is advanced.
+# Accept that one generated change only when it is exactly the config being deployed now.
+if cmp -s "${deploy_dir}/deploy/haproxy/haproxy.cfg" "${CI_PROJECT_DIR}/deploy/haproxy/haproxy.cfg"; then
+  dirty="$(git -C "${deploy_dir}" status --porcelain --untracked-files=no -- . ':(exclude)deploy/haproxy/haproxy.cfg')"
+fi
 if [[ -n "${dirty}" ]]; then
   echo "deploy-gpu1: tracked files in ${deploy_dir} were changed on the host:" >&2
   echo "${dirty}" >&2

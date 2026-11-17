@@ -1,0 +1,18 @@
+# A separate project: gateway deploys use --remove-orphans in project 33pol.
+name: 33pol-ui
+services:
+  ui:
+    image: ${UI_IMAGE:?Set UI_IMAGE to the versioned admin UI image}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "5"
+    networks:
+      gateway:
+        aliases: [admin-ui]
+networks:
+  gateway:
+    external: true
+    name: ${GATEWAY_NETWORK:?Set GATEWAY_NETWORK to the running edge network}

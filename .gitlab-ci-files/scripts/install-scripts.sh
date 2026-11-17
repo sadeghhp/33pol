@@ -10,3 +10,4 @@ shellcheck -S error scripts/install-33pol.sh scripts/install/install-33pol.sh sc
 
 bats tests/install/
 bats tests/host-health/
+bats tests/deploy/

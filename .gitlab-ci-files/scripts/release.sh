@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Job: release. Runs on the GPU1 HOST, after deploy_gpu1 succeeded.
+# Job: release. Runs on the GPU1 HOST, after deploy_gateway_gpu1 succeeded.
 #
 # Creates the GitLab release v<version> on the deployed commit, which also creates
 # the tag. So a v* tag on this remote means "this commit was rolled out to gpu1".

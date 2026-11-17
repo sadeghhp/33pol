@@ -1,9 +1,10 @@
-# Image build. Every main pipeline builds ONE image and pushes it under three tags:
+# Gateway image build. Every main pipeline also builds a separate UI image below.
+# The gateway image is pushed under three tags:
 #
 #   ${REPO_URL}/trading-system/33pol/stage:v<pipeline iid> and :latest
 #       the rolling image; the scheduled security pipeline scans :latest
 #   ${REPO_URL}/trading-system/33pol/prod:X.Y.Z
-#       the release image; deploy_gpu1 rolls it out
+#       the release image; deploy_gateway_gpu1 rolls it out
 #
 # All three are the same image, stamped with version X.Y.Z. A second job,
 # build_stage, used to build the same commit again for the stage tags. Each build
@@ -21,7 +22,7 @@
 # REPO_URL, REPO_USER and REPO_PASSWORD are inherited from the group.
 
 
-# Works the version out once and hands it to build_prod, deploy_gpu1 and release
+# Works the version out once and hands it to both builds/deploys and release
 # as the dotenv variable RELEASE_SEMVER. Runs on the host; it needs nothing but bash.
 release_version:
   stage: test
@@ -32,6 +33,24 @@ release_version:
   artifacts:
     reports:
       dotenv: release.env
+  rules:
+    - !reference [.rules_main, rules]
+
+# UI builds and deploys never need build_prod or a backend deployment.
+build_ui:
+  stage: build
+  needs: ["release_version", "frontend", "e2e", "install_scripts"]
+  retry: 2
+  tags:
+    - afranet-shell-tradingsystemgroup
+  script:
+    - echo "${REPO_PASSWORD}" | docker login -u "${REPO_USER}" --password-stdin "${REPO_URL}"
+    - UI_IMAGE="${REPO_URL}/${CI_PROJECT_NAMESPACE}/33pol/ui:${RELEASE_SEMVER}"
+    - DOCKER_BUILDKIT=1 docker build --file deploy/ui/Dockerfile --tag "${UI_IMAGE}"
+      --build-arg "NODE_IMAGE=${MIRROR_REGISTRY}/node:20-alpine"
+      --build-arg "UI_RUNTIME_IMAGE=${MIRROR_REGISTRY}/nginx:1.28-alpine"
+      --build-arg "NPM_REGISTRY=${NPM_REGISTRY}" .
+    - docker push "${UI_IMAGE}"
   rules:
     - !reference [.rules_main, rules]
 

@@ -286,7 +286,13 @@ docker login <registry>          # once per host
 
 The checkout still supplies the compose file, alert rules and dashboards, so move it to the release's commit before deploying its image.
 
-On the internal GitLab remote this is the `deploy_gpu1` job ([.deploy.yml](../../.gitlab-ci-files/.deploy.yml)): a manual job on every `main` pipeline that runs on a runner registered on the host itself (tag `gpu1-shell-33pol`). It moves the checkout named by the `GPU1_DEPLOY_DIR` CI variable (default `/opt/33pol`) to the pipeline's commit and runs the command above with that pipeline's image. Once it succeeds, the `release` job tags the commit `v<version>`. The runner's user needs to be in the `docker` group and to own that checkout, and the job refuses to run while a tracked file there has been edited on the host.
+On the internal GitLab remote this is the `deploy_gateway_gpu1` job ([.deploy.yml](../../.gitlab-ci-files/.deploy.yml)): a manual job on every `main` pipeline that runs on a runner registered on the host itself (tag `gpu1-shell-33pol`). It moves the checkout named by the `GPU1_DEPLOY_DIR` CI variable (default `/opt/33pol`) to the pipeline's commit and runs the command above with that pipeline's image. Once it succeeds, the `release` job tags the commit `v<version>`. The runner's user needs to be in the `docker` group and to own that checkout, and the job refuses to run while a tracked file there has been edited on the host.
+
+To deploy only the admin console, play **`deploy_ui_gpu1`** after `build_ui` passes. It needs neither `build_prod` nor a gateway deployment: the versioned `33pol/ui:<version>` image runs in its own `33pol-ui` Compose project on the existing gateway network. The gateway container, database, rate-limit buckets and deployment version state stay untouched. Both deploy jobs share the `gpu1` lock. UI-only deploys do not create a gateway release tag.
+
+The first UI deploy also adds the console's static routes to the installed HAProxy config, validates it, and reloads the edge without replacing the gateway. APIs, Grafana, Prometheus and 40sotun retain their existing routing. No preparatory gateway deploy is needed. If no UI container is healthy, the edge serves the gateway's bundled console. A failed UI deploy restores the previous image and edge config; replaying an older `deploy_ui_gpu1` job rolls the UI back independently. Once a UI is deployed, later gateway deploys keep serving that UI version; deploy both jobs when a change needs matching UI and API versions.
+
+The initial UI setup changes only `deploy/haproxy/haproxy.cfg` in the host checkout. Before a later gateway deploy, that job accepts this generated routing only when it exactly matches the pipeline's tracked config; other host edits are still refused.
 
 ### OpenRouter (cloud)
 

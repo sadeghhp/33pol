@@ -13,8 +13,8 @@ stages:
 #                       prometheus_rules, install_scripts
 #                       -- the gate in front of the image build
 #   .perf.yml           the k6 smoke
-#   .build-release.yml  the version and the one image of a main pipeline
-#   .deploy.yml         manual deploy of that version to gpu1, then its release
+#   .build-release.yml  the version and separate gateway/UI images of a main pipeline
+#   .deploy.yml         independent manual gateway/UI deploys; gateway release
 #
 # Every job runs on the Afranet runners except the deploy and the release, which
 # run on gpu1 itself. 33pol has no Argo application in the SRE manifest repo: gpu1 runs it from

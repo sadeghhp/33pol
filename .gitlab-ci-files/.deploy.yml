@@ -1,7 +1,8 @@
 # Deploy to gpu1, the only place 33pol runs, and record it as a release.
 #
-#   main -> build_prod pushes .../33pol/prod:X.Y.Z -> deploy_gpu1 (manual)
+#   main -> build_prod pushes .../33pol/prod:X.Y.Z -> deploy_gateway_gpu1 (manual)
 #        -> release creates the tag vX.Y.Z and the GitLab release
+#        -> build_ui pushes .../33pol/ui:X.Y.Z -> deploy_ui_gpu1 (manual, independent)
 #
 # Every other job runs on the Afranet runners. These two run ON gpu1, on a runner
 # registered there with the tag below, because a deploy is docker compose on that
@@ -16,13 +17,13 @@
 # traffic only once it is ready, and one that never gets there is removed with the
 # running release still serving.
 #
-# Playing deploy_gpu1 on an OLDER pipeline rolls gpu1 back to that pipeline's
+# Playing deploy_gateway_gpu1 on an OLDER pipeline rolls gpu1 back to that pipeline's
 # version; resource_group keeps two deploys from interleaving.
 #
 # GPU1_DEPLOY_DIR (project CI variable, default /opt/33pol) is the checkout on
 # gpu1 that holds .env, config/ and the .deploy state.
 
-deploy_gpu1:
+deploy_gateway_gpu1:
   stage: deploy
   needs: ["release_version", "build_prod"]
   tags:
@@ -41,14 +42,31 @@ deploy_gpu1:
       when: manual
       allow_failure: true
 
+# Deploy just the console, including on hosts that still run a bundled-UI gateway.
+# Share the host lock with gateway deploys because both can reload the edge.
+deploy_ui_gpu1:
+  stage: deploy
+  needs: ["release_version", "build_ui"]
+  tags:
+    - gpu1-shell-33pol
+  resource_group: gpu1
+  environment:
+    name: gpu1/ui
+  script:
+    - bash .gitlab-ci-files/scripts/deploy-ui-gpu1.sh
+  rules:
+    - if: $CI_COMMIT_BRANCH == 'main' && $DEVSECOPS_PIPELINE != "true"
+      when: manual
+      allow_failure: true
 
-# Runs by itself once deploy_gpu1 has succeeded, never before: a tag on this
+
+# Runs by itself once deploy_gateway_gpu1 has succeeded, never before: a tag on this
 # remote marks a commit that reached gpu1. The job token creates the tag with the
 # rights of whoever played the deploy, and v* is a protected tag, so that person
 # has to be a Maintainer.
 release:
   stage: deploy
-  needs: ["release_version", "deploy_gpu1"]
+  needs: ["release_version", "deploy_gateway_gpu1"]
   tags:
     - gpu1-shell-33pol
   variables:
