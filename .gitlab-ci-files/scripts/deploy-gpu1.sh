@@ -37,6 +37,12 @@ fi
 # Fetched from the runner's clone, so the checkout needs no GitLab credential of
 # its own. The job sets GIT_DEPTH=0: a shallow source can refuse this fetch.
 git -C "${deploy_dir}" fetch --quiet "${CI_PROJECT_DIR}" HEAD
+# Git refuses to switch commits with an unstaged config change even if its bytes match the
+# target. Stage only that already-verified generated file; checkout then preserves its inode
+# (and the running edge's bind mount) because the index already matches the target commit.
+if cmp -s "${deploy_dir}/deploy/haproxy/haproxy.cfg" "${CI_PROJECT_DIR}/deploy/haproxy/haproxy.cfg"; then
+  git -C "${deploy_dir}" add -- deploy/haproxy/haproxy.cfg
+fi
 git -C "${deploy_dir}" checkout --quiet --detach FETCH_HEAD
 
 echo "${REPO_PASSWORD}" | docker login -u "${REPO_USER}" --password-stdin "${REPO_URL}"
