@@ -38,6 +38,53 @@
 .pv-trend.vital-spark { position: static; height: 5rem; margin-top: var(--space-3); opacity: 1; }
 .pv-trend-axis { display: flex; justify-content: space-between; max-width: none; margin-top: 0.2rem; }
 
+/* Respond to the editor's own width, including when browser zoom reduces the space. */
+.pv-drawer { container: provider / inline-size; min-width: 0; }
+.pv-drawer .pv-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.pv-provider-toolbar { flex-wrap: wrap; }
+.pv-provider-toolbar .pv-endpoint { min-width: 0; overflow-wrap: anywhere; }
+.pv-drawer .pv-name, .pv-drawer .pv-sub code { overflow-wrap: anywhere; white-space: normal; }
+.pv-drawer .data-table:not(.t-pv-access) { min-width: 36rem; }
+.t-pv-access col:nth-child(1) { width: 20%; }
+.t-pv-access col:nth-child(2) { width: 14%; }
+.t-pv-access col:nth-child(3) { width: 20%; }
+.t-pv-access col:nth-child(4) { width: 22%; }
+.t-pv-access col:nth-child(5) { width: 12%; }
+.t-pv-access col:nth-child(6) { width: 12%; }
+.t-pv-access th { white-space: normal; }
+.t-pv-access .checkbox-row { white-space: nowrap; }
+.t-pv-access .pv-cap { width: 100%; max-width: 9rem; }
+
+@container provider (max-width: 46rem) {
+  .pv-drawer .pv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+  .pv-stats.card { padding: var(--space-4); }
+  .t-pv-access, .t-pv-access tbody { display: block; }
+  .t-pv-access colgroup { display: none; }
+  .t-pv-access thead {
+    position: absolute; width: 1px; height: 1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .t-pv-access .pv-access-row {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4); padding: var(--space-4); border-top: 1px solid var(--line);
+  }
+  .t-pv-access .pv-access-row:first-child { border-top: 0; }
+  .t-pv-access .pv-access-row > td {
+    display: block; min-width: 0; padding: 0; border: 0; text-align: left;
+    overflow: visible; white-space: normal;
+  }
+  .t-pv-access .pv-access-row > td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: var(--space-2);
+    color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs);
+  }
+  .t-pv-access .pv-access-tenant, .t-pv-access .pv-access-save { grid-column: 1 / -1; }
+  .t-pv-access td.pv-access-tenant[data-label]::before { display: none; }
+  .t-pv-access .pv-access-save { justify-self: end; }
+  .t-pv-access .pv-cap, .t-pv-access .checkbox-row, .t-pv-access .action { min-height: 2.75rem; }
+  .t-pv-access .pv-change, .t-pv-access .pv-change td { display: block; }
+  .t-pv-access .pv-change td { padding: 0 var(--space-4) var(--space-4); white-space: normal; }
+}
+
 @media (max-width: 720px) {
   .pv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

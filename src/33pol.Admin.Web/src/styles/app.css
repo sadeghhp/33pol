@@ -1229,6 +1229,25 @@ tr.request-detail-row td { background: var(--bg); padding-top: 0.75rem; }
 .drawer-header h3 { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-bold); }
 .drawer-header .eyebrow { display: block; margin-bottom: 0.15rem; }
 
+/* Detailed editors need room for tables, while keeping their close control in view. */
+.drawer.drawer-wide {
+  width: min(72rem, calc(100vw - 3rem));
+  display: flex; flex-direction: column; overflow: hidden; padding: 0;
+}
+.drawer-wide > .drawer-header {
+  flex-shrink: 0; margin: 0; padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--line);
+}
+.drawer-wide > .drawer-body {
+  min-height: 0; overflow-y: auto; padding: var(--space-6);
+}
+@media (max-width: 960px) {
+  .drawer.drawer-wide { width: 100vw; }
+}
+@media (max-width: 560px) {
+  .drawer-wide > .drawer-header, .drawer-wide > .drawer-body { padding: var(--space-4); }
+}
+
 .secret-display {
   display: block; padding: var(--space-3) var(--space-4);
   margin: var(--space-2) 0 var(--space-3);

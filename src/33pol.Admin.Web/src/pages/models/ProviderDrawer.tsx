@@ -65,7 +65,7 @@ export function ProviderDrawer(props: { providerId: string; onClose: () => void;
   onCleanup(() => resetProviderDetail());
 
   return (
-    <Drawer open={!!props.providerId} title={provider()?.displayName ?? props.providerId} onClose={props.onClose}>
+    <Drawer open={!!props.providerId} size="wide" title={provider()?.displayName ?? props.providerId} onClose={props.onClose}>
       <div class="pv-drawer" id="panel-provider">
         <Show when={store.loadError()}>
           <p class="notice error" role="alert">{store.loadError()}</p>
@@ -80,9 +80,9 @@ export function ProviderDrawer(props: { providerId: string; onClose: () => void;
         <Show when={provider()}>
           {(p) => (
             <>
-              <div class="toolbar">
+              <div class="toolbar pv-provider-toolbar">
                 <Chip tone="warn">Paid</Chip>
-                <code class="pv-sub">{p().upstreamBaseUrl}</code>
+                <code class="pv-sub pv-endpoint">{p().upstreamBaseUrl}</code>
                 <span class="spacer" />
                 <Button
                   variant="secondary"
@@ -411,10 +411,11 @@ function AccessTab(props: { provider: ProviderOverview }) {
         {(rows) => (
           <div class="table-wrap">
             <table class="data-table t-pv-access">
+              <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
               <thead>
                 <tr>
                   <th>Tenant</th>
-                  <th>{props.provider.displayName}</th>
+                  <th>Access</th>
                   <th>Monthly cap (USD)</th>
                   <th class="num">Spent this month</th>
                   <th class="num">Keys opened</th>
@@ -442,12 +443,12 @@ function AccessRow(props: { provider: ProviderOverview; row: ProviderTenantRow }
 
   return (
     <>
-      <tr>
-        <td>
+      <tr class="pv-access-row">
+        <td class="pv-access-tenant" data-label="Tenant">
           <span class="pv-name">{props.row.tenantName || props.row.tenantSlug}</span>
           <span class="pv-sub"><code>{props.row.tenantSlug}</code></span>
         </td>
-        <td>
+        <td data-label="Access">
           <label class="checkbox-row">
             <input
               type="checkbox"
@@ -458,7 +459,7 @@ function AccessRow(props: { provider: ProviderOverview; row: ProviderTenantRow }
             <span>{open() ? 'Open' : 'Closed'}</span>
           </label>
         </td>
-        <td>
+        <td data-label="Monthly cap (USD)">
           <input
             class="pv-cap"
             type="text"
@@ -470,16 +471,17 @@ function AccessRow(props: { provider: ProviderOverview; row: ProviderTenantRow }
           />
           <Show when={cap().error}><p class="field-error">{cap().error}</p></Show>
         </td>
-        <td class="num" classList={{ 'pv-low': (ratio() ?? 0) >= 0.8 }}>
+        <td class="num" data-label="Spent this month" classList={{ 'pv-low': (ratio() ?? 0) >= 0.8 }}>
           {formatCost(props.row.spentThisMonthUsd)}
           <Show when={ratio() != null && Number.isFinite(ratio())}>
             <span class="pv-sub">{formatSharePct(ratio())} of the cap</span>
           </Show>
         </td>
-        <td class="num">{formatNum(props.row.openKeyCount)}</td>
-        <td class="cell-actions">
+        <td class="num" data-label="Keys opened">{formatNum(props.row.openKeyCount)}</td>
+        <td class="cell-actions pv-access-save">
           <Button
             size="sm"
+            aria-label={`Save access for ${props.row.tenantSlug}`}
             disabled={store.busy() || !change()}
             onClick={() => void saveProviderTenant(props.provider.provider, props.row.tenantId, open(), cap().value)}
           >
