@@ -7,12 +7,13 @@ import { getFocusable, setInertBackground, trapFocus } from './focusTrap';
 export interface DrawerProps {
   open: boolean;
   title?: string;
+  size?: 'default' | 'wide';
   onClose: () => void;
   children: JSX.Element;
 }
 
 export function Drawer(props: DrawerProps) {
-  const [local] = splitProps(props, ['open', 'title', 'onClose', 'children']);
+  const [local] = splitProps(props, ['open', 'title', 'size', 'onClose', 'children']);
   let panelRef: HTMLDivElement | undefined;
   let previousFocus: HTMLElement | null = null;
 
@@ -54,7 +55,7 @@ export function Drawer(props: DrawerProps) {
     <Show when={local.open}>
       <Portal>
         <div class="drawer-backdrop" role="presentation" onClick={(e) => e.target === e.currentTarget && local.onClose()}>
-          <aside class="drawer" role="dialog" aria-modal="true" ref={panelRef}>
+          <aside class="drawer" classList={{ 'drawer-wide': local.size === 'wide' }} role="dialog" aria-modal="true" ref={panelRef}>
             <header class="drawer-header">
               <Show when={local.title}>
                 <h3>{local.title}</h3>
