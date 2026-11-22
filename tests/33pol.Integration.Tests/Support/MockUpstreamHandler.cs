@@ -11,6 +11,12 @@ internal sealed class MockUpstreamHandler : HttpMessageHandler
 
     public int SendCount { get; private set; }
 
+    /// <summary>
+    /// When set, the body of a <c>GET .../v1/models</c> (a provider's model catalogue); otherwise
+    /// every request gets the chat answer below.
+    /// </summary>
+    public string? ModelCatalogBody { get; set; }
+
     /// <summary>Forgets what was sent so far, so a test reads only its own requests.</summary>
     public void Reset()
     {
@@ -28,6 +34,16 @@ internal sealed class MockUpstreamHandler : HttpMessageHandler
         LastRequestBody = request.Content is null
             ? null
             : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+        if (ModelCatalogBody is not null &&
+            request.Method == HttpMethod.Get &&
+            request.RequestUri!.AbsolutePath.EndsWith("/v1/models", StringComparison.Ordinal))
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(ModelCatalogBody, Encoding.UTF8, "application/json"),
+            };
+        }
 
         if (IsStreamingRequest(LastRequestBody))
         {

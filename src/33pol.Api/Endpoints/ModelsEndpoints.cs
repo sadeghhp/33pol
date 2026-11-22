@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Pol33.Api.Models;
 using Pol33.Api.Services;
 using Pol33.Core.Abstractions;
 using Pol33.Core.Errors;
 using Pol33.Core.Identity;
+using Pol33.Core.Models;
 using Pol33.Core.Routing;
 using Pol33.Core.Security;
 using Pol33.Security.Identity;
@@ -28,24 +30,74 @@ public static class ModelsEndpoints
         HttpContext httpContext,
         ModelsApiService modelsApi,
         IGatewayAuthenticationState authState,
-        IErrorResponseWriter errors)
+        IErrorResponseWriter errors,
+        IModelRegistry registry,
+        IUpstreamBearerTokenResolver tokens,
+        OpenRouterPricingCatalog pricing)
     {
-        // /openrouter/v1/models lists OpenRouter's models only.
+        // /openrouter/v1/models lists OpenRouter's models only, each with OpenRouter's price.
         var provider = ProviderRouteScope.Get(httpContext.Items);
+        OpenAiModelListResponse list;
         if (!TryResolveCallerIds(httpContext, out var tenantId, out var apiKeyId))
         {
-            if (authState.IsAuthenticationRequired)
-            {
-                return Results.Json(modelsApi.ListAnonymousHealthyModels(provider));
-            }
-
-            return Results.Json(modelsApi.ListHealthyModels(provider));
+            list = authState.IsAuthenticationRequired
+                ? modelsApi.ListAnonymousHealthyModels(provider)
+                : modelsApi.ListHealthyModels(provider);
+        }
+        else
+        {
+            list = await modelsApi
+                .ListHealthyModelsAsync(tenantId, apiKeyId, httpContext.RequestAborted, provider)
+                .ConfigureAwait(false);
         }
 
-        var list = await modelsApi
-            .ListHealthyModelsAsync(tenantId, apiKeyId, httpContext.RequestAborted, provider)
-            .ConfigureAwait(false);
+        if (string.Equals(provider, ModelProviders.OpenRouter, StringComparison.OrdinalIgnoreCase))
+        {
+            await AttachOpenRouterPricingAsync(list.Data, registry, tokens, pricing, httpContext.RequestAborted)
+                .ConfigureAwait(false);
+        }
+
         return Results.Json(list);
+    }
+
+    /// <summary>
+    /// Sets each listed model's <c>pricing</c> to OpenRouter's catalogue entry for the model it is
+    /// sent to upstream (its OpenRouter backend's upstream model, else its own id). A model with no
+    /// such entry keeps none.
+    /// </summary>
+    internal static async Task AttachOpenRouterPricingAsync(
+        IReadOnlyList<OpenAiModelResponse> models,
+        IModelRegistry registry,
+        IUpstreamBearerTokenResolver tokens,
+        OpenRouterPricingCatalog pricing,
+        CancellationToken cancellationToken)
+    {
+        foreach (var listed in models)
+        {
+            if (!registry.TryGetModel(listed.Id, out var model) || model is null)
+            {
+                continue;
+            }
+
+            var backends = model.GetBackends()
+                .Where(b => b.IsServing() &&
+                            string.Equals(ModelProviders.ResolveBackend(model, b), ModelProviders.OpenRouter, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var backend = backends.FirstOrDefault(b => !b.IsStandby()) ?? backends.FirstOrDefault();
+            if (backend is null)
+            {
+                continue;
+            }
+
+            var catalog = await pricing
+                .GetAsync(backend.Url, tokens.ResolveBearerToken(backend.UpstreamAuth), cancellationToken)
+                .ConfigureAwait(false);
+            var upstreamId = string.IsNullOrWhiteSpace(backend.UpstreamModel) ? model.Id : backend.UpstreamModel;
+            if (catalog is not null && catalog.TryGetValue(upstreamId, out var price))
+            {
+                listed.Pricing = price;
+            }
+        }
     }
 
     private static async Task<IResult> GetModel(

@@ -17,6 +17,7 @@ public static class GatewayApiServiceCollectionExtensions
         services.AddSingleton<GatewayProcessClock>();
         services.AddScoped<ModelsApiService>();
         services.AddSingleton<Endpoints.ProviderModelEndpointsCache>();
+        services.AddSingleton<OpenRouterPricingCatalog>();
         services.AddSingleton<GatewayHealthService>();
         services.AddScoped<GatewayOperatorAccess>();
         services.AddSingleton<GatewayReadinessService>();
