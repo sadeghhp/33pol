@@ -171,8 +171,9 @@ public sealed class OpenRouterCallerRoutesIntegrationTests
 
         // The unprefixed list is unchanged: no pricing.
         using var plain = JsonDocument.Parse(await caller.GetStringAsync("/v1/models"));
-        plain.RootElement.GetProperty("data").EnumerateArray().ToList()
-            .Should().OnlyContain(e => !e.TryGetProperty("pricing", out _));
+        plain.RootElement.GetProperty("data").EnumerateArray()
+            .Where(e => e.TryGetProperty("pricing", out _))
+            .Should().BeEmpty();
     }
 
     [Fact]
