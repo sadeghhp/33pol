@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Pol33.Api.Models;
@@ -58,6 +59,15 @@ public sealed class OpenAiModelResponse
 
     [JsonPropertyName("available")]
     public bool Available { get; init; }
+
+    /// <summary>
+    /// On <c>GET /openrouter/v1/models</c> only: OpenRouter's own <c>pricing</c> object for the
+    /// model (USD per token, as decimal strings), unchanged. Omitted when OpenRouter lists no
+    /// price for it or its catalogue could not be read — never a made-up zero.
+    /// </summary>
+    [JsonPropertyName("pricing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Pricing { get; set; }
 }
 
 public sealed class OpenAiModelPermission

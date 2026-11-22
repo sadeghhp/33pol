@@ -135,6 +135,48 @@ public sealed class OpenRouterCallerRoutesIntegrationTests
     }
 
     [Fact]
+    public async Task PrefixedModelList_CarriesOpenRoutersPricing_Unchanged_AndNeverAZero()
+    {
+        var (factory, upstream, caller, _) = await ArrangeAsync();
+        await using var lifetime = factory;
+        upstream.ModelCatalogBody = $$$"""
+            {"data":[
+              {"id":"{{{PaidModel}}}","pricing":{"prompt":"0.00000075","completion":"0.00000375","input_cache_read":"0.000000075","discount":0.5}},
+              {"id":"{{{FallbackModel}}}","name":"listed without a price"},
+              {"id":"{{{UngrantedModel}}}","pricing":{"prompt":"0.000001","completion":"0.000002"}}
+            ]}
+            """;
+
+        var response = await caller.GetAsync("/openrouter/v1/models");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        upstream.LastRequest!.Method.Should().Be(HttpMethod.Get);
+        upstream.LastRequest.RequestUri!.AbsolutePath.Should().Be("/v1/models");
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var byId = doc.RootElement.GetProperty("data").EnumerateArray()
+            .ToDictionary(e => e.GetProperty("id").GetString()!);
+        byId.Keys.Should().BeEquivalentTo([PaidModel, FallbackModel], "only the key's granted models are listed");
+
+        var pricing = byId[PaidModel].GetProperty("pricing");
+        pricing.GetProperty("prompt").GetString().Should().Be("0.00000075");
+        pricing.GetProperty("completion").GetString().Should().Be("0.00000375");
+        pricing.GetProperty("input_cache_read").GetString().Should().Be("0.000000075");
+        pricing.GetProperty("discount").GetDouble().Should().Be(0.5);
+        byId[FallbackModel].TryGetProperty("pricing", out _).Should().BeFalse("a missing price is omitted, not zero");
+
+        // Read once, then served from the cache.
+        upstream.Reset();
+        (await caller.GetAsync("/openrouter/v1/models")).StatusCode.Should().Be(HttpStatusCode.OK);
+        upstream.SendCount.Should().Be(0);
+
+        // The unprefixed list is unchanged: no pricing.
+        using var plain = JsonDocument.Parse(await caller.GetStringAsync("/v1/models"));
+        plain.RootElement.GetProperty("data").EnumerateArray()
+            .Where(e => e.TryGetProperty("pricing", out _))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Key_AnswersInOpenRoutersShape()
     {
         var (factory, _, caller, _) = await ArrangeAsync();
