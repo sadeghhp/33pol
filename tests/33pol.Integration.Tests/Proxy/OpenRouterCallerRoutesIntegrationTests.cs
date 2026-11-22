@@ -139,11 +139,11 @@ public sealed class OpenRouterCallerRoutesIntegrationTests
     {
         var (factory, upstream, caller, _) = await ArrangeAsync();
         await using var lifetime = factory;
-        upstream.ModelCatalogBody = $$"""
+        upstream.ModelCatalogBody = $$$"""
             {"data":[
-              {"id":"{{PaidModel}}","pricing":{"prompt":"0.00000075","completion":"0.00000375","input_cache_read":"0.000000075","discount":0.5}},
-              {"id":"{{FallbackModel}}","name":"listed without a price"},
-              {"id":"{{UngrantedModel}}","pricing":{"prompt":"0.000001","completion":"0.000002"}}
+              {"id":"{{{PaidModel}}}","pricing":{"prompt":"0.00000075","completion":"0.00000375","input_cache_read":"0.000000075","discount":0.5}},
+              {"id":"{{{FallbackModel}}}","name":"listed without a price"},
+              {"id":"{{{UngrantedModel}}}","pricing":{"prompt":"0.000001","completion":"0.000002"}}
             ]}
             """;
 
