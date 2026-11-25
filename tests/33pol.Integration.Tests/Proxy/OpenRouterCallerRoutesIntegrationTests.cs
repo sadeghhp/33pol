@@ -221,7 +221,40 @@ public sealed class OpenRouterCallerRoutesIntegrationTests
         (await caller.GetAsync("/openrouter/v1/models/vendor/nothing/endpoints")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    private static async Task<(WebApplicationFactory<Program> Factory, MockUpstreamHandler Upstream, HttpClient Caller, HttpClient Admin)> ArrangeAsync()
+    [Fact]
+    public async Task UnprefixedModelList_CarriesTheGatewaysOwnPrice_ForNonOpenRouterModels()
+    {
+        const string PricedSelfHosted = "easy-qwen-priced";
+        const string UnpricedSelfHosted = "easy-qwen-unpriced";
+        var (factory, _, caller, admin) = await ArrangeAsync(PricedSelfHosted, UnpricedSelfHosted);
+        await using var lifetime = factory;
+
+        (await admin.PatchAsJsonAsync($"/admin/api/models/{PricedSelfHosted}", new
+        {
+            model = new { id = PricedSelfHosted, url = "http://127.0.0.1:18080", maxContextLength = 8192 },
+            pricing = new { inputPricePerMillionTokens = 0.018m, outputPricePerMillionTokens = 0.75m },
+        })).EnsureSuccessStatusCode();
+        (await admin.PatchAsJsonAsync($"/admin/api/models/{Uri.EscapeDataString(PaidModel)}", new
+        {
+            model = new { id = PaidModel, url = "http://127.0.0.1:18080", maxContextLength = 8192, provider = "openrouter" },
+            pricing = new { inputPricePerMillionTokens = 9m, outputPricePerMillionTokens = 9m },
+        })).EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(await caller.GetStringAsync("/v1/models"));
+        var byId = doc.RootElement.GetProperty("data").EnumerateArray()
+            .ToDictionary(e => e.GetProperty("id").GetString()!);
+
+        var pricing = byId[PricedSelfHosted].GetProperty("pricing");
+        pricing.GetProperty("prompt").GetString().Should().Be("0.000000018");
+        pricing.GetProperty("completion").GetString().Should().Be("0.00000075");
+        pricing.GetProperty("input_cache_read").GetString().Should().Be("0.000000018", "a card without a cached price bills cached tokens as input");
+        pricing.GetProperty("request").GetString().Should().Be("0");
+        byId[UnpricedSelfHosted].TryGetProperty("pricing", out _).Should().BeFalse("a missing price is omitted, not zero");
+        byId[PaidModel].TryGetProperty("pricing", out _).Should().BeFalse("OpenRouter models are priced on /openrouter/v1/models");
+    }
+
+    private static async Task<(WebApplicationFactory<Program> Factory, MockUpstreamHandler Upstream, HttpClient Caller, HttpClient Admin)> ArrangeAsync(
+        params string[] extraSelfHostedModels)
     {
         var upstream = new MockUpstreamHandler();
         var configPath = IntegrationModelsConfig.WriteStandardModelsConfig();
@@ -241,6 +274,15 @@ public sealed class OpenRouterCallerRoutesIntegrationTests
             registered.StatusCode.Should().Be(HttpStatusCode.OK, await registered.Content.ReadAsStringAsync());
         }
 
+        foreach (var id in extraSelfHostedModels)
+        {
+            var registered = await admin.PostAsJsonAsync("/admin/api/models", new
+            {
+                model = new { id, url = "http://127.0.0.1:18080", maxContextLength = 8192 },
+            });
+            registered.StatusCode.Should().Be(HttpStatusCode.OK, await registered.Content.ReadAsStringAsync());
+        }
+
         var created = await admin.PostAsJsonAsync("/admin/api/keys", new { role = "Inference" });
         created.EnsureSuccessStatusCode();
         using var key = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
@@ -249,7 +291,7 @@ public sealed class OpenRouterCallerRoutesIntegrationTests
 
         (await admin.PutAsJsonAsync(
             $"/admin/api/keys/{keyId}/model-grants",
-            new { modelIds = new[] { SelfHostedModel, PaidModel, FallbackModel } })).EnsureSuccessStatusCode();
+            new { modelIds = new[] { SelfHostedModel, PaidModel, FallbackModel }.Concat(extraSelfHostedModels).ToArray() })).EnsureSuccessStatusCode();
         (await admin.PutAsJsonAsync("/admin/api/tenant/provider-access/openrouter", new { open = true })).EnsureSuccessStatusCode();
         (await admin.PutAsJsonAsync($"/admin/api/keys/{keyId}/provider-access/openrouter", new { open = true })).EnsureSuccessStatusCode();
 

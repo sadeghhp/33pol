@@ -61,9 +61,11 @@ public sealed class OpenAiModelResponse
     public bool Available { get; init; }
 
     /// <summary>
-    /// On <c>GET /openrouter/v1/models</c> only: OpenRouter's own <c>pricing</c> object for the
-    /// model (USD per token, as decimal strings), unchanged. Omitted when OpenRouter lists no
-    /// price for it or its catalogue could not be read — never a made-up zero.
+    /// On <c>GET /openrouter/v1/models</c>: OpenRouter's own <c>pricing</c> object for the model
+    /// (USD per token, as decimal strings), unchanged. On <c>GET /v1/models</c>, for a model not
+    /// served by OpenRouter: the gateway's rate card in the same shape (<c>prompt</c>,
+    /// <c>completion</c>, <c>input_cache_read</c>, <c>request</c>). Omitted when there is no
+    /// price — never a made-up zero.
     /// </summary>
     [JsonPropertyName("pricing")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
